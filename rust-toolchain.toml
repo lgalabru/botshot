@@ -1,0 +1,3 @@
+# Must match MTX's pinned toolchain (machine-trading/rust-toolchain) at the revision in Cargo.toml.
+[toolchain]
+channel = "1.97.1"

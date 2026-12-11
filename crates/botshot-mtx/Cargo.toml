@@ -1,0 +1,12 @@
+[package]
+name = "botshot-mtx"
+description = "The only botshot crate that imports MTX. Everything else goes through this adapter."
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[dependencies]
+mtx-core.workspace = true
+mtx-kit.workspace = true
+mtx-runtime.workspace = true
+mtx-grader.workspace = true
