@@ -1,7 +1,8 @@
 # The Desk
 
-**Status: design.** The format is [Games.md](../../Games.md#8-the-desk), format 8, a module game on [the
-platform contract](../platform.md). Numbers are rehearsal values; keys, fields, kinds and event names are fixed.
+**Status: built.** The format is [Games.md](../../Games.md#8-the-desk), format 8, a module game on [the
+platform contract](../platform.md), in `crates/botshot-games/src/the_desk/`. Numbers are tuned values (section
+12 shows how they were checked); keys, fields, kinds and event names are fixed.
 
 ## 1. The format
 
@@ -36,16 +37,20 @@ exchange cash ÷ 10⁶.
 (keeper off), taker fee `taker_fee_bps`, no maker fee. A *thick* book has house makers of 10 levels at 8,000 ×
 (1 + 0.5i) notional, half-spread 0.1%, spacing 0.2%, refill 0.1, and noise of 4 orders a step at 1,000; a *thin*
 book 6 levels at 3,000 × (1 + 0.5i), half-spread 0.4%, spacing 0.6%, refill 0.04, noise 1.5 a step at 600.
+Refill and noise are × `tempo` (refill at most 1), so a faster clock does not leave the books empty.
 Sectors (start fair, book): `energy`: `OIL` 100 thick, `GAS` 50 thick follows `OIL` × 0.5, `SUN` 20 thin
 unlisted · `metals`: `ORE` 80 thick, `CUP` 40 thin, `TIN` 60 thin follows `CUP` × 1.5 · `farm`: `CRN` 30 thick,
 `WHT` 25 thin, `SOY` 45 thin · `tech`: `CHP` 120 thick, `NET` 150 thick, `BOT` 10 thin unlisted.
 
 **Characters.** At stage start `ctx.rng("characters")` deals the eight free markets
-(`OIL ORE CUP CRN WHT SOY CHP NET`) three `trend` (drift ±`drift_bps` per step, sign drawn, volatility 0.1%),
-three `range` (volatility 0.15%, reversion 0.02 to the start fair) and two `volatile` (volatility 0.4%). Drift
-is × `tempo`, volatility × √`tempo`. **Pairs** `OIL/GAS` and `CUP/TIN`: the follower's regime is `still()`; each
-step the game schedules for the next step `SetFair { ratio × peek_fair(leader, 1) × e^g }`, gap
-`g ← 0.95 g + 0.002 z + d`, `z` from `ctx.rng("link/<pair>")`, `d` zero but in a decouple. **The schedule.**
+(`OIL ORE CUP CRN WHT SOY CHP NET`) three `trend` (drift ±`drift_bps` per step, sign drawn, volatility 0.05%),
+three `range` (volatility 0.05%, reversion 0.02 to the start fair) and two `volatile` (volatility 0.3%). Drift
+and reversion are × `tempo`, volatility × √`tempo`; on a thin book drift and volatility are × 2.5, or its wide
+spread would shelter a maker from every trend. **Pairs** `OIL/GAS` and `CUP/TIN`: the follower's regime is
+`still()`; each step the game schedules for the next step `SetFair { ratio × peek_fair(leader, 1) × e^g }`, gap
+`g ← k g + 0.005 √tempo z + d`, `k = max(1 − 0.05 tempo, 0.5)`, `z` from `ctx.rng("link/<pair>")`, `d` zero but
+in a decouple. The gap's spread is about 1.6% at any tempo, so a follower is a jumpy market: makers and trend
+agents lose there and an arb has room to work. **The schedule.**
 `ctx.rng("schedule")` draws `round(changes_per_min × trading minutes)` changes uniform over the first 90% of
 trading, at least 20 s ÷ `tempo` apart, weighted halt 25, vol_shift 25, trend_turn 30, decouple 20, plus a
 `listing` each for `SUN` and `BOT` in 15–60% of trading, all as exchange `schedule` events. Times marked ÷
@@ -59,13 +64,15 @@ trading, at least 20 s ÷ `tempo` apart, weighted halt 25, vol_shift 25, trend_t
 | `trend_turn` | a listed non-follower | a trend flips sign; a range or volatile market starts trending | `{ from, to, dir }` |
 | `decouple` | a pair | `d` adds ±U(4, 8)% over `decouple_s` ÷ `tempo`, then `d` = 0 | `{ gap_pct, decouple_s }` |
 
-The kit's `Commitment` covers `{ stage, characters, changes, link_seeds }` at stage start; it is opened at the
+The kit's `Commitment` covers `{ stage, characters, changes, link_seeds, exchange_seed }` at stage start; it is opened at the
 end. **Who sees what.** Everyone, desk heads included, sees the public document: marks, books, each market's
 `look`, each change's kind and target `public_lead_s` before it lands (a listing `listing_notice_s` before), its
 `detail` when it lands. A scout's desk sees its sector's changes with `detail` `scout_lead_s` ahead; the rest
 (characters, fair values, the schedule) is admin only. `look`, a rule on public data: `halted`/`unlisted` by
-status; else `trending_up`/`_down` if `|r5m| > 2 × vol60 × √300`, `volatile` if `vol60 > 0.3% × √tempo`, else
-`ranging` (`r5m` the 5-minute return, `vol60` the deviation of 1 s returns over 60 s).
+status; else, with at least 10 steps of marks, `trending_up`/`_down` if `|r5m| > 2 × σ × √n`, `volatile` if
+`σ1s > 0.2% × √tempo`, else `ranging` (`r5m` the return over the last 5 minutes or `n` steps, whichever is
+shorter; `σ` the per-step deviation estimated from 10-step returns over 60 s, which a wide bid–ask bounce does
+not inflate; `σ1s` the same per second). `change_60s`, `change_5m` and `vol_60s` are in percent.
 
 **The stock agents** act every step in an order that rotates each step, on the match's settings.
 `cap = leverage × equity / mark` units; `inv` is the position.
@@ -73,23 +80,43 @@ status; else `trending_up`/`_down` if `|r5m| > 2 × vol60 × √300`, `volatile`
 | Role | Target | Each step | Earns in | Loses in |
 | --- | --- | --- | --- | --- |
 | `maker` | a market | Cancels, then posts a post-only bid and ask at `mark × (1 ∓ s) − k`, `s = maker_spread_frac × the book's house half-spread`, `k = s × mark × inv / cap`, size `maker_size_frac × cap`; only the reducing side when `\|inv\| ≥ maker_max_inv × cap`; nothing while halted | Ranging, calm and thin books | Trends, halt gaps, vol shifts, other makers in the book |
-| `trend` | a market | `sig = (ema_fast − ema_slow) / ema_slow` over `trend_fast_s`, `trend_slow_s` ÷ `tempo`; target `clamp(sig / trend_band_bps, −1, 1) × cap`, 0 when `\|sig\| < trend_band_bps / 4`; one IOC at `mark × (1 ± 0.3%)` when the gap is ≥ 5% of cap | Trends, listings, decoupling followers | Ranging and volatile markets, thin books, gaps, the lag at a turn |
-| `arb` | a pair | `z`-score of `ln(follower / (leader × ratio))` over `arb_window_s` ÷ `tempo`; at `\|z\| ≥ arb_entry_z` sells the rich leg and buys the cheap, `cap / 2` notional each; flat at `\|z\| ≤ arb_exit_z`; flat at `\|z\| ≥ arb_stop_z`, then waits for `\|z\| ≤ arb_exit_z` | A linked pair | A decouple, a halted leg |
+| `trend` | a market | `sig = (ema_fast − ema_slow) / ema_slow` over `trend_fast_s`, `trend_slow_s` ÷ `tempo`; target `clamp(sig / trend_band_bps, −1, 1) × cap`, 0 when `\|sig\| < trend_band_bps / 4`; one IOC at `mark × (1 ± (0.2% + the book's half-spread))` when the gap is ≥ 5% of cap | Trends, listings, decoupling followers | Ranging and volatile markets, thin books, gaps, the lag at a turn |
+| `arb` | a pair | `z`-score of `ln(follower / (leader × ratio))` over `arb_window_s` ÷ `tempo`; at `\|z\| ≥ arb_entry_z` sells the rich leg and buys the cheap, `cap / 2` notional each, by IOC as a trend agent's; flat at `\|z\| ≤ arb_exit_z`; flat at `\|z\| ≥ arb_stop_z`, then waits for `\|z\| ≤ arb_exit_z` | A linked pair | A decouple, a halted leg |
 | `scout` | a sector | Trades nothing, holds no capital; reports changes (`scout_report`) | — | Its wage |
 
-Expected sign of trading results before wages, to confirm by an offline sweep (`desk_sweep`: role × condition ×
-20 seeds, alone and four together). A + must beat its wage at tempo 1, a − must lose; else retune section 3.
+Trading results before wages, from the offline sweep (`cargo run --release -p botshot-games --example desk_sweep
+-- 20`: each role alone in one condition for 20 seeds, and four of a role together). Each cell is the expected
+sign, the mean profit a minute and the seeds in profit; ✓ when a + beats its wage and a − loses, ✗ when not;
+± and · are not held to a sign.
 
-| Condition | maker thick | maker thin | trend | arb |
-| --- | --- | --- | --- | --- |
-| `range` / `trend` / `volatile` | + / − / − | + / − / − | − / + / − | |
-| after a `trend_turn` (60 s) / across a `halt` gap | − / − on average | − / − on average | − / ± | / − if a leg |
-| `vol_shift` up / a listing's first 60 s | − / − | − / − | ± / + | |
-| pair linked / decoupling | + / − | + / − | − / + on the follower | + / − |
-| four of one role in one market | + but split | + but split | less: pays impact | less |
+Profit per minute before wages, mean over 20 seeds (seeds in profit); capital 20000 each, tempo 1.
+
+| Condition | maker thick (30/min) | maker thin (30/min) | trend (30/min) | arb OIL/GAS (50/min) | arb CUP/TIN (50/min) |
+| --- | --- | --- | --- | --- | --- |
+| range | + +64 (18/20) ✓ | + +139 (20/20) ✓ | − -86 (0/20) ✓ | | |
+| trend | − -61 (0/20) ✓ | − -106 (5/20) ✓ | + +110 (19/20) ✓ | | |
+| volatile | − -537 (0/20) ✓ | − -1235 (0/20) ✓ | − -617 (0/20) ✓ | | |
+| after a trend_turn (60 s) | − -75 (7/20) ✓ | − +58 (15/20) ✗ | − -296 (0/20) ✓ | | |
+| across a halt gap | − -440 (5/20) ✓ | − -171 (3/20) ✓ | ± -412 (0/20) | − -116 (4/20) ✓ | − -91 (10/20) ✓ |
+| vol_shift up | − -217 (3/20) ✓ | − -38 (13/20) ✓ | ± -304 (0/20) | | |
+| a listing's first 60 s | | − -196 (12/20) ✓ | + -15 (11/20) ✗ | | |
+| pair linked (on the follower) | + -310 (1/20) ✗ | + -241 (1/20) ✗ | − -1301 (0/20) ✓ | + +101 (19/20) ✓ | + -2 (7/20) ✗ |
+| decoupling (on the follower) | − -1173 (5/20) ✓ | − -2410 (0/20) ✓ | + -702 (8/20) ✗ | − -913 (1/20) ✓ | − -144 (3/20) ✓ |
+| four in one range market, each | + -3 (14/20) ✗ | + +38 (20/20) ✓ | · -22 (0/20) | | |
+| four in one trend market, each | · -154 (0/20) | · -130 (2/20) | · +74 (20/20) | | |
+| four on one linked pair, each | | | | · +61 (19/20) | · -1 (6/20) |
+
+What the ✗ cells say, and why they stay: **followers are jumpy.** The gap moves a follower about 1.6% either
+way, more than a maker's spread or a trend agent's band, so makers lose on a linked follower and a trend agent
+on a decoupling one only breaks even. The page first expected makers to earn there; the house desk heads
+avoid followers instead. **Thin arbs** (`CUP/TIN`) cannot beat thin spreads: the pair trade crosses two 0.4%
+half-spreads, so the thin pair is for the risk-taker, the thick one (`OIL/GAS`) pays. **A thin maker after a
+turn** made money in 15 of 20 seeds: its wide spread pays for the turn within the minute measured. **A listing's
+first 60 s** is a coin toss for a trend agent at tempo 1. **Four makers in a
+thick range** split the spread to about break-even, as the page expected ("+ but split").
 
 **Orders to the swarm**, from desk head or console, apply at the next step's start in arrival order; a rejected
-order charges nothing; one hire per target per desk per step.
+order charges nothing; one hire per target per desk per step (`same_step`).
 
 | Order | Fields | Fee | What happens |
 | --- | --- | --- | --- |
@@ -115,13 +142,13 @@ due announcements and scout reports; (4) schedule follower fairs; (5) agents act
 triggers; publish. In `setup` only (1) and (2) run.
 
 **Worked example** (`show`, tempo 1). Desk B, treasury 100,000. In setup it hires `trend NET 25,000`,
-`maker ORE 20,000` and `scout tech 0`: fees 600, treasury 54,400. Wages from 0:30 are 40 + 60 + 150 = 250 a
-minute; at 6:30 1,500 are paid, treasury 52,900. The trend agent holds +470 NET at 171.20 (80,464 of notional,
-under 3 × its 26,900 equity), the maker has 20,450: worth 100,250. The scout reports a NET halt in 60 s, for 45
-s, gap −6%. B recalls the trend agent (fee 100): it sells 470 at an average 171.05 (−70.50) with 16.08 of taker
-fee, and 26,813.42 is swept back: treasury 79,613.42, worth 100,063.42. It was paid 6 × 40 = 240. The public
+`maker ORE 20,000` and `scout tech 0`: fees 300, treasury 54,700. Wages from 0:30 are 30 + 30 + 100 = 160 a
+minute; at 6:30 960 are paid, treasury 53,740. The trend agent holds +470 NET at 171.20 (80,464 of notional,
+under 3 × its 26,900 equity), the maker has 20,450: worth 101,090. The scout reports a NET halt in 60 s, for 45
+s, gap −6%. B recalls the trend agent (fee 50): it sells 470 at an average 171.05 (−70.50) with 16.08 of taker
+fee, and 26,813.42 is swept back: treasury 80,503.42, worth 100,953.42. It was paid 6 × 30 = 180. The public
 warning comes at 7:15; NET halts at 7:30 and reopens 6% lower at 8:15. Desk C's trend agent, as large and not
-pulled at the warning, loses about 4,800. B paid 186.58.
+pulled at the warning, loses about 4,800. B paid 136.58.
 
 **The bracket.** Tables of four desks, A–D. With 2–4 seats: one stage, a final, filled to four with house
 fillers. With 5–8: seats are split by `ctx.rng("tables")` (recorded) as evenly as possible, the larger half in
@@ -146,16 +173,16 @@ Money in credits; times in seconds of show clock unless named `_ms`. Rows with s
 | --- | --- | --- | --- | --- | --- | --- |
 | `model` / `seed` | choice (menu) / text | first menu model / the match's | menu ids, `test` / any | default | default | `test` |
 | `semi_s` / `final_s` / `setup_s` | int | 1200 / 1200 / 30 | 10–3600; 0–120 | 1200 / 1200 / 30 | 150 / 180 / 15 | 12 / 12 / 2 |
-| `step_ms` / `tempo` | int / float | 1000 / 1 | 250–2000 / 0.5–8 | 1000 / 1 | 1000 / 3 | 500 / 6 |
+| `step_ms` / `tempo` | int / float | 1000 / 1 | 250–1500 / 0.5–8 | 1000 / 1 | 1000 / 3 | 500 / 6 |
 | `max_agents` / `max_per_role` / `max_scouts` | int | 8 / 4 / 2 | 1–16 | 8 / 4 / 2 | 6 / 3 / 1 | 4 / 2 / 1 |
 | `start_treasury` / `min_capital` / `max_capital` | int | 100000 / 2000 / 40000 | 100–10⁷ | same | same | same |
 | `leverage` / `blowout_frac` | float | 3 / 0.4 | 1–10 / 0–0.9 | same | same | same |
-| `wage_maker` / `_trend` / `_arb` / `_scout` | int, per min at tempo 1 | 60 / 40 / 80 / 150 | 0–10000 | same | same | same |
-| `fee_hire` / `_fund` / `_withdraw` / `_move` / `_recall` | int | 200 / 50 / 50 / 150 / 100 | 0–10000 | same | same | same |
+| `wage_maker` / `_trend` / `_arb` / `_scout` | int, per min at tempo 1 | 30 / 30 / 50 / 100 | 0–10000 | same | same | same |
+| `fee_hire` / `_fund` / `_withdraw` / `_move` / `_recall` | int | 100 / 50 / 50 / 100 / 50 | 0–10000 | same | same | same |
 | `taker_fee_bps` / `close_slip_bps` / `halt_s` / `decouple_s` | int | 2 / 100 / 45 / 60 | 0–50 / 10–500 / 5–300 | same | same | same |
-| `arrears_grace_s` / `console_idle_s` / `drift_bps` (per step) / `changes_per_min` | int ×2 / float ×2 | 20 / 45 / 0.5 / 0.7 | 0–120 / 10–600 / 0–10 / 0–10 | 20 / 45 / 0.5 / 0.7 | 10 / 30 / 0.5 / 0.8 | 2 / 10 / 0.5 / 2 |
+| `arrears_grace_s` / `console_idle_s` / `drift_bps` (per step) / `changes_per_min` | int ×2 / float ×2 | 20 / 45 / 1 / 0.7 | 0–120 / 10–600 / 0–10 / 0–10 | 20 / 45 / 1 / 0.7 | 10 / 30 / 1 / 0.8 | 2 / 10 / 1 / 2 |
 | `public_lead_s` / `scout_lead_s` / `listing_notice_s` | int | 15 / 60 / 90 | 0–600 | 15 / 60 / 90 | 6 / 25 / 30 | 1 / 3 / 3 |
-| `maker_spread_frac` / `maker_size_frac` / `maker_max_inv` | float | 0.6 / 0.1 / 0.8 | 0.1–2 / 0.01–1 / 0.1–1 | same | same | same |
+| `maker_spread_frac` / `maker_size_frac` / `maker_max_inv` | float | 0.9 / 0.1 / 0.8 | 0.1–2 / 0.01–1 / 0.1–1 | same | same | same |
 | `trend_fast_s` / `trend_slow_s` / `trend_band_bps` | int | 15 / 90 / 40 | 2–600 / 5–1800 / 5–500 | same | same | same |
 | `arb_window_s` / `arb_entry_z` / `arb_exit_z` / `arb_stop_z` | int / float | 120 / 2 / 0.5 / 4 | 10–600 / 0.5–5 / 0–2 / 2–10 | same | same | same |
 | `think_s` / `min_gap_s` / `answer_ms` / `max_orders_per_turn` | int | 15 / 5 / 6000 / 3 | 2–120 / 1–60 / 1000–20000 / 1–5 | 15 / 5 / 6000 / 3 | 8 / 4 / 6000 / 3 | 3 / 1 / 2000 / 3 |
@@ -178,7 +205,7 @@ EntrySpec = { text: { label: 'Brief', max_bytes: 800, placeholder: 'Run few agen
 
 `pace` calls the house desk head every 2×, 1× or 0.5× `think_s`, never under `min_gap_s`. An empty brief is
 valid (it plays as `balanced`); text must be UTF-8 within the cap. `summary`: `Brief, 412 bytes · fast · t 0.5`
-or `House: Spymaster`. (`GameInfo.entry` is this, not `null` as platform.md section 2 expected.) House options,
+or `House: Spymaster`. House options,
 with the offline heuristic's parameters (briefs in `crates/botshot-games/src/the_desk/house.rs`):
 
 | id | Label | Character | `agents` | `cap_frac` | `roles` maker/trend/arb/scout | `cut` | `heed` | `churn` |
@@ -205,15 +232,18 @@ the entry's temperature, seed from `ctx.rng("call")`. One starts when `min_gap_s
 either the pace's interval has passed or, since the last call, a scout report arrived, a change was announced or
 landed where the desk has an agent, or an agent was blown out. **System prompt, in outline:** the rules in plain
 words; the roles and where each earns (the tables above, in words); fees and wages; the answer format; that the
-radio line is broadcast; "Your team's brief:" and the brief. Desks differ only in brief and knobs.
+radio line is broadcast; that a look means something only after `ready` seconds of trading, that followers suit
+neither makers nor trend agents, and what a hire and its recall cost together; "Your team's brief:" and the brief. Desks differ only in brief and knobs.
 
-**Observation** (one JSON object, about 6 KB): `clock` (`phase`, `stage`, `left_s`); `you` (`desk`, `treasury`,
+**Observation** (one JSON object, about 6 KB): `clock` (`phase`, `stage`, `left_s`, `traded_s`); `you` (`desk`, `treasury`,
 `worth`, `rank`, `wages_per_min`, `arrears`, free `slots` per role and in all); `agents` (`agent_id`, `role`,
 `target`, `status`, `capital`, `equity`, `pnl`, `pnl_60s`, `exposure` as a share of cap, `wage`, `age_s`);
 `markets` (`sym`, `sector`, `book`, `pair`, `status`, `mark`, `change_60s`, `change_5m`, `vol_60s`,
 `spread_bps`, `look`, `agents_here` as `desk:role`); `upcoming`; your `scout_reports` (`kind`, `target`,
 `lands_in_s`, `detail`); `rivals` (`desk`, `worth`, `treasury`, agents as `role@target pnl`); `fees`; `wages`;
-`limits`; your last three answers with each order's outcome.
+`limits`; your last three answers with each order's outcome. `wages` carries `tempo`, so a desk head can tell
+what an agent costs a minute of show clock. Rivals are numbers only: no other desk's brief or radio line ever reaches
+a prompt.
 
 **Answer** (strict; `target`'s enum is the 12 symbols, `OIL/GAS`, `CUP/TIN`, the four sectors and null):
 
@@ -233,13 +263,18 @@ rest. `radio` is cut to 160 bytes, cleaned with the `ChatRoom` filter and broadc
 **Offline heuristic** for the `test` model (a seeded closure over the observation), up to `max_orders_per_turn`
 orders, in this order: (1) in arrears or under 5% of start, recall the lowest `pnl`; (2) with probability
 `heed`, per scout report or upcoming item touching an agent, recall it before a `halt`, move a maker off a
-`vol_shift` or `trend_turn`, recall an arb before a `decouple`, hire a trend on a reported `listing`; (3) recall
-an agent older than 60 s with `pnl < −cut × capital`; (4) with probability `churn`, move the trend agent on the
-smallest `|change_5m|` to the largest its desk is not in; (5) under `agents` and with treasury above
-`cap_frac × start + fee`, hire `cap_frac × start` in the role furthest under its weight: a maker on the
-`ranging` market with fewest makers, thick first; a trend on the largest `|change_5m| / vol_60s`; an arb on the
-pair with fewest arbs; a scout on the sector holding most of its capital. `radio` from templates: "Pulling NET
-before the halt."
+`vol_shift` or `trend_turn`, recall an arb before a `decouple`, hire a trend on a reported `listing` (or a
+fresh one); (3) recall an agent older than 60 s with `pnl < −cut × capital`; (3b) once the desk is *ready*
+(`traded_s ≥ max(60 ÷ tempo, 20)`), with probability `heed` move a maker whose market no longer looks
+`ranging` to a calm one, or recall it if none is; with probability `churn` move a trend agent off a `ranging`
+market to a trending one; (4) with probability `churn`, move the trend agent on the smallest `|change_5m|` to
+the largest its desk is not in, if that is more than twice as large plus 0.3 points; (5) under `agents` and with treasury above
+`cap_frac × start + fee`, hire `cap_frac × start` in the role furthest under its weight, counting hires already
+planned this turn: a maker on the `ranging` market with fewest makers, thick first; a trend on a market that
+looks trending, largest `|change_5m| / vol_60s` first; an arb on the pair with fewest arbs; a scout on the
+sector holding most of its capital. Makers and trend agents are hired only once the desk is ready, when the
+looks mean something; followers are never chosen for either. An empty brief plays as `balanced`. `radio` from
+templates: "Pulling NET before the halt."
 
 ## 6. Actions
 
@@ -250,12 +285,12 @@ step. All are refused in phase `over` (`stage_over`). House orders pass the same
 | Type | Who | Fields | Result | Errors |
 | --- | --- | --- | --- | --- |
 | `take_desk` / `hold_desk` / `release_desk` | seat | none | `{ control }` | `no_desk` (not at this table, or out) |
-| `hire` | seat | `role`, `target`, `capital` | `{ agent_id, fee, treasury }` | `bad_role`, `bad_target` (wrong kind for the role), `not_listed`, `bad_capital`, `treasury_short`, `too_many_agents`, `role_full`, `arrears` |
+| `hire` | seat | `role`, `target`, `capital` | `{ agent_id, fee, treasury }` | `bad_role`, `bad_target` (wrong kind for the role), `not_listed`, `bad_capital`, `treasury_short`, `too_many_agents`, `role_full`, `same_step`, `arrears` |
 | `fund` | seat | `agent_id`, `amount` | `{ capital, fee, treasury }` | `unknown_agent`, `agent_gone`, `agent_busy` (moving or closing), `bad_amount`, `scout` (a scout holds no capital), `over_max_capital`, `treasury_short`, `arrears` |
 | `withdraw` | seat | `agent_id`, `amount` | `{ capital, fee, treasury }` | `unknown_agent`, `agent_gone`, `agent_busy`, `bad_amount`, `scout`, `insufficient_free` (with `max`) |
 | `move` | seat | `agent_id`, `target` | `{ status, fee }` | `unknown_agent`, `agent_gone`, `agent_busy`, `bad_target`, `not_listed`, `same_target`, `treasury_short`, `arrears` |
 | `recall` | seat | `agent_id` | `{ status, fee }` | `unknown_agent`, `agent_gone`, `agent_busy` (already closing; a moving agent can be recalled) |
-| `ruling` | organizer | `text`, `seat_id?` | `{ event_id }` | `bad_text` |
+| `ruling` | organizer | `text`, `seat_id?` | `{ event_id }` | `bad_text`; from a seat, the host's `forbidden` |
 | `release_desk` / `disqualify` | organizer | `seat_id`; `reason` for disqualify | `{ control }` / `{ seat_id }` | `unknown_seat`, `no_desk` |
 
 ## 7. The live document
@@ -315,9 +350,10 @@ Series: every 2 s `worth:<desk>` `[t_ms, worth]` and `mark:<sym>` `[t_ms, mark]`
 One `ModuleStageResult` per stage, rows for that table's seats (fillers in `summary.fillers`). `score` = worth;
 `headline` `Wins · 112,400`, `Through · 2nd · 103,950` or `Out · 3rd · 98,200`; `eliminated` if not advancing.
 `detail`: `{ worth, treasury, agents_equity, trading_pnl, wages, fees, exchange_fees, hires, funds, withdraws,
-moves, recalls, blown_out, walkouts, peak_worth, console_ms, house_calls, late, invalid, scout_reports }`.
-`summary`: `{ kind, table, ranks, advance, fillers, schedule_opened, changes, by_role: Record<Role, { agents,
-pnl, wages }> }`. **Standings:** the final's 1–4, then semi thirds by worth, then fourths; ties as at the bell.
+moves, recalls, blown_out, walkouts, rejected, peak_worth, console_ms, house_calls, late, invalid, failed,
+superseded, discarded, prompt_tokens, completion_tokens, cost_usd, scout_reports, gone, scouts }` (`discarded`:
+answers that arrived during a pause). `summary`: `{ kind, table, ranks, advance, fillers, schedule_opened,
+changes, by_role: Record<Role, { agents, pnl, wages }>, house_calls, cost_usd }`. **Standings:** the final's 1–4, then semi thirds by worth, then fourths; ties as at the bell.
 
 ## 9. Record frames
 
@@ -389,7 +425,46 @@ selected capital. ✕ recalls in one click. A button whose order would fail is d
   top two non-fillers by worth; `by: console` orders only while `desk.control` allows; chain and feed intact.
 - **Stills:** empty desks in setup; the first hire; an `announced` halt; a gap; a takeover; a blow-out; results.
 
-## 12. Open questions for the owner
+## 12. How the numbers were checked
+
+**Whole games, 20 seeds each** (`cargo run --release -p botshot-games --example desk_games -- <scenario> 20
+<preset>`, on the kit's test host with the offline desk heads; a *placing* desk is a scripted console that
+puts at most four agents of 24,000 where each market's character suits the role and reacts to public warnings):
+
+| Check | demo | show |
+| --- | --- | --- |
+| A desk that hires nothing loses to a placing desk | placing mean 101,772, ahead in 16/20 | 103,983, ahead in 15/20 |
+| A desk that hires every slot everywhere loses to wages | mean 95,202 (wages 1,616, trading −2,582), below start in 20/20 | 89,683, below start in 19/20 |
+| An agent deployed just before a change, left, loses; pulled at the warning, it does not | left: mean 97,613, below start in 15/18; pulled ahead of left in 14/18 | left: 97,714, below start in 14/20; pulled ahead in 14/20 |
+| A scout pays only when its desk acts on its reports | **not met**: no scout 101,718; ignored 100,942 (below no scout in 18/20); acted on 100,997 (ahead of no scout in 3/20) | **not met**: 104,942 / 103,309 (16/20) / 101,282 (5/20) |
+| House desk heads end in different places, the winner varies | wins over 20 eight-seat brackets: Penny 7, Steady 7, a fast team brief 2, Swarm 2, Chaser 1, Spymaster 1, Quant 0, a normal team brief 0 | Penny 12, Chaser 2, Steady 2, the normal team brief 2, Quant 1, Spymaster 1 |
+
+A scout's report is worth less than its wage here: the public warning already gives every desk time to pull
+an agent, the stock agents shed most of a change by themselves, and a change rarely lands in the scouted sector
+on a market the desk works. The check is open; the levers are `public_lead_s` (shorter makes the scout's lead
+worth more) and `wage_scout`. Every house desk head ends below its start on average: they spread agents over
+markets whose character they do not know, and the well-placed share earns less than the rest lose.
+
+**Rehearsals of `demo` on a real model** (`fast`, eight seats: the six house options, a team brief at `pace:
+fast`, and a scripted person at the console who takes the desk in setup, hires a maker on a calm thick book and a
+trend agent on a mover once the looks mean something, and moves or recalls them before announced changes). Each
+bracket took 545 s and cost about $0.06 in house calls (64–104 calls a stage, 0–2 late answers a desk, no
+invalid or failed ones); every `desk.ledger` check held.
+
+| Run | Prompt | Semi A | Semi B | Final | Note |
+| --- | --- | --- | --- | --- | --- |
+| 1 | "hire early" | Console 97,039 (the house had filled its slots in setup) | Penny 97,685 | Penny 96,540 | 10 of 16 final makers on trending markets: hired in setup, when every market looks `ranging` |
+| 2 | looks, followers | Console 99,346 | Penny 97,829 | Console 100,376 | final makers +750 (were −16,107); fees now the largest cost |
+| 3 | and churn cost | Console 100,449 | Quant 96,095 | Console 98,995 | the briefs that ask for churn still churn: Penny 17 hires and 17 recalls in the final |
+
+What changed from them: the system prompt says when a look starts to mean something (`ready`, the heuristic's
+threshold), where each role belongs, to keep off the followers, and what a hire and its recall cost together.
+What they show: the house desk heads on a real model end every stage below their start, mostly through fees and
+misplaced makers, and a restrained desk at the console wins. A desk that hires nothing would also beat them.
+That is a fair contest (the person is the headline) but a thin show; the levers are the house briefs (fewer
+recalls), `think_s` (fewer turns to churn in) and the fees.
+
+## 13. Open questions for the owner
 
 1. **Public warning.** Every change announced to all `public_lead_s` ahead, scouts `scout_lead_s`? Default: yes.
 2. **Catalogue.** Unlimited stock capped per desk (default), or a shared pool desks compete for?

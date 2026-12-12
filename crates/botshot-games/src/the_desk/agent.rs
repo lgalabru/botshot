@@ -117,11 +117,18 @@ A refused order costs nothing; you will see why next turn. The radio line (at mo
 to everyone watching: say what you are doing in a few plain words, or leave it empty.
 
 Changes land on a committed schedule: listings, halts that reopen with a gap, volatility shifts, trends that turn, \
-pairs that come apart. Hire early: wages only start when trading starts, and an idle treasury earns nothing. \
-Fees and wages add up: do not churn.
+pairs that come apart. Each market's look (ranging, trending, volatile) shows its character only once it has \
+traded about {ready} s (clock.traded_s); before that every market looks ranging and a hire is a guess. \
+Put makers where the look is ranging and trend agents where it is trending; keep both off volatile markets and off \
+the followers GAS and TIN, which jump around their leader. An idle treasury earns nothing, but a misplaced agent \
+loses more. Fees and wages add up: a hire and its recall cost {churn} in fees before the agent earns anything, \
+so keep a well-placed agent working unless its market's look turns against its role or a change is coming. \
+Fund or withdraw only for a real need.
 
 Your team's brief:
 {brief}",
+        ready = ready_s(rules.tempo).round(),
+        churn = c(rules.fee_hire + rules.fee_recall),
         scout = rules.scout_lead_ms / 1000,
         public = rules.public_lead_ms / 1000,
         wm = w[0],
@@ -145,6 +152,12 @@ Your team's brief:
         mo = rules.max_orders_per_turn,
         brief = brief,
     )
+}
+
+/// Seconds of trading before a market's look means something: a minute of show clock at tempo 1,
+/// never under 20 s.
+pub(crate) fn ready_s(tempo: f64) -> f64 {
+    (60.0 / tempo).max(20.0)
 }
 
 pub(crate) fn user_message(observation: &Value) -> String {
@@ -359,7 +372,7 @@ pub(crate) fn offline_answer(obs: &Value, p: &Params, limits: &OfflineLimits, se
         .collect();
     let market = |sym: &str| markets.iter().find(|m| text(m, "sym") == sym);
     let tempo = num(&obs["wages"], "tempo").max(0.1);
-    let ready = num(&obs["clock"], "traded_s") >= (60.0 / tempo).max(20.0);
+    let ready = num(&obs["clock"], "traded_s") >= ready_s(tempo);
 
     // (1) Short of money: recall the worst agent.
     if (you["arrears"].as_bool().unwrap_or(false) || treasury < 0.05 * start)

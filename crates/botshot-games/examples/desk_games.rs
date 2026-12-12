@@ -7,7 +7,11 @@
 //! (a desk that hires nothing against one that places agents where its markets suit them),
 //! `everything` (a desk that hires every slot everywhere), `before` (an agent deployed just
 //! before a change, pulled at the warning or left), `scout` (a scout whose desk acts on its
-//! reports, or ignores them).
+//! reports, or ignores them), `agents` (each agent of a well-placing desk, by its market's
+//! character).
+//!
+//! `SHOW=1` prints every seed. `ALONE=1` seats two idle console desks in place of the two house
+//! fillers, so no other desk trades the markets the scenario is about.
 
 use std::collections::BTreeMap;
 
