@@ -218,7 +218,7 @@ beside the record. Arena games are recorded the same way.
 | Route | Returns |
 | --- | --- |
 | `GET /api/matches/{id}/replay` | `application/x-ndjson`. Line 1: `{ match_id, game, tier, duration_ms, messages }`. Then `{ t, msg }` per message: `t` is milliseconds since the first, `msg` a feed message as that tier received it |
-| `GET /api/admin/matches/{id}/replay` | The same at the `admin` tier. |
+| `GET /api/admin/matches/{id}/replay` | The same at the `admin` tier. The public one has every text a game redacted (`ctx.redact`) replaced by `[removed]`; this one keeps it |
 | `GET /api/matches/{id}/media` | `[{ name, bytes, content_type, uploaded_at }]` |
 | `GET /api/matches/{id}/media/{name}` | The file |
 | `PUT /api/admin/matches/{id}/media/{name}` | Stores a file with the match: a run's video, its summary |
@@ -267,6 +267,7 @@ one with a fake clock and scripted actions); it gives a running stage:
 | The crowd | `ctx.spectators()`: id and name of everyone who has joined, including during the stage |
 | Publishing | `ctx.doc()`: `set_public`, `set_seat`, `set_spectator`, `set_admin`, `append(series, point)`, `event(DocEventDraft)`; `ctx.publish()` sends what changed, at most every 100 ms of show clock (a call sooner leaves the changes for the next call; what is left when the stage ends is published then) |
 | The record | `ctx.record(kind, body, visibility)`: a `game` frame. Every document event is recorded by the kit as a `doc_event` game frame; model calls by the host. Visibility `spectator` and `admin` are recorded at the record's `referee` visibility |
+| Taking text back | `ctx.redact(text)`: a `redaction` frame for organizers; the public replay is served with every whole line equal to `text` in any string (bounded by the string's ends or a line feed) replaced by `[removed]`. The organizers' replay and the record keep it. For a spectator's line an organizer removed: the game stops sending it live, the replay stops showing it on a scrub back |
 | Models | `ctx.models()`: the gateway below. Calls are recorded with their bytes, usage and cost |
 | Player models | `ctx.loader()`: loads an ONNX file as a pure function, as the Stop Hunt runner does. `Loader::qualify(bytes, deadline)` runs the runner's fixed 300-call qualification and says what it measured or why the file fails, so an entry check can hold a file to a deadline. `Policy::call` fails with a `PolicyError`: `Late`, `Invalid` or `Failed`, which a game charges differently |
 
