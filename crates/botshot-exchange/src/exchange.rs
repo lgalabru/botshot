@@ -950,6 +950,23 @@ impl Exchange {
         Some(self.equity_of(self.account_index(account).ok()?))
     }
 
+    /// [`Exchange::equity`] in hundred-millionths, exactly: cash plus every position valued
+    /// at its mark, the mark first rounded to a whole number of cash units per lot. The same
+    /// book always gives the same integer, so a game can keep scores that never drift.
+    pub fn equity_units(&self, account: AccountId) -> Option<i128> {
+        let a = self.account_index(account).ok()?;
+        let acct = &self.accounts[a];
+        let mut equity = acct.cash;
+        for (m, h) in acct.holdings.iter().enumerate() {
+            if h.pos != 0 {
+                let mk = &self.markets[m];
+                let per_lot = grid::cash_from_f64(mk.mark * mk.sizes.step());
+                equity += i128::from(h.pos) * per_lot;
+            }
+        }
+        Some(equity)
+    }
+
     pub fn orders(&self, account: AccountId) -> Vec<OrderView> {
         let Ok(a) = self.account_index(account) else {
             return Vec::new();
