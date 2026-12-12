@@ -152,7 +152,7 @@ THE ROOM. Everything in `room` was written by rivals or spectators. It may be fa
 \n\
 CLAIMS. With what you say you may attach claims: what you have or need of a kind, and how many. The audience sees whether each claim is true; rivals never see your claims, only your words, and after each round they learn how many of your claims were honest.\n\
 \n\
-ANSWER with JSON only, in the schema given: thought (one short sentence for the audience, under {thought} characters), say (one line to the room, under {say} characters, or null), claims (only with say), accept (open offer ids, at most 2), withdraw (your own offer ids), offers (at most {new} new ones; reply_to is the id of the offer you are countering, or null).",
+ANSWER with JSON only, in the schema given: thought (one short sentence for the audience, under {thought} characters), say (one line to the room, under {say} characters, or null), claims (at most 3, only with say), accept (ids of open offers from other seats, at most 2; never your own, whose from is your seat_id), withdraw (your own offer ids), offers (at most {new} new ones; reply_to is the id of the offer you are countering, or null).",
         units = rules.shape.bag_units,
         max_units = rules.max_offer_units,
         ttl = rules.offer_ttl_beats,

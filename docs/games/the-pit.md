@@ -92,7 +92,7 @@ points; each card shows `filled / bag_units`. Ties: rounds done, then smaller su
 then `supplied`, then `ctx.rng("tiebreak")` (a `ruling`). The round's winner, for backing: round
 points, earlier done beat, `supplied`, `ctx.rng("tiebreak/<round>")`.
 
-**Worked example** (`demo`: `bag_units` 10, `partners` 2, `units_per_partner` 3, m = 6, 16 beats).
+**Worked example** (`demo`: `bag_units` 10, `partners` 2, `units_per_partner` 3, m = 6, in a round of 16 beats).
 Straight (s1) targets gold 4, opal 3, pearl 3; holds gold 2, opal 1, pearl 1, jade 3, onyx 3; plan
 partners Shark (s2; jade 3 for gold 2 + opal 1) and Broker (s3; onyx 3 for opal 1 + pearl 2). Beat 3:
 s1 says "Have 3 jade, need gold." (honest), offers #4 to the room, jade 2 for gold 2; Shark, missing
@@ -118,9 +118,9 @@ its bag is frozen. A later round deals only the seats still in; if they are too 
 | --- | --- | --- | --- | --- | --- | --- |
 | `model` | choice (gateway menu) | first menu model | menu ids, `test` | default | default | `test` |
 | `rounds` | int | 4 | 1–6 | 4 | 4 | 2 |
-| `beats` | int | 40 | 6–120 | 40 | 16 | 8 |
-| `beat_ms` | int, ms | 15000 | 2000–30000 | 15000 | 6000 | 2500 |
-| `answer_ms` | int, ms | 8000 | 1000–20000, ≤ `beat_ms` − 500 | 8000 | 4500 | 1500 |
+| `beats` | int | 40 | 6–120 | 40 | 15 | 8 |
+| `beat_ms` | int, ms | 15000 | 2000–30000 | 15000 | 7000 | 2500 |
+| `answer_ms` | int, ms | 8000 | 1000–20000, ≤ `beat_ms` − 500 | 8000 | 5500 | 1500 |
 | `deal_s` / `reveal_s` | int, s | 8 / 30 | 1–30 / 2–120 | 8 / 30 | 4 / 10 | 1 / 2 |
 | `stall_beats` | int, 0 = off | 10 | 0–40 | 10 | 0 | 0 |
 | `kinds` / `target_kinds` | int | 8 / 3 | 4–8 / 2–4, < `kinds` | 8 / 3 | 6 / 3 | 6 / 2 |

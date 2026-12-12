@@ -485,8 +485,8 @@ pub(crate) fn presets() -> Vec<Preset> {
         preset(
             "demo",
             "Demo",
-            "About eight minutes: four rounds of 16 six-second beats, six kinds, two planned partners each.",
-            json!({"rounds": 4, "beats": 16, "beat_ms": 6000, "answer_ms": 4500, "deal_s": 4,
+            "About eight minutes: four rounds of 15 seven-second beats, six kinds, two planned partners each.",
+            json!({"rounds": 4, "beats": 15, "beat_ms": 7000, "answer_ms": 5500, "deal_s": 4,
                    "reveal_s": 10, "stall_beats": 0, "kinds": 6, "target_kinds": 3,
                    "bag_units": 10, "partners": 2, "units_per_partner": 3,
                    "max_offer_units": 6, "offer_ttl_beats": 3, "max_open_offers": 3,

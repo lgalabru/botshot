@@ -89,7 +89,7 @@ fn shapes() -> Vec<(&'static str, DealShape)> {
 fn the_presets_are_valid_and_differ_as_the_page_says() {
     for (preset, rounds, beats, beat_ms, answer_ms, kinds, partners, crowd) in [
         ("show", 4, 40, 15000, 8000, 8, 4, 500),
-        ("demo", 4, 16, 6000, 4500, 6, 2, 500),
+        ("demo", 4, 15, 7000, 5500, 6, 2, 500),
         ("quick_test", 2, 8, 2500, 1500, 6, 2, 200),
     ] {
         let s = TestMatch::new(ThePit).preset(preset).settings();
@@ -118,7 +118,7 @@ fn settings_that_cannot_work_are_refused() {
     };
     assert!(refused("partners", json!(3)), "2 or 4");
     assert!(
-        refused("answer_ms", json!(5600)),
+        refused("answer_ms", json!(6600)),
         "too close to the beat's end"
     );
     assert!(refused("units_per_partner", json!(4)), "out of range");
@@ -136,7 +136,7 @@ fn settings_that_cannot_work_are_refused() {
         refused("honesty", json!("honest")),
         "an entry option is not a setting"
     );
-    assert!(!refused("answer_ms", json!(5500)));
+    assert!(!refused("answer_ms", json!(6500)));
 }
 
 #[test]

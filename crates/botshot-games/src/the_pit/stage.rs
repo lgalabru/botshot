@@ -313,10 +313,11 @@ impl Stage {
                 round_claims: (0, 0),
             });
         }
+        // Draws below 2^32, so they survive JSON readers that hold numbers as doubles.
         let mut draw = ctx.rng("tiebreak");
-        let draw = seats.iter().map(|_| draw.next_u64()).collect();
+        let draw = seats.iter().map(|_| draw.next_u64() >> 32).collect();
         let mut round_draw = ctx.rng(&format!("tiebreak/{round}"));
-        let round_draw = seats.iter().map(|_| round_draw.next_u64()).collect();
+        let round_draw = seats.iter().map(|_| round_draw.next_u64() >> 32).collect();
         let crowd = Crowd::restore(&carry["crowd"], rules.crowd_start, round);
         let id = |key: &str| carry[key].as_u64().unwrap_or(1).max(1);
         Self {
