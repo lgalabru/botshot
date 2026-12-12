@@ -343,6 +343,8 @@ cannot host because they need many accounts in one market.
   `charge` (unchecked: a fee owed whatever the payer holds, which may take it below zero).
 - The tape is every trade with both account ids: the ledger that Paper Trail's models read.
 - The same seed and the same actions in the same order give the same tape.
+- `equity_units(account)` is equity as an exact integer of hundred-millionths (each position at
+  its mark rounded to whole units per lot), for games whose scores must never drift.
 
 ## 12. The web seam
 
