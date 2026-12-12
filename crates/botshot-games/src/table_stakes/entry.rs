@@ -177,6 +177,7 @@ pub(crate) fn spec() -> EntrySpec {
             help: "How your agent plays, talks and bluffs. The same model plays every seat.".into(),
             max_bytes: BRIEF_BYTES as u32,
             placeholder: "You are a patient trader who…".into(),
+            house_text: None,
         }),
         options: options_form(),
         files: Vec::new(),

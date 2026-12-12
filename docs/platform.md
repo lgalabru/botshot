@@ -63,7 +63,8 @@ interface GameInfo {
 type EntryKind = 'prompt' | 'model' | 'module' | 'none';   // 'prompt' and 'model' are the arena games'
 
 interface EntrySpec {
-  text: { label: string; help: string; max_bytes: number; placeholder: string } | null;
+  text: { label: string; help: string; max_bytes: number; placeholder: string;
+          house_text: string | null } | null;   // house_text: the fixed text the game wraps around every entry; missing means null
   options: SettingField[];     // knobs sent with the entry; same field type as match settings
   files: FileSlot[];
   rewrite_between_stages: boolean;
