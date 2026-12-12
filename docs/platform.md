@@ -37,7 +37,14 @@ All twelve are known, so the id is a closed set:
 ```
 the_squeeze  stop_hunt  pick_off  the_pit  secret_ingredient  paper_trail
 fine_print   the_desk   burn_rate earnings_call  table_stakes  last_call
+fine_print_shared
 ```
+
+A format can have two ids: a later version is added under a new id with the same number, and
+the first one is marked `retired` (Fine Print's arena game `fine_print` and its module game
+`fine_print_shared` are both 7). A retired game stays in the catalog, its matches still load
+and replay, and the API still creates matches of it; it is only left out of the menu an
+organizer creates a match from and off the home page.
 
 `GET /api/catalog` lists only the games the server has. Each `GameInfo` gains:
 
@@ -51,6 +58,7 @@ interface GameInfo {
   entry: EntrySpec | null;     // module games; null when a seat brings nothing (The Desk)
   crowd: CrowdSpec | null;     // null when spectators only watch
   house: HouseOption[];        // built-in entries an organizer can seat
+  retired: boolean;            // kept for its recorded matches; not offered for new ones. Missing means false
 }
 type EntryKind = 'prompt' | 'model' | 'module' | 'none';   // 'prompt' and 'model' are the arena games'
 
@@ -209,7 +217,7 @@ beside the record. Arena games are recorded the same way.
 | Route | Returns |
 | --- | --- |
 | `GET /api/matches/{id}/replay` | `application/x-ndjson`. Line 1: `{ match_id, game, tier, duration_ms, messages }`. Then `{ t, msg }` per message: `t` is milliseconds since the first, `msg` a feed message as that tier received it |
-| `GET /api/admin/matches/{id}/replay` | The same at the `admin` tier |
+| `GET /api/admin/matches/{id}/replay` | The same at the `admin` tier. |
 | `GET /api/matches/{id}/media` | `[{ name, bytes, content_type, uploaded_at }]` |
 | `GET /api/matches/{id}/media/{name}` | The file |
 | `PUT /api/admin/matches/{id}/media/{name}` | Stores a file with the match: a run's video, its summary |

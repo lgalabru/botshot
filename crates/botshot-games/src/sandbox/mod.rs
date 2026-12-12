@@ -250,6 +250,7 @@ impl Game for CoinToss {
                     description: (*description).into(),
                 })
                 .collect(),
+            retired: false,
         }
     }
 
