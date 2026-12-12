@@ -74,6 +74,9 @@ pub(crate) struct InFlight {
     pub pending: Pending,
     pub started_ms: u64,
     pub slot: Option<u32>,
+    /// The stage's pause count when the call started: a call that runs late across a pause is
+    /// asked again rather than counted against the seat.
+    pub pauses: u64,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -188,6 +191,8 @@ pub(crate) struct Pipeline {
     pub attempt: u8,
     pub step: Step,
     pub reason: Option<String>,
+    /// The stage's pause count when the step's call started.
+    pub pauses: u64,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -290,6 +295,9 @@ pub(crate) struct Stage {
     pub volume: f64,
     /// Each seat's position when trading stopped, before settlement.
     pub final_positions: BTreeMap<String, i64>,
+    /// The house's takings for this call are in `books.house` (set by `finish`), so the ledger no
+    /// longer adds the house accounts on top.
+    pub house_booked: bool,
     pub done: bool,
 }
 
@@ -484,6 +492,7 @@ impl Stage {
             bid_seq: 0,
             volume: 0.0,
             final_positions: BTreeMap::new(),
+            house_booked: false,
             done: false,
             rules,
         }
@@ -941,6 +950,7 @@ impl Stage {
             attempt: 1,
             step: Step::Executive(pending),
             reason: None,
+            pauses: ctx.pauses(),
         });
     }
 
@@ -977,7 +987,11 @@ impl Stage {
             temperature: agent::TEMPERATURE,
             seed: self.seeds.next_u64(),
             deadline: Duration::from_millis(self.rules.executive_deadline_ms),
-            offline: Some(agent::executive_offline(s.kind(), s.hints.clone())),
+            offline: Some(agent::executive_offline(
+                s.kind(),
+                s.hints.clone(),
+                q.question.clone(),
+            )),
             tag: CallTag {
                 seat_id: None,
                 purpose: "executive".into(),
@@ -1022,6 +1036,16 @@ impl Stage {
                 }
                 Step::Executive(pending) => match pending.try_take() {
                     None => false,
+                    // Late only because the stage was held: asked again, not a failed attempt.
+                    Some(result)
+                        if result.status == CallStatus::Late && ctx.pauses() > p.pauses =>
+                    {
+                        let q = p.q.clone();
+                        let reason = p.reason.clone();
+                        p.step = Step::Executive(self.call_executive(ctx, &q, reason.as_deref()));
+                        p.pauses = ctx.pauses();
+                        true
+                    }
                     Some(result) => {
                         let draft = (result.status == CallStatus::Ok)
                             .then(|| {
@@ -1050,6 +1074,7 @@ impl Stage {
                             Some(draft) => {
                                 let pending = self.call_referee(ctx, &p.q.question, &draft);
                                 p.step = Step::Referee(pending, draft);
+                                p.pauses = ctx.pauses();
                             }
                             None => {
                                 let why = match result.status {
@@ -1065,6 +1090,15 @@ impl Stage {
                 },
                 Step::Referee(pending, draft) => match pending.try_take() {
                     None => false,
+                    Some(result)
+                        if result.status == CallStatus::Late && ctx.pauses() > p.pauses =>
+                    {
+                        let draft = draft.clone();
+                        let question = p.q.question.clone();
+                        p.step = Step::Referee(self.call_referee(ctx, &question, &draft), draft);
+                        p.pauses = ctx.pauses();
+                        true
+                    }
                     Some(result) => {
                         let draft = draft.clone();
                         let verdict = (result.status == CallStatus::Ok)
@@ -1139,6 +1173,7 @@ impl Stage {
             let q = p.q.clone();
             let pending = self.call_executive(ctx, &q, Some(&reason));
             p.step = Step::Executive(pending);
+            p.pauses = ctx.pauses();
         } else {
             p.step = Step::Ready(REFUSAL.to_string(), "refusal", executive);
         }
@@ -1328,6 +1363,35 @@ impl Stage {
                 },
             })
             .collect();
+        // Questions already on their way, so a seat does not pay to ask one again: answered but
+        // still embargoed from it, the one with the executive, and its own won or sealed ones.
+        // The pending question is public; another seat's queued question is not.
+        let mut waiting: Vec<String> = self
+            .answers
+            .iter()
+            .filter(|a| s.heard.get(&a.no).is_none_or(|&at| at > self.now_ms))
+            .map(|a| a.question.clone())
+            .collect();
+        waiting.extend(self.pipeline.as_ref().map(|p| p.q.question.clone()));
+        waiting.extend(
+            self.queue
+                .iter()
+                .filter(|q| q.asker.seat_id() == Some(s.id.as_str()))
+                .map(|q| q.question.clone()),
+        );
+        for slot in self.slots.iter().filter(|o| !o.closed && !o.skipped) {
+            waiting.extend(
+                slot.sealed
+                    .iter()
+                    .filter(|b| b.who.seat_id() == Some(s.id.as_str()))
+                    .map(|b| {
+                        format!(
+                            "{} (your sealed bid for slot {}, not yet decided)",
+                            b.question, slot.no
+                        )
+                    }),
+            );
+        }
         let prices = (0..12).rev().map(|k| self.mid_ago(k * 5_000)).collect();
         let (phase_left, slot) = match self.phase {
             Phase::Briefing => (self.rules.briefing_ms.saturating_sub(self.now_ms), None),
@@ -1358,6 +1422,7 @@ impl Stage {
             phase: self.phase.as_str().into(),
             phase_left_ms: phase_left,
             heard,
+            waiting,
             bankroll: self.value(s.account),
             cash: self.cash(s.account),
             position: self.position(s.account),
@@ -1370,6 +1435,7 @@ impl Stage {
             min_bid: self.rules.min_bid,
             max_bid: self.seat_max_bid(seat),
             question_bytes: self.rules.question_bytes,
+            embargo_s: self.rules.embargo_ms / 1000,
         }
     }
 
@@ -1398,7 +1464,12 @@ impl Stage {
                 agent::trade_schema(),
                 agent::trade_offline(TradeCue {
                     house: s.house,
-                    heard: view.heard.iter().map(|h| h.answer.clone()).collect(),
+                    heard: view
+                        .heard
+                        .iter()
+                        .map(|h| (h.question.clone(), h.answer.clone()))
+                        .collect(),
+                    since_last: view.heard.last().map(|h| h.price_now_move),
                 }),
                 "earnings_call_trade",
             ),
@@ -1427,6 +1498,7 @@ impl Stage {
             pending,
             started_ms: self.now_ms,
             slot,
+            pauses: ctx.pauses(),
         };
         let s = &mut self.seats[seat];
         match purpose {
@@ -1479,7 +1551,18 @@ impl Stage {
                 .and_then(|c| c.pending.try_take());
             if let Some(result) = result {
                 let call = self.seats[seat].slot_call.take().expect("a slot call");
-                self.slot_answer(seat, call, result);
+                if result.status == CallStatus::Late && ctx.pauses() > call.pauses {
+                    // Late only because the stage was held: asked again while the slot is open.
+                    let open = self
+                        .slots
+                        .iter()
+                        .any(|s| Some(s.no) == call.slot && !s.closed && !s.skipped);
+                    if open && self.trading() {
+                        self.start_analyst(ctx, seat, Purpose::Slot, call.slot);
+                    }
+                } else {
+                    self.slot_answer(seat, call, result);
+                }
             }
             let result = self.seats[seat]
                 .trade_call
@@ -1487,7 +1570,11 @@ impl Stage {
                 .and_then(|c| c.pending.try_take());
             if let Some(result) = result {
                 let call = self.seats[seat].trade_call.take().expect("a trade call");
-                self.trade_answer(ctx, seat, call, result);
+                if result.status == CallStatus::Late && ctx.pauses() > call.pauses {
+                    self.seats[seat].trade_again = true;
+                } else {
+                    self.trade_answer(ctx, seat, call, result);
+                }
             }
         }
     }
@@ -1741,7 +1828,8 @@ impl Stage {
             .filter(|a| !players.contains(a))
             .map(value)
             .sum();
-        let house = market::credits(self.books.house) + house_now;
+        let house =
+            market::credits(self.books.house) + if self.house_booked { 0.0 } else { house_now };
         let total = seats + crowd + house + pot;
         json!({"seats": round2(seats), "crowd": round2(crowd), "house": round2(house),
                "pot": round2(pot), "total": round2(total),
@@ -1780,6 +1868,7 @@ impl Stage {
             .map(|a| self.cash_cents(a))
             .sum();
         self.books.house += house_call;
+        self.house_booked = true;
         let pot = self.cash_cents(self.pot);
         let seats: i64 = self.seats.iter().map(|s| self.cash_cents(s.account)).sum();
         let crowd: i64 = self

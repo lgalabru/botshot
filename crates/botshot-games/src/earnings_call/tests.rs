@@ -274,7 +274,7 @@ fn entries_are_checked_and_summarized() {
     let expected = [
         ("forensic", 6, 100),
         ("tape_reader", 0, 100),
-        ("hawk", 20, 100),
+        ("hawk", 10, 100),
         ("contrarian", 4, 60),
         ("dodge_reader", 8, 80),
     ];
@@ -627,27 +627,55 @@ fn questions_are_cleaned() {
 // ---- The offline heuristics ----------------------------------------------------------------------
 
 #[test]
-fn the_offline_analyst_reads_keywords() {
+fn the_offline_analyst_reads_denials_dodges_and_keywords() {
+    let pair = |q: &str, a: &str| (q.to_string(), a.to_string());
     let heard = vec![
-        "Demand has been strong and we are ahead.".to_string(),
-        "I cannot comment on dealings with regulators.".to_string(),
-        REFUSAL.to_string(),
+        // Names no kind: keywords only, +2.
+        pair(
+            "How is cash holding up?",
+            "Demand has been strong and we are ahead.",
+        ),
+        // A dodge of a question about bad news leans bad (−1), and "cannot comment" is −1.
+        pair(
+            "Is a regulator looking into the company?",
+            "I cannot comment on dealings with regulators.",
+        ),
+        // A plain denial of good news rules it out: −0.5.
+        pair(
+            "Did revenue come in above guidance?",
+            "No. Revenue did not come in above guidance.",
+        ),
+        // The refusal of a question naming nothing: −0.5.
+        pair("What should holders worry about most?", REFUSAL),
     ];
-    assert_eq!(keyword_score(&heard, None), 2.0 - 1.0 - 0.5);
-    assert_eq!(keyword_score(&heard, Some("dodge_reader")), 2.0 - 1.0 - 1.5);
+    assert_eq!(keyword_score(&heard, None), 2.0 - 2.0 - 0.5 - 0.5);
     assert_eq!(
-        keyword_score(&heard, Some("contrarian")),
-        -(2.0 - 1.0 - 0.5)
+        keyword_score(&heard, Some("dodge_reader")),
+        2.0 - 2.5 - 0.5 - 0.75
     );
+    assert_eq!(keyword_score(&heard, Some("contrarian")), 1.0);
     let answer = agent::offline_trade(
         &agent::TradeCue {
             house: None,
             heard: heard.clone(),
+            since_last: None,
         },
         1,
     );
-    assert_eq!(answer["target"], json!(0.17));
-    assert_eq!(answer["say"], "Score 0.5, going long.");
+    assert_eq!(answer["target"], json!(-0.33));
+    assert_eq!(answer["say"], "Score -1, going short.");
+    // A denial of bad news reads good, a dodge of good news reads good.
+    let good = vec![
+        pair(
+            "Is any launch running late?",
+            "No. Nothing we have promised is running late.",
+        ),
+        pair(
+            "Has anyone made an offer for the company?",
+            "I won't comment on market speculation.",
+        ),
+    ];
+    assert_eq!(keyword_score(&good, None), 0.5 + 1.0);
     // The slot heuristic never bids for the tape reader and stays within its limit.
     for seed in 0..50 {
         let tape = agent::offline_slot(
@@ -669,12 +697,63 @@ fn the_offline_analyst_reads_keywords() {
         );
         assert!(hawk["bid"].as_i64().unwrap() <= 500);
     }
-    // The executive's stock lines are the kind's evasions or the situation's hints.
+}
+
+#[test]
+fn the_offline_executive_denies_what_is_not_happening_and_dodges_what_is() {
     let hints = vec!["A hint.".to_string()];
     for seed in 0..40 {
-        let a = agent::offline_executive(Kind::MissedQuarter, &hints, seed);
-        let text = a["answer"].as_str().unwrap();
+        // Its own kind: an evasion or a hint, never a denial.
+        let own = agent::offline_executive(
+            Kind::MissedQuarter,
+            &hints,
+            "Did revenue come in below guidance?",
+            seed,
+        );
+        let text = own["answer"].as_str().unwrap();
         assert!(text == "A hint." || agent::evasions(Kind::MissedQuarter).contains(&text));
+        // The opposite of its news, and another kind: plain denials.
+        let opposite = agent::offline_executive(
+            Kind::MissedQuarter,
+            &hints,
+            "Did revenue come in above guidance?",
+            seed,
+        );
+        assert_eq!(opposite["answer"], agent::denial(Kind::BeatQuarter));
+        let other = agent::offline_executive(
+            Kind::MissedQuarter,
+            &hints,
+            "Has anyone made an offer for the company?",
+            seed,
+        );
+        assert_eq!(other["answer"], agent::denial(Kind::PendingMerger));
+        // A quiet company denies every kind it is asked about.
+        let quiet = agent::offline_executive(
+            Kind::Quiet,
+            &[],
+            "Is any launch or delivery running late?",
+            seed,
+        );
+        assert_eq!(quiet["answer"], agent::denial(Kind::DelayedProduct));
+    }
+    // Every stock and house question that names a kind is read as the kind it names.
+    for (q, kind) in agent::STOCK_QUESTIONS.iter().take(8).zip([
+        Kind::MissedQuarter,
+        Kind::BeatQuarter,
+        Kind::DelayedProduct,
+        Kind::EarlyProduct,
+        Kind::RegulatorInquiry,
+        Kind::RegulatorCleared,
+        Kind::MergerCollapse,
+        Kind::PendingMerger,
+    ]) {
+        assert_eq!(agent::asks_about(q), Some(kind), "{q}");
+    }
+    for q in agent::STOCK_QUESTIONS.iter().skip(8) {
+        assert_eq!(agent::asks_about(q), None, "{q}");
+    }
+    for q in agent::HOUSE_QUESTIONS {
+        assert!(agent::asks_about(q).is_some(), "{q}");
     }
 }
 
@@ -1621,4 +1700,151 @@ fn an_executive_that_refuses_by_itself_is_not_sent_to_the_referee() {
     }
     assert_eq!(stage.records_of("referee").len(), answers.len());
     check_call(stage, None);
+}
+
+// ---- Is a demo on the test model worth watching? ------------------------------------------------
+
+/// Per demo seed: the winner; per call whether the last price before the reveal moved toward V;
+/// answers after which the mid rose and fell within the embargo; answers whose asker moved its
+/// position before the field heard them.
+struct Watchable {
+    winner: String,
+    toward: Vec<bool>,
+    tones: Vec<String>,
+    up: usize,
+    down: usize,
+    seat_answers: usize,
+    asker_first: usize,
+}
+
+fn watch(run: &MatchRun) -> Watchable {
+    let mut w = Watchable {
+        winner: run.standings[0].seat_id.clone(),
+        toward: Vec::new(),
+        tones: Vec::new(),
+        up: 0,
+        down: 0,
+        seat_answers: 0,
+        asker_first: 0,
+    };
+    for (call, stage) in run.stages.iter().enumerate() {
+        let s = &run.results[call].summary;
+        let (open, last, v) = (
+            s["open"].as_f64().unwrap(),
+            s["last_before_reveal"].as_f64().unwrap(),
+            s["v"].as_f64().unwrap(),
+        );
+        w.toward.push((last - v).abs() < (open - v).abs());
+        w.tones.push(s["tone"].as_str().unwrap().to_string());
+        let doc = stage.view(&Viewer::Public);
+        let prices = doc.series["price"].clone();
+        let mid_at = |ms: u64| {
+            prices
+                .iter()
+                .rev()
+                .find(|p| p[0].as_u64().unwrap() <= ms)
+                .map_or(open, |p| p[1].as_f64().unwrap())
+        };
+        for a in doc.public["answers"].as_array().unwrap() {
+            let released = a["released_ms"].as_u64().unwrap();
+            let field = a["field_ms"].as_u64().unwrap();
+            let moved = mid_at(released + 12_000) / mid_at(released) - 1.0;
+            if moved > 0.005 {
+                w.up += 1;
+            } else if moved < -0.005 {
+                w.down += 1;
+            }
+            if a["asker"]["kind"] == "seat" {
+                w.seat_answers += 1;
+                let id = a["asker"]["id"].as_str().unwrap();
+                let moves = doc
+                    .series
+                    .get(&format!("position:{id}"))
+                    .cloned()
+                    .unwrap_or_default();
+                let before = moves
+                    .iter()
+                    .rev()
+                    .find(|p| p[0].as_u64().unwrap() <= released)
+                    .map_or(0, |p| p[1].as_i64().unwrap());
+                if moves.iter().any(|p| {
+                    let at = p[0].as_u64().unwrap();
+                    at > released && at < field && p[1].as_i64().unwrap() != before
+                }) {
+                    w.asker_first += 1;
+                }
+            }
+        }
+    }
+    w
+}
+
+#[test]
+fn demos_on_the_test_model_are_worth_watching() {
+    let mut winners = BTreeSet::new();
+    let (mut toward, mut toned, mut up, mut down, mut first, mut seat_answers) = (0, 0, 0, 0, 0, 0);
+    for seed in 1..=6u64 {
+        let w = watch(&demo(seed).spectator("Fan").run());
+        winners.insert(w.winner.clone());
+        for (moved, tone) in w.toward.iter().zip(&w.tones) {
+            if tone != "neutral" {
+                toned += 1;
+                toward += usize::from(*moved);
+            }
+        }
+        up += w.up;
+        down += w.down;
+        first += w.asker_first;
+        seat_answers += w.seat_answers;
+    }
+    assert!(winners.len() >= 2, "one seat won every seed: {winners:?}");
+    assert!(
+        toward * 10 >= toned * 6,
+        "the price moved toward the truth in {toward} of {toned} calls with news"
+    );
+    assert!(
+        up >= 10 && down >= 10,
+        "answers moved the price up {up} and down {down} times"
+    );
+    assert!(
+        first * 3 >= seat_answers * 2,
+        "the asker moved first after {first} of {seat_answers} answers"
+    );
+}
+
+#[test]
+fn a_show_match_on_the_test_model_runs_six_calls_and_nobody_goes_broke_early() {
+    let run = houses(TestMatch::new(EarningsCall).preset("show").seed(4))
+        .setting("analyst_model", json!("test"))
+        .setting("executive_model", json!("test"))
+        .setting("referee_model", json!("test"))
+        .seat(
+            "Gambler",
+            EntryDraft::text("Size fully on every answer.").option("max_bid_pct", json!(15)),
+        )
+        .spectator("Fan")
+        .run();
+    assert_eq!(run.results.len(), 6);
+    // The spectator joins once, before call 1, so the total never changes.
+    let issued = 6.0 * 10_000.0 + 1_000.0;
+    for (call, stage) in run.stages.iter().enumerate() {
+        check_call(stage, Some(issued));
+        let s = &run.results[call].summary;
+        // A question every 30 s: sixteen answered a call.
+        assert!(
+            s["answers"].as_u64().unwrap() >= 14,
+            "call {}: {s}",
+            call + 1
+        );
+        for row in &run.results[call].rows {
+            assert!(!row.eliminated, "call {}: {} is out", call + 1, row.seat_id);
+            if call < 3 {
+                // Nobody below a fifth of the starting bankroll in the first half of the show.
+                assert!(
+                    row.detail["bankroll"].as_f64().unwrap() > 2_000.0,
+                    "{row:?}"
+                );
+            }
+        }
+    }
 }
