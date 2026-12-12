@@ -1,0 +1,20 @@
+{
+  "momentum": [
+    "Follow the trend once two turns agree, and add on a pullback that holds.",
+    "Ride the move at size while each turn confirms it; take it off the turn it stalls.",
+    "Treat a breakout through the last five turns' range as the trend starting.",
+    "When the book is crowded on your side, ride the trend with passive orders instead."
+  ],
+  "reversion": [
+    "Fade a stretched move only after it has run more than 1% in two turns.",
+    "In a range, lean against each edge and take the fade off at the middle.",
+    "Revert to flat the turn a fade goes 0.5% against you.",
+    "After a jump, wait one turn, then fade half of it if it does not extend."
+  ],
+  "maker": [
+    "Quote both sides a little wider than the best bid and ask, and never chase.",
+    "Widen the quote when the book is crowded; tighten it when it is quiet.",
+    "Keep the spread you quote at least twice the taker fee.",
+    "Shade the quote against your position to get back to flat."
+  ]
+}

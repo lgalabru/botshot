@@ -9,6 +9,7 @@ use std::sync::Arc;
 use botshot_kit::Game;
 
 pub mod burn_rate;
+pub mod fine_print_shared;
 #[cfg(feature = "sandbox")]
 pub mod sandbox;
 pub mod table_stakes;
@@ -23,6 +24,7 @@ pub fn games() -> Vec<Arc<dyn Game>> {
     games.push(Arc::new(burn_rate::BurnRate));
     games.push(Arc::new(table_stakes::TableStakes));
     games.push(Arc::new(the_pit::ThePit));
+    games.push(Arc::new(fine_print_shared::FinePrintShared));
     #[cfg(feature = "sandbox")]
     games.push(Arc::new(sandbox::CoinToss));
     games
