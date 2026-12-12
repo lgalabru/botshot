@@ -1,6 +1,7 @@
 # Pick-Off
 
-**Status: design.** [Games.md](../../Games.md#3-pick-off) format 3, a module game on [the platform
+**Status: rules built** (`crates/botshot-games/src/pick_off/`, house makers and training kit
+included). [Games.md](../../Games.md#3-pick-off) format 3, a module game on [the platform
 contract](../platform.md), the second whose entry is a trained model file; it follows [The
 Squeeze](the-squeeze.md). Numbers are for rehearsal; keys, fields, kinds and events are fixed.
 
@@ -54,15 +55,16 @@ quote it is refused (`no_quote`). Nobody pays worse than the best price on arriv
 jump_every_s × U(0.5, 1)`, then every `jump_every_s × U(0.7, 1.3)`, none in the last `tip_lead_s +
 5` s; size `U(jump_min_pct, jump_max_pct)`, sign even, forced down above 1.3 × `start_ref`, up below
 0.77 ×. **Herds**, decoys: every `herd_every_s × U(0.7, 1.3)`, outside tip windows, for `herd_s` the
-noise takers pick one side with probability `herd_bias`: one-sided flow from many accounts, no jump.
+noise takers order at four times their pace and pick one side with probability `herd_bias`:
+one-sided flow from many accounts, about as many lots a step as the tipped send, and no jump.
 The **schedule** `{ jumps: [{ id, step, fraction }], herds: [{ step, steps, side }], salt }` (32
 bytes) is committed with the kit's `Commitment` before step 1 and opened at the end.
 
 **Tips.** `tip_lead_s` (whole steps) before jump `j`, the **pool** is every spectator who traded in
 the last `active_s`, is not kicked, has equity of 5 % of `crowd_start` or more and was not tipped
 for `j − 1`, and every backfill account on and not unwinding. `k = min(|pool|, max(tip_min,
-round(tip_share × |pool|)))`; the draw takes the first `k` of the pool sorted by SHA-256 of `salt ‖
-j ‖ account` (`spectator_id` or `bfNN`): equal chances, fixed by the commitment, recomputable after
+round(tip_share × |pool|)))`; the draw takes the first `k` of the pool sorted by SHA-256 of the 32 salt
+bytes then the UTF-8 text `"<j>:<account>"` (`account` is `spectator_id` or `bfNN`): equal chances, fixed by the commitment, recomputable after
 it opens. A tipped spectator gets `mine.tip` and a private `tip` event: direction, `size_band` (the
 size to a whole percent, ±1: 3.6 % is "3–5 %") and the countdown to the jump. The audience sees that
 a tip is out, how many hold it and the countdown; direction and names come at the jump. Makers see
@@ -74,7 +76,8 @@ price)` over them (`price − ref_J` down). **Tipped take**: the same sum over f
 
 **Backfill.** `backfill_target` accounts `bf01…` open at stage start; every 10 s the first `on =
 max(0, backfill_target − active people)` by id trade (a tipped one until flat). Noise takers send,
-each step with probability `step_ms / (1000 × backfill_interval_s)`, `U{1..crowd_max_order}` lots:
+each step with probability `step_ms / (1000 × backfill_interval_s)` (four times that in a herd),
+`U{1..crowd_max_order}` lots:
 the herd's side with probability `herd_bias` in a herd, else toward flat with probability `0.5 + 0.3
 × |position| / crowd_max_position`. Tipped ones send `crowd_max_order` their tip's way with
 probability `step_ms / 1000` a step to the cap, then unwind after the jump. Every crowd rule
@@ -161,29 +164,57 @@ bytes and digests, built in with `include_bytes!`, each under 16 KiB.
 | --- | --- | --- | --- | --- | --- |
 | `tight_quoter` | Tight quoter | One tick off `ref`: the most flow, picked off at every jump | 1 / 1 | 50 | nothing |
 | `wide_quoter` | Wide quoter | Far and small: starves, and meets only the informed | 30 / 30 | 5 | nothing |
-| `skewer` | Inventory skewer | Shifts both quotes against its inventory | 4 / 4 | 30 | inventory (3) |
-| `momentum_leaner` | Momentum leaner | Leans with net market flow: catches tips, falls for herds | 3 / 3 | 30 | market flow (19–21) |
-| `flow_reader` | Flow reader | Pulls the side being hit when flow is one-sided and concentrated | 3 / 3 | 30 | own and market flow, markouts (12–25) |
+| `skewer` | Inventory skewer | At the inside until it holds stock, then backs away from it | 1 / 1 | 30 | inventory (3) |
+| `momentum_leaner` | Momentum leaner | Leans with net market flow: catches tips, falls for herds | 2 / 2 | 30 | market flow (19–21) |
+| `flow_reader` | Flow reader | Pulls the side being hit when flow is one-sided and concentrated | 1 / 1 | 30 | market flow and its concentration (19–22), inventory (3) |
 
 **The training kit** (harness builder): `apps/harness/kit/pick_off/make_makers.py`, Python with
 `numpy` and `onnx` only, pinned in a `requirements.txt`, run from a virtual environment outside the
 repository with `OPENBLAS_NUM_THREADS=1`; run twice it writes the same bytes and reports any
-difference from `manifest.json`. It also writes section 11's team files to
+difference from `manifest.json`. With `--fixtures <dir>` it also writes section 11's team files
+(`reader_small.onnx`, `over_cap.onnx`, `not_a_model.txt`); the harness builder points it at
 `apps/harness/fixtures/pick_off/`. Graphs: opset 13, IR 7, as `make_samples.py`; `state_out` =
-`Identity(state)`.
-- **Fixed:** `tight_quoter`, `wide_quoter` constants; `skewer` `a_bid = (4 + 8 × inventory) / 40`,
-  `a_ask = (4 − 8 × inventory) / 40`.
+`Identity(state)`. All five come to 21.9 KiB.
+- **Fixed:** `tight_quoter`, `wide_quoter` constants; `skewer` `a_bid = (1 + 32 × inventory) / 40`,
+  `a_ask = (1 − 32 × inventory) / 40`: off the inside after about 6 lots.
 - **Fitted** (`momentum_leaner`, `flow_reader`): data from `pick_off_market dump --seeds 1-40 --out
-  <dir>`, an example the rules builder adds to `botshot-games` (demo stages of five `skewer`s, full
-  backfill; little-endian float32 rows of seat 0's 32 observations and the next 24 steps' `ref`
-  change in percent). Teacher `y = tanh(Δ24 / 1.5)`; inputs outside the table's indexes zeroed; 64
-  tanh units on fixed weights from `numpy.random.default_rng(i)` (`i` 3, 4); output by float64 ridge
-  regression (λ = 10⁻³ × rows), cast to float32. The prediction `m` gives `a_bid = (3 + 37 ×
-  relu(−m − 0.2)) / 40 − 0.1m`, `a_ask = (3 + 37 × relu(m − 0.2)) / 40 + 0.1m`, sizes `a = 0.2`.
-- **Sweep:** `pick_off_market sweep --makers <dir> --seeds 1-20` plays the five with full backfill
-  and prints each one's profit, bonus, score, share and picked-off lots, pasted here. **It must
-  show** `flow_reader` first, `tight_quoter` the largest share and a loss, `wide_quoter` under 5 %
-  share and below `skewer`; if not, retune flow and jumps, never the contract.
+  <dir>`, an example in `botshot-games` (demo stages of five `skewer`s, full backfill; little-endian
+  float32 rows of seat 0's 32 observations and the next 24 steps' `ref` change in percent), written
+  twice: `observations.bin` as the preset plays, `no_herds.bin` with `herd_every_s` 0. Teacher `y =
+  tanh(Δ24 / 1.5)`; inputs outside the table's indexes zeroed; 64 tanh units on fixed weights from
+  `numpy.random.default_rng(i)` (`i` 3, 4); output by float64 ridge regression (λ = 10⁻³ × rows),
+  cast to float32. With the prediction `m` and `tilt = lean × m − skew × inventory`: `a_bid = (base
+  + (40 − base) × relu(−m − dead)) / 40 − tilt`, `a_ask = (base + (40 − base) × relu(m − dead)) / 40
+  + tilt`, sizes `a = 0.2`.
+
+| Maker | Fitted to | base | dead | lean | skew |
+| --- | --- | --- | --- | --- | --- |
+| `momentum_leaner` | `no_herds.bin`: it never saw a herd, so it takes every one-sided rush for a tip | 2 | 0.2 | 0.1 | 0 |
+| `flow_reader` | `observations.bin` | 1 | 0.1 | 0.2 | 8 / 40 |
+
+  Neither reads its own fills (12–18, 23–25): they move with its own quotes, which the dump's skewer
+  never pulls, and a reader fitted on them pulled as often in calm as before jumps.
+- **Sweep:** `pick_off_market sweep --seeds 1-20` (or `--makers <dir>` for files not yet built in)
+  plays the five, seated in a different order each seed, with full backfill and prints each one's
+  means over the seeds and its wins. "Pulled" is the share of steps a maker had the side about to be
+  hit 10 ticks or more out, or not posted: before a jump (the tip's lead), in a herd, and either side
+  at other times. **It must show** `flow_reader` first, `tight_quoter` the largest share and a loss,
+  `wide_quoter` under 5 % share and below `skewer`; if not, retune flow and jumps, never the
+  contract. Built in, 20 seeds of `demo`, 8.8 jumps a stage, tipped take 100 a jump, every ledger
+  check held:
+
+| Maker | Profit | Bonus | Score | Share | Picked-off lots | Pick-off loss | Herd markout | Pulled before jumps | in herds | otherwise | Wins |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `flow_reader` | +114 | 114 | +228 | 23.8 % | 138 | 115 | +10 | 62 % | 26 % | 13 % | 18 |
+| `skewer` | -105 | 161 | +56 | 33.9 % | 490 | 401 | +6 | 4 % | 3 % | 1 % | 0 |
+| `wide_quoter` | +1 | 0 | +1 | 0.1 % | 0 | 0 | +0 | 100 % | 100 % | 100 % | 0 |
+| `momentum_leaner` | -33 | 27 | -6 | 5.9 % | 107 | 84 | +2 | 52 % | 58 % | 25 % | 2 |
+| `tight_quoter` | -693 | 167 | -526 | 36.4 % | 997 | 843 | +23 | 23 % | 16 % | 18 % | 0 |
+
+  Whole matches on the kit's testing host (`pick_off::tests::twenty_demo_matches`, ignored by
+  default; run it with `--release -- --ignored`): 20 seeds of `demo`, the five with 30 spectators
+  trading at random and backfill. `flow_reader` won 15, `skewer` 4, `momentum_leaner` 1; all 173
+  jumps had tipped flow before them and cost some maker a pick-off loss.
 
 ## 5. The model loop
 
@@ -221,14 +252,17 @@ under `min_quote_lots`, and is in the book every step unless its inventory is fu
 
 | Type | Who | Fields | Result | Errors |
 | --- | --- | --- | --- | --- |
-| `trade` | spectator | `side: 'buy' \| 'sell'`, `qty` 1..`crowd_max_order` | `{ order_id, filled, avg_price, fills: [{ seat_id, price, size }], position, cash, extracted, cooldown_ms }` | `closed` (not `trading`), `cooldown` (`retry_in_ms`), `bad_qty`, `position_limit` (`max_qty`), `funds`, `no_quote`, `kicked` |
+| `trade` | spectator | `side: 'buy' \| 'sell'`, `qty` 1..`crowd_max_order` | `{ order_id, filled, avg_price, fills: [{ seat_id, price, size }], position, cash, extracted, cooldown_ms }` | `bad_side`, `kicked`, `closed` (not `trading`), `cooldown` (`retry_in_ms`), `bad_qty`, `position_limit` (`max_qty`), `funds`, `no_quote` |
 | `flatten` | spectator | none | as `trade`: up to `crowd_max_order` lots toward flat | `closed`, `cooldown`, `flat`, `no_quote`, `kicked` |
 | `ruling` | organizer | `text`, `seat_id?` | `{ event_id }` | `bad_text` |
 | `disqualify` | organizer | `seat_id`, `reason` | `{ seat_id, at_step }` | `unknown_seat`, `seat_out` |
 | `kick` | organizer | `spectator_id`, `reason` | `{ spectator_id, position }` | `unknown_spectator`, `already_kicked` |
 | (any) | seat | | | `not_allowed`: makers act only through their model |
+| `trade`, `flatten` / `ruling`, `disqualify`, `kick` | anyone else | | | `forbidden` |
+| any other type | anyone | | | `unknown_action` |
 
-Errors use the host's codes and a message starting with the name (`cooldown: retry_in_ms 420`).
+Errors use the host's codes and a message starting with the name (`cooldown: retry_in_ms 420`),
+checked in the order listed: an order in the cooldown is refused as `cooldown` whatever its size.
 `funds`: equity under 5 % of `crowd_start` and the order adds to the position. A `trade` is matched
 and answered as it arrives, so hundreds trading at once each get a fill at once; the cooldown caps
 the load at one order a person a second.
@@ -296,7 +330,8 @@ every 2 steps; `flow` `[at_ms, crowd_buy, crowd_sell, backfill_buy, backfill_sel
 | `ruling` | `{ seat_id?, text }` | Tie at the bell: more counted lots ranks first. |
 | `stage_ended` | `{ winner, score, people_winner }` | Flow reader wins on 14 KiB. ana tops the crowd. |
 
-`swarm`: ≥ 60 % of crowd gross in 10 s, ≥ 30 lots, ≥ 5 takers, once in 20 s. `pulled`: +15 ticks.
+`swarm`: ≥ 60 % of crowd gross in 10 s, ≥ 30 lots, ≥ 5 takers, once in 20 s. `pulled`: +15 ticks,
+at most once in 10 s a maker.
 
 ## 8. Results
 
@@ -317,10 +352,11 @@ people: PersonRow[] }` (all, ranked), `backfill { peak_on, volume, extracted }`,
 | `po.quotes` | per bonus window, every requote: `[step, seat_id, bid, bid_size, ask, ask_size, clamped, status]` | public |
 | `po.orders` | per bonus window, every crowd order: `[at_ms, step, account, side, qty, best_at_arrival, filled, avg_price, error]` | public |
 | `po.fills` | per bonus window, every fill: `[seq, step, taker, maker_seat, taker_side, price, size, counted]` | public |
-| `po.bonus` | `{ window, pool, carry, counted, capped, paid }` per seat, and `backfill_on` each 10 s | public |
+| `po.bonus` | at each window's end `{ window, first_step, last_step, pool, carry, carried, counted, capped, paid }` (the last three per seat), and `backfill_on` as set each 10 s; window 0 is the warm-up: no pool, and the frames below for it too | public |
 | `po.tip`, `po.tip_open` | `{ id, jump_id, step, pool: [account], k, drawn: [account], direction, size_band }`; `po.tip_open` repeats it at the jump | admin, public |
-| `po.jump` | `{ id, step, from, to, fraction, picked_off: per seat { lots, loss }, tipped_take }` | public |
+| `po.jump` | `{ id, step, from, to, fraction, picked_off: per seat { lots, loss }, tipped_lots, tipped_take }` | public |
 | `po.final` | final `ref`; per account (seat, spectator, backfill): cash units, position, profit or extracted | public |
+| `po.cancelled` | a cancelled stage's last step and its schedule, opened for the organizer | admin |
 | `po.checks` | every 50 steps: cash sum (bank included), net position, zero-sum total; checked every step, all 0, a failure sticks in `ok` | admin |
 
 ## 10. The screen
@@ -379,7 +415,7 @@ action, and timing; the organizer's the schedule, pool, ledger checks, `ruling`,
   are at it; (3) profits recompute from fills and the final `ref`, bonuses from `po.fills` by the
   counting rule, then scores and the board; (4) no fill has a seat as taker, every counted fill a
   crowd or backfill taker, no taker over `count_cap` for a maker in a window; (5) each `po.tip_open`
-  is the first `k` of its pool by SHA-256 of `salt ‖ j ‖ account` with the opened salt, `k` by the
+  is the first `k` of its pool by SHA-256 of the salt bytes then `"<j>:<account>"`, with the opened salt, `k` by the
   formula, `tip_lead_s` before its jump, each tipped spectator's `tip` event before the jump; (6)
   `po.schedule_open` opens `po.schedule_commit`, and each `po.jump` matches its step and fraction;
   (7) the people's ranking recomputes from `po.final`; (8) `skewer` and `twin_skewer` volumes within
