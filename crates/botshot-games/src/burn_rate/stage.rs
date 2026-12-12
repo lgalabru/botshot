@@ -35,7 +35,7 @@ const MARKS_KEPT_MS: u64 = 310_000;
 const TICKS_PER_CREDIT: f64 = 100.0;
 const LOTS_PER_UNIT: f64 = 10.0;
 /// The house's notional at the level nearest the mid; each level further out adds half again.
-const MAKER_DEPTH: f64 = 8_000.0;
+const MAKER_DEPTH: f64 = 16_000.0;
 
 /// Why a seat is out.
 #[derive(Debug, Clone, PartialEq)]
@@ -218,7 +218,9 @@ impl Stage {
                 taker: rules.taker_fee_bps as f64 / 10_000.0,
             };
             // A book deep enough that an agent's full-size order costs about the spread, so a
-            // good read pays and churn costs only a little: four times the default ladder.
+            // good read pays and churn costs only a little: eight times the default ladder. At
+            // four times, seven agents trading the same headline at twice their wallet paid so
+            // much in impact that a right read barely broke even and the Miser always won.
             cfg.makers = MakerConfig {
                 depth: (0..10)
                     .map(|i| MAKER_DEPTH * (1.0 + 0.5 * f64::from(i)))
@@ -919,7 +921,13 @@ impl Stage {
             temperature: agent::TEMPERATURE,
             seed: self.seeds.next_u64(),
             deadline: Duration::from_millis(self.rules.deadline_ms),
-            offline: Some(agent::offline(r60, tier, cue)),
+            offline: Some(agent::offline(agent::OfflineCue {
+                r60,
+                targets: self.seats[seat].targets,
+                tier,
+                context: self.seats[seat].policy.context,
+                news: cue,
+            })),
             tag: CallTag {
                 seat_id: Some(id.clone()),
                 purpose: "decide".into(),

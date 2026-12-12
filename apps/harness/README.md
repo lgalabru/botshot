@@ -102,7 +102,17 @@ for something the server under test does not have yet.
 
 Each scenario adds its own (Fine Print: every heat ranks every team, rewrites are what played,
 baselines stay unranked, decisions were accepted; Stop Hunt: the bracket's size, every pairing
-decided, the champion is rank 1, all but one eliminated).
+decided, the champion is rank 1, all but one eliminated; Burn Rate: the ledger sums to the start
+at every level change, at the end and in every organizer document, and matches the record's own
+charges; every reservation and charge recomputes from its bytes or tokens and the price in force;
+orders come only from a seat's earlier answered call and stop at its elimination; at least one
+elimination, in order; the same winner everywhere; the Miser never calls; the news schedule opens
+to its commitment; a pause holds the clock and charges nothing).
+
+Burn Rate's `--model test` puts every tier on the test model; otherwise the scenario uses the menu
+ids `small`, `medium` and `large` when the server offers them. With a model configured, run it with
+the menu, in the same command as the variables:
+`BOTSHOT_LLM_MENU='small=openai/gpt-oss-20b,medium=openai/gpt-oss-120b,large=deepseek/deepseek-v4-pro@none' bun run harness burn_rate`.
 
 ## Adding a game
 

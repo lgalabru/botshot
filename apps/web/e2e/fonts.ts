@@ -24,7 +24,9 @@ export function fontconfigFile(fromDir: string): string {
 	writeFileSync(
 		file,
 		`<?xml version="1.0"?>\n<!DOCTYPE fontconfig SYSTEM "fonts.dtd">\n<fontconfig>\n  <dir>${fonts}</dir>\n  <cachedir>${cache}</cachedir>\n` +
-			[alias('serif', 'DejaVu Serif'), alias('sans-serif', 'DejaVu Sans'), alias('monospace', 'DejaVu Sans Mono'), alias('system-ui', 'DejaVu Sans')].join('\n') +
+			// Chromium resolves `system-ui` through the family `sans`; without it, regular-weight
+			// text in the app's font stack falls back to the serif face.
+			[alias('serif', 'DejaVu Serif'), alias('sans-serif', 'DejaVu Sans'), alias('sans', 'DejaVu Sans'), alias('monospace', 'DejaVu Sans Mono'), alias('system-ui', 'DejaVu Sans')].join('\n') +
 			'\n</fontconfig>\n'
 	);
 	return file;

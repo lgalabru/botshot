@@ -107,6 +107,26 @@
 		--edge: #fff3c4;
 		--ink: var(--gold-ink);
 	}
+	.level {
+		--band: color-mix(in srgb, #ff6a3d 88%, #000);
+		--edge: #ffd0a8;
+		--ink: #fff;
+	}
+	.think {
+		--band: color-mix(in srgb, #7c4dff 80%, #000);
+		--edge: #cdb8ff;
+		--ink: #fff;
+	}
+	.good {
+		--band: color-mix(in srgb, var(--up) 70%, #000);
+		--edge: var(--up);
+		--ink: #fff;
+	}
+	.news {
+		--band: color-mix(in srgb, var(--surface-3) 95%, transparent);
+		--edge: var(--info);
+		--ink: var(--text);
+	}
 	.ruling,
 	.info {
 		--band: color-mix(in srgb, var(--surface-3) 95%, transparent);
@@ -132,10 +152,13 @@
 		font-weight: 650;
 		font-size: clamp(0.95rem, 1.6vw, 1.3rem);
 		opacity: 0.92;
-		max-width: 46rem;
+		max-width: 56rem;
+		/* Two lines at most: a long seat name must not cut the sentence short. */
+		display: -webkit-box;
+		-webkit-line-clamp: 2;
+		line-clamp: 2;
+		-webkit-box-orient: vertical;
 		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
 	}
 	.eliminated .title {
 		color: #ff8f88;

@@ -17,6 +17,7 @@ botshot is on chain: Solana appears only as market data.
 | --- | --- |
 | **Fine Print** | Heats, several runs per prompt, a rewrite window between heats, baselines, public prompts, ranking. On the practice market, or on real MTX sessions when the server is built with them |
 | **Stop Hunt, stage one** | A one-against-one bracket of Trader models (ONNX uploads or built-in traders) on a volatile scripted market, with liquidation as the knockout. No Hunters yet. Practice market only |
+| **Burn Rate** | Agents run from a brief and a thinking policy trade three tokens on one shared exchange, pay for every model call from their own wallet at prices that double on a clock, and go out when the wallet is empty. Screens, a news wire, and a harness scenario that plays and checks a whole match |
 | The **prompt model** | Any OpenAI-compatible endpoint, or a built-in test model that answers at random so the flow can be tried without one |
 | The **match record** | Every entry, model call, decision, step and result, hash-chained, downloadable by the organizer |
 | The **web app** | Organizer console, player dashboard and spectator view, fed live over a WebSocket |

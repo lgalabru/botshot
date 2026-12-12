@@ -1,6 +1,8 @@
 # Burn Rate
 
-**Status: rules built** (`crates/botshot-games/src/burn_rate/`). Game `burn_rate`, number 9 in [Games.md](../../Games.md#9-burn-rate), built as a
+**Status: built**: the rules (`crates/botshot-games/src/burn_rate/`), the screens
+(`apps/web/src/lib/games/burn_rate/`) and the harness scenario
+(`apps/harness/src/games/burn_rate.ts`). Game `burn_rate`, number 9 in [Games.md](../../Games.md#9-burn-rate), built as a
 module game on the [platform contract](../platform.md). Every number is a value to fix in rehearsal.
 
 ## The format in one paragraph
@@ -47,8 +49,9 @@ keeper is switched off: it never finds an account below margin, so it never liqu
 alone eliminates. Initial margin 0 lets a seat go long or short without collateral checks. The
 exchange enforces the exposure limit itself through its per-account position cap. Before a seat
 trades in a step, the game sets that cap to `floor(max_exposure × wallet / mark)` lots on each token.
-Makers quote 10 levels, 8,000 × (1 + 0.5 i) at level i, which is four times the exchange default,
-with half-spread 0.1%. Noise traders run at the exchange defaults. Per-step volatility is
+Makers quote 10 levels, 16,000 × (1 + 0.5 i) at level i, which is eight times the exchange default,
+with half-spread 0.1%. At four times, seven agents trading the same headline at twice their wallet
+paid so much in impact that a right read barely broke even. Noise traders run at the exchange defaults. Per-step volatility is
 `noise_bps / 10⁴ × √(step_s)`. News moves fair value through the exchange's scheduled `Jump` events.
 
 **Credits and the exchange.** The exchange is the single book of record. A seat's wallet is its
@@ -177,7 +180,7 @@ interface NewsItem {
 | `model_small` / `_medium` / `_large` | choice (menu ids) | `small` / `medium` / `large` | menu | default | default | `test` ×3 |
 | `price_small_in` / `_out` | float | 2 / 6 | 0–1000 | same | same | same |
 | `price_medium_in` / `_out` | float | 8 / 24 | 0–1000 | same | same | same |
-| `price_large_in` / `_out` | float | 25 / 75 | 0–1000 | same | same | same |
+| `price_large_in` / `_out` | float | 25 / 75 | 0–1000 | same | 50 / 150 | same |
 | `deadline_s` | float | 8 | 2–20 | 8 | 20 | 3 |
 | `max_exposure` | float, × wallet per token | 1.0 | 0.25–3 | 1.0 | 2.0 | 1.0 |
 | `taker_fee_bps` | int | 5 | 0–50 | 5 | 5 | 5 |
@@ -202,8 +205,13 @@ seat must trade its thinking back to stay in.
 *Demo, tuned in rehearsal on the real menu.* Levels went from 60 s to 80 s, because ×64 and ×128
 made every call a big think and the Miser always won. Exposure went to 2.0 so a good read pays for
 its call. News comes every 15–30 s so medium and small both see every class. The deadline went to
-20 s, the range's top, because the menu's large model often needs 15–18 s. Big think share went to
-0.25, because at 0.10 most calls were big thinks by level 4.
+20 s, the range's top, because the menu's large model once needed 15–18 s; with reasoning off it
+answers in about 3 s and the deadline now only guards against a slow endpoint. Big think share went
+to 0.25, because at 0.10 most calls were big thinks by level 4. Once the large model answered in time,
+its price went to 50/150 in `demo`, 25 times small: at 25/75 the seats that think on large went out
+in the last 90 seconds with everyone else, and at the doubled price they go out about a minute
+earlier. Exposure 2.5 and 3.0 were tried and dropped: they made the News Hound run away with the
+match (+13,000 to +17,000 of trading, two lead changes).
 
 ## The entry
 
@@ -277,15 +285,25 @@ checker does not resolve `$ref`:
 `ctx.rng("call")`. `say` is cleaned with the kit's `ChatRoom` filter before it is shown.
 
 **Offline heuristic** (the `test` model). The gateway's `offline` is `Fn(seed) -> Value`, so the
-game builds one closure per call capturing the observation, the tier and, for a news trigger, the
-item's class, surface sign and true sign. With an rng from the seed:
-- Momentum: `t = clamp(r60 / 0.02 × 0.6 + N(0, 0.1))` per token, where `r60` is the 60 s return
-  (noise 0.1, not 0.25, as built: at 0.25 the offline seats lost to churn alone).
-- News trigger: for the item's token, the sign read is the true sign with probability `p`, else the
-  surface sign; target `0.8 × sign + N(0, 0.1)`. `p` is 1.0 for `plain`; for the other classes 0.3
-  (small), 0.6 (medium), 0.9 (large).
+game builds one closure per call capturing the 60 s returns, the seat's standing targets, its
+`context` option, the tier and, for a news trigger, the item's class, surface sign and true sign.
+With an rng from the seed, and a size of 0.5 (`lean`), 0.8 (`standard`) or 1.0 (`rich`), so that a
+seat shown less commits less:
+- Routine and move calls: per token, 0 while `|r60| < 0.6%`, else
+  `t = clamp(size × (r60 / 0.02 × 0.6 + N(0, 0.1)))`, where `r60` is the 60 s return. Without the
+  deadband the offline seats paid the spread chasing noise and lost to the Miser every time.
+- News calls: the other tokens keep their standing targets. For the item's token, the sign read is
+  the true sign with probability `p`, else the surface sign; target `size × 0.9 × sign + N(0, 0.1)`.
+  `p` is 1.0 for `plain`; for the other classes 0.3 (small), 0.6 (medium), 0.9 (large).
 - `say` from a small template set: "Reading BEL as bad news, short 80%." / "Riding ARC up."
 - Usage is whatever the gateway reports for `test`; offline, tiers differ in price and accuracy.
+
+Over twelve seeded `demo` matches of the harness's table on the test model, six different seats
+win (the News Hound seven times, the Miser once), the lead changes hands 4 to 20 times, and seats go
+out from 6:40 on. Before the deadband and the deeper book the Miser won nine in twelve.
+On `show`, the in-memory host plays the hour in a few seconds: over six seeds the last agent running
+wins at 50 to 52 minutes, the Whale goes out first at 35 to 40 minutes and the rest from 44 minutes,
+so the `show` numbers were left as they are.
 
 ## Actions
 
@@ -442,24 +460,46 @@ tier mapped to `test`). `quick_test` runs in CI with 4 house seats. Checks that 
 6. The news commitment opens and matches; the record chain verifies; the feed has no gaps; a winner
    exists and the result order matches the final board.
 
-Warnings, not failures: no elimination; no big think; on `test`, large reads hard classes no better
+*As built:* the three teams' briefs are written by the harness's writer model from a persona each;
+the organizer pauses for four seconds at a fifth of the clock and checks from its own document that
+the clock, wallets, thinking and desk held, and on `quick_test` also advances a level. The ledger
+check (1) runs on every `burn_rate.ledger` frame and every organizer document, and rebuilds escrow,
+thinking and desk from the record's reserve, settle and desk frames. Check 4's desk part is checked
+in total, against the ledger, not per seat. At least one elimination is required, not a warning.
+The scenario writes per-tier calls, outcomes and latency, lead changes, big thinks and reads to
+`summary.json`.
+
+Warnings, not failures: no big think; on `test`, large reads hard classes no better
 than small. Stills: the first `level_up`, the first `big_think` and its verdict, a `misleading` item
 landing, each elimination, the final board.
 
-**Rehearsal (December 2026, three `demo` runs on the real menu, the eight seats above).**
-- Small and medium answer in a median of about 3 s and 2.3 s, with 0–1% invalid.
-- The menu's `large` model needs 15–19 s: about three quarters of its calls were `late` even at a
-  20 s deadline. Those late calls drive the Whale and Reader out first, which is good television
-  but says more about that model's speed than its reading.
-- Each run cost about $0.05 in endpoint charges.
-- With the tuned `demo` defaults:
-  - The lead changed hands about twelve times.
-  - Five seats went out, between 5:31 and 7:07.
-  - The News Hound won at the bell on +4,600 of trading, ahead of the Miser.
-  - There were 17 big thinks and 16 verdicts (the last was still open at the bell).
-    None paid off; every verdict was `did_not`.
-- Medium beat small clearly on `hedged` (72% against 38% right) and `numeric` (76% against 50%).
-  On `misleading` they tied at 55%.
+**Rehearsal (December 2026, `demo` on the real menu, the eight seats above).** The menu:
+`small=openai/gpt-oss-20b, medium=openai/gpt-oss-120b, large=deepseek/deepseek-v4-pro@none`.
+- First three runs, with the large model reasoning: it needed 15–19 s, so about three quarters of
+  its calls were `late` even at a 20 s deadline. The lead changed hands about twelve times, five
+  seats went out between 5:31 and 7:07, the News Hound won at the bell on +4,600 of trading, and none
+  of 17 big thinks paid off.
+- With reasoning off, large answers in a median of about 3 s and was never late in the final runs.
+  Small and medium answer in about 2.2 s and 2 s. Small is `invalid` on 3–7% of its calls, nearly
+  all on hard news items, where gpt-oss-20b spends its 300-token cap reasoning. Medium was never
+  invalid.
+- Two runs on the final numbers (house book 16,000, exposure 2.0, large 50/150), each about
+  $0.12 in endpoint charges:
+  - The News Hound won at the bell both times, with 10,798 and 7,293.
+  - Five seats went out each time: 6:42 to 7:28, and 6:02 to 7:42. The Whale and Reader go first,
+    then Late Bloomer, the Balanced and the Scalper.
+  - The lead changed hands once and three times.
+  - 2 of 24 and 1 of 21 big thinks paid off.
+  - Open: with the deeper book the Hound pulls ahead after about four minutes and stays there. The
+    book was deepened so that the test model's seats can beat the Miser; at 8,000 the real lead
+    changed about twelve times. A book near 12,000, or a Hound sized below full, may give both.
+- Reads, measured apart from the game (each misleading item asked three times of each tier, with
+  the Hound's brief and a lean observation): large 94% right, medium 85%. Small gave no usable
+  answer to 34 of 48, its reasoning running past the cap, but was right on 13 of the 14 it
+  answered. So the class separates the tiers, as wasted small calls more than as wrong small
+  reads. In the game the `reads` summary moves less, because it counts every news decision of
+  every seat: a brief that says to stay flat unless the numbers are clear scores its flat answers as
+  wrong reads at any tier. The bank was left as it is.
 
 ## Open questions for the owner
 

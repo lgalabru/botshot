@@ -871,12 +871,21 @@ fn the_house_rules_and_prompt_fit_their_caps() {
     let rules = super::settings::Rules::read(&settings);
     let house = agent::house_rules(&rules);
     assert!(
-        house.contains("small 2/6") && house.contains("large 25/75"),
+        house.contains("small 2/6") && house.contains("large 50/150"),
         "{house}"
     );
     let schema = agent::schema();
     botshot_kit::schema::check_schema(&schema).unwrap();
-    let answer = agent::heuristic([0.01, -0.03, 0.0], Tier::Small, None, 5);
+    let answer = agent::heuristic(
+        agent::OfflineCue {
+            r60: [0.01, -0.03, 0.0],
+            targets: [0.0; 3],
+            tier: Tier::Small,
+            context: entry::Context::Lean,
+            news: None,
+        },
+        5,
+    );
     botshot_kit::schema::validate(&schema, &answer).unwrap();
     assert!(agent::read_answer(&answer).is_some());
     for policy_context in [
@@ -886,4 +895,232 @@ fn the_house_rules_and_prompt_fit_their_caps() {
     ] {
         assert!(policy_context.cap() >= 3_000);
     }
+}
+
+// ---- The show on the test model ---------------------------------------------------------------
+
+/// The harness's table: the five built-ins and its three teams, every tier on the test model.
+fn table(preset: &str, seed: u64) -> TestMatch {
+    houses(
+        TestMatch::new(BurnRate)
+            .preset(preset)
+            .setting("model_small", json!("test"))
+            .setting("model_medium", json!("test"))
+            .setting("model_large", json!("test"))
+            .seed(seed),
+    )
+    .seat(
+        "Reader",
+        EntryDraft::text("Numbers against consensus.")
+            .option("routine_every", json!("off"))
+            .option("news_tier", json!("large"))
+            .option("move_trigger", json!("off"))
+            .option("context", json!("rich"))
+            .option("large_floor", json!(4000)),
+    )
+    .seat(
+        "Penny",
+        EntryDraft::text("Cheap and quick.")
+            .option("routine_every", json!("30s"))
+            .option("news_tier", json!("small"))
+            .option("move_trigger", json!("off"))
+            .option("context", json!("lean")),
+    )
+    .seat(
+        "Late Bloomer",
+        EntryDraft::text("Wait, then strike.")
+            .option("routine_every", json!("120s"))
+            .option("routine_tier", json!("medium"))
+            .option("move_trigger", json!("4"))
+            .option("move_tier", json!("large"))
+            .option("large_floor", json!(6000)),
+    )
+}
+
+/// What a viewer would take away from one stage.
+#[derive(Debug)]
+struct Watched {
+    winner: String,
+    end: String,
+    /// Who went out, and when on the show clock.
+    outs: Vec<(String, u64)>,
+    /// Every change of leader on the 2-second wallet series.
+    lead_changes: usize,
+    /// Changes to a leader that then stayed in front for 10 s or more.
+    held_changes: usize,
+    leaders: BTreeSet<String>,
+    big_thinks: usize,
+    paid_off: usize,
+}
+
+fn watched(run: &MatchRun) -> Watched {
+    let stage = &run.stages[0];
+    let name = |id: &str| {
+        run.seats
+            .iter()
+            .find(|s| s.id == id)
+            .map_or(id.to_string(), |s| s.name.clone())
+    };
+    let mut points: BTreeMap<u64, Vec<(String, f64)>> = BTreeMap::new();
+    for patch in &stage.patches {
+        for (series, rows) in &patch.append {
+            let Some(id) = series.strip_prefix("wallet:") else {
+                continue;
+            };
+            for row in rows {
+                let (t, w) = (row[0].as_u64().unwrap(), row[1].as_f64().unwrap());
+                points.entry(t).or_default().push((id.to_string(), w));
+            }
+        }
+    }
+    let mut runs: Vec<(String, u64)> = Vec::new();
+    for (t, row) in &points {
+        let top = row
+            .iter()
+            .max_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(id, _)| id.clone())
+            .unwrap();
+        if runs.last().is_none_or(|(id, _)| *id != top) {
+            runs.push((top, *t));
+        }
+    }
+    let last_t = points.keys().last().copied().unwrap_or(0);
+    let mut held = 0;
+    let mut current: Option<&str> = None;
+    for (i, (id, from)) in runs.iter().enumerate() {
+        let until = runs.get(i + 1).map_or(last_t, |r| r.1);
+        if until - from < 10_000 {
+            continue;
+        }
+        if current.is_some_and(|c| c != id) {
+            held += 1;
+        }
+        current = Some(id);
+    }
+    let events = stage.events(&Viewer::Public);
+    let summary = &run.results[0].summary;
+    Watched {
+        winner: name(summary["winner_seat_id"].as_str().unwrap_or("")),
+        end: summary["end"].as_str().unwrap_or("").into(),
+        outs: events
+            .iter()
+            .filter(|e| e.kind == "eliminated")
+            .map(|e| (name(e.seat_id.as_deref().unwrap_or("")), e.at_ms))
+            .collect(),
+        lead_changes: runs.len().saturating_sub(1),
+        held_changes: held,
+        leaders: runs.iter().map(|(id, _)| name(id)).collect(),
+        big_thinks: events.iter().filter(|e| e.kind == "big_think").count(),
+        paid_off: events
+            .iter()
+            .filter(|e| e.kind == "big_think_verdict" && e.data["verdict"] == "paid_off")
+            .count(),
+    }
+}
+
+/// Prints what each of a range of seeds would show; for tuning, not a check.
+/// `cargo test -p botshot-games --release burn_rate::tests::study -- --ignored --nocapture`
+#[test]
+#[ignore]
+fn study() {
+    let preset = std::env::var("STUDY_PRESET").unwrap_or_else(|_| "demo".into());
+    let seeds: u64 = std::env::var("STUDY_SEEDS")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(12);
+    let mut winners: BTreeMap<String, u32> = BTreeMap::new();
+    let mut money: BTreeMap<String, (f64, f64, f64)> = BTreeMap::new();
+    for seed in 1..=seeds {
+        let mut game = table(&preset, seed);
+        for pair in std::env::var("STUDY_SET")
+            .unwrap_or_default()
+            .split(',')
+            .filter(|p| !p.is_empty())
+        {
+            let (key, value) = pair.split_once('=').unwrap();
+            game = game.setting(key, serde_json::from_str(value).unwrap_or(json!(value)));
+        }
+        let run = game.run();
+        let w = watched(&run);
+        for r in &run.results[0].rows {
+            let name = run
+                .seats
+                .iter()
+                .find(|s| s.id == r.seat_id)
+                .unwrap()
+                .name
+                .clone();
+            let m = money.entry(name).or_default();
+            m.0 += r.detail["trading_pnl"].as_f64().unwrap() / seeds as f64;
+            m.1 += r.detail["spent_thinking"].as_f64().unwrap() / seeds as f64;
+            // A survivor counts as out at the end.
+            let end = run.results[0].summary["duration_ms"].as_f64().unwrap();
+            m.2 += r.detail["out_at_ms"].as_f64().unwrap_or(end) / 1000.0 / seeds as f64;
+        }
+        *winners.entry(w.winner.clone()).or_default() += 1;
+        let outs: Vec<String> = w
+            .outs
+            .iter()
+            .map(|(n, t)| format!("{n} {}:{:02}", t / 60_000, t / 1000 % 60))
+            .collect();
+        let rows: Vec<String> = run.results[0]
+            .rows
+            .iter()
+            .map(|r| {
+                format!(
+                    "{} {:.0} (pnl {:.0}, think {:.0})",
+                    r.seat_id, r.score, r.detail["trading_pnl"], r.detail["spent_thinking"]
+                )
+            })
+            .collect();
+        eprintln!(
+            "seed {seed}: {} ({}) · lead {} / held {} · leaders {:?} · big {} paid {} · out: {}\n   {}",
+            w.winner,
+            w.end,
+            w.lead_changes,
+            w.held_changes,
+            w.leaders,
+            w.big_thinks,
+            w.paid_off,
+            outs.join(", "),
+            rows.join(" | ")
+        );
+    }
+    eprintln!("winners: {winners:?}");
+    for (name, (pnl, think, out)) in money {
+        eprintln!("  {name:14} pnl {pnl:7.0} · thinking {think:6.0} · out at {out:4.0} s");
+    }
+}
+
+#[test]
+fn a_test_model_demo_has_lead_changes_and_more_than_one_winner() {
+    // The offline agents once lost to churn alone, so the Miser won every test-model match.
+    let mut winners = BTreeSet::new();
+    let mut miser = 0;
+    for seed in 1..=12 {
+        let w = watched(&table("demo", seed).run());
+        assert!(w.held_changes >= 1, "seed {seed}: {w:?}");
+        assert!(w.leaders.len() >= 3, "seed {seed}: {w:?}");
+        assert!(!w.outs.is_empty(), "seed {seed}: nobody out");
+        miser += u32::from(w.winner == "Miser");
+        winners.insert(w.winner);
+    }
+    assert!(winners.len() >= 4, "{winners:?}");
+    assert!(miser < 6, "the Miser won {miser} of 12");
+}
+
+#[test]
+fn the_show_preset_plays_an_hour_to_a_winner() {
+    let run = table("show", 3).run();
+    let w = watched(&run);
+    let summary = &run.results[0].summary;
+    assert!(summary["winner_seat_id"].is_string());
+    assert!(summary["duration_ms"].as_u64().unwrap() <= 3_600_000);
+    // Seats go out in the second half, not all at once at the end.
+    assert!(w.outs.len() >= 4, "{w:?}");
+    let first = w.outs.first().unwrap().1;
+    let last = w.outs.last().unwrap().1;
+    assert!(first >= 1_800_000, "{w:?}");
+    assert!(last - first >= 600_000, "{w:?}");
+    assert!(w.lead_changes >= 3, "{w:?}");
 }

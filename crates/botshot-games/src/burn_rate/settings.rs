@@ -345,6 +345,7 @@ pub(crate) fn presets() -> Vec<Preset> {
             json!({"duration_s": 480, "level_s": 80, "step_ms": 1000, "desk_fee": 1.8,
                    "deadline_s": 20, "max_exposure": 2.0, "noise_bps": 8, "news_min_s": 15,
                    "news_max_s": 30, "news_delay_s": 3, "news_land_s": 8,
+                   "price_large_in": 50.0, "price_large_out": 150.0,
                    "big_think_share": 0.25, "verdict_s": 30}),
         ),
         preset(

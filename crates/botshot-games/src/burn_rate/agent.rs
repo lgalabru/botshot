@@ -19,6 +19,8 @@ pub(crate) const TEMPERATURE: f64 = 0.3;
 pub(crate) const MOVE_WINDOW_MS: u64 = 10_000;
 /// The spread of the offline heuristic's momentum targets.
 const MOMENTUM_NOISE: f64 = 0.1;
+/// The offline heuristic trades no token whose 60 s return is smaller than this.
+const MOMENTUM_DEADBAND: f64 = 0.006;
 
 /// The answer schema: three targets in [−1, 1] and one line to say. The platform's checker has
 /// no `$ref`, so the number schema is written out three times.
@@ -435,34 +437,60 @@ fn round2(x: f64) -> f64 {
     (x * 100.0).round() / 100.0
 }
 
-/// The offline heuristic the `test` model plays: momentum on every token, and on a news call a
-/// read of the item that is right with a probability that rises with the tier on the hard
-/// classes.
-pub(crate) fn heuristic(r60: [f64; 3], tier: Tier, news: Option<NewsCue>, seed: u64) -> Value {
+/// What the test model knows when it answers one call in a seat's place.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct OfflineCue {
+    /// Each token's 60 s return.
+    pub r60: [f64; 3],
+    /// The seat's standing targets when the call started.
+    pub targets: [f64; 3],
+    pub tier: Tier,
+    pub context: Context,
+    pub news: Option<NewsCue>,
+}
+
+/// The offline heuristic the `test` model plays. On a news call it reads the item, right with a
+/// probability that rises with the tier on the hard classes, and leaves its other targets as
+/// they stand. On any other call it follows each token's last minute, but only past a deadband:
+/// chasing ordinary noise pays the spread and the fee and nothing else, which made every
+/// offline seat lose to the Miser. How far it commits rises with how much it was shown, so a
+/// lean seat trades small and cheaply and a rich one swings.
+pub(crate) fn heuristic(cue: OfflineCue, seed: u64) -> Value {
     let mut rng = Rng::new(seed, "burn_rate offline");
+    let size = match cue.context {
+        Context::Lean => 0.5,
+        Context::Standard => 0.8,
+        Context::Rich => 1.0,
+    };
     let mut targets = [0.0f64; 3];
     for (i, target) in targets.iter_mut().enumerate() {
-        *target = (r60[i] / 0.02 * 0.6 + MOMENTUM_NOISE * normal(&mut rng)).clamp(-1.0, 1.0);
+        *target = if cue.news.is_some() {
+            cue.targets[i]
+        } else if cue.r60[i].abs() < MOMENTUM_DEADBAND {
+            0.0
+        } else {
+            (size * (cue.r60[i] / 0.02 * 0.6 + MOMENTUM_NOISE * normal(&mut rng))).clamp(-1.0, 1.0)
+        };
     }
     let mut say = None;
-    if let Some(cue) = news {
-        let p = if !cue.class_hard {
+    if let Some(news) = cue.news {
+        let p = if !news.class_hard {
             1.0
         } else {
-            match tier {
+            match cue.tier {
                 Tier::Small => 0.3,
                 Tier::Medium => 0.6,
                 Tier::Large => 0.9,
             }
         };
         let read = if rng.chance(p) {
-            cue.true_sign
+            news.true_sign
         } else {
-            cue.surface
+            news.surface
         };
-        let target = (0.8 * f64::from(read) + 0.1 * normal(&mut rng)).clamp(-1.0, 1.0);
-        targets[cue.token] = target;
-        let sym = SYMS[cue.token].as_str();
+        let target = (size * 0.9 * f64::from(read) + 0.1 * normal(&mut rng)).clamp(-1.0, 1.0);
+        targets[news.token] = target;
+        let sym = SYMS[news.token].as_str();
         say = Some(match read {
             1 => format!(
                 "Reading {sym} as good news, long {}%.",
@@ -499,8 +527,8 @@ pub(crate) fn heuristic(r60: [f64; 3], tier: Tier, news: Option<NewsCue>, seed: 
 }
 
 /// The test model's answer for one call, as the gateway's `offline` function.
-pub(crate) fn offline(r60: [f64; 3], tier: Tier, news: Option<NewsCue>) -> Offline {
-    Arc::new(move |seed| heuristic(r60, tier, news, seed))
+pub(crate) fn offline(cue: OfflineCue) -> Offline {
+    Arc::new(move |seed| heuristic(cue, seed))
 }
 
 /// Reads an answer that satisfied the schema: the three targets and the line to say.

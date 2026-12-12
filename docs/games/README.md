@@ -6,7 +6,7 @@ and what botshot has to build. The two games built first have their own pages:
 [Fine Print](fine-print.md) and [Stop Hunt](stop-hunt.md). Both run on the engine's arena seam.
 The other ten are being built as *module games* on the seam in
 [platform.md](../platform.md); the pages written for them so far are listed under
-[Game pages](#game-pages).
+[Game pages](#game-pages). [Burn Rate](burn-rate.md) is the first of them to be playable.
 
 Nothing in any game is on chain. Entries, commitments, balances, fees and settlement are kept by
 the host in the match record, and all balances are play money. Solana appears only as market
