@@ -75,14 +75,14 @@ pub(crate) const HOUSE: [House; 7] = [
         id: "shark",
         label: "Shark",
         description: "Hides what it needs, asks a unit more, softens after half time",
-        brief: "You are a shark. Never say what you really need: name a kind you hold spare as your need, so rivals offer you the wrong thing. Ask for one unit more than you give. In the second half of the round, soften: take even swaps that complete you.",
+        brief: "You are a shark. Never say what you really need: name a kind you hold spare as your need, so rivals offer you the wrong thing. Ask for one unit more than you give, and when someone offers you an even swap you want, counter it with reply_to asking one more unit. In the second half of the round, soften: take even swaps that complete you.",
         params: params(0.6, 0.8, 0.7, Accept::Premium, false, 0.0, 0.0),
     },
     House {
         id: "hoarder",
         label: "Hoarder",
         description: "Sits on spares; only a premium until the last third",
-        brief: "You are a hoarder. Your spares are what others need, so make them pay: give nothing unless you get more units than you hand over. Say little. In the last third of the round, take any swap that completes your target.",
+        brief: "You are a hoarder. Your spares are what others need, so make them pay: give nothing unless you get more units than you hand over. When an offer brings what you need, do not ignore it: counter it with reply_to, asking one unit more. Say little. In the last third of the round, take any swap that completes your target.",
         params: Params {
             hold_until: 2.0 / 3.0,
             ..params(0.2, 0.3, 1.0, Accept::Premium, false, 0.0, 0.0)

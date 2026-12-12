@@ -479,7 +479,7 @@ pub(crate) fn presets() -> Vec<Preset> {
                    "max_offer_units": 6, "offer_ttl_beats": 3, "max_open_offers": 3,
                    "max_new_offers": 2, "chat_max_bytes": 200, "crowd_max_bytes": 140,
                    "room_window": 30, "unit_points": 10, "supply_points": 2, "done_points": 30,
-                   "early_points": 30, "crowd_start": 500, "post_price": 20, "post_step": 5,
+                   "early_points": 30, "crowd_start": 500, "post_price": 20, "post_step": 2,
                    "post_cooldown_s": 30, "crowd_per_beat": 2, "back_until_beat": 10}),
         ),
         preset(

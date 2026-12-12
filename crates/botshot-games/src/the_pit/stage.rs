@@ -11,7 +11,8 @@ use botshot_kit::{DocEventDraft, Flow, StageCtx, StageEnd, Visibility};
 use serde_json::{Value, json};
 
 use super::agent::{
-    self, Claim, DealObs, KindObs, Obs, OfferObs, RepObs, ResultObs, RoomObs, SeatObs, Turn, You,
+    self, Claim, DealObs, FitObs, KindObs, Obs, OfferObs, RepObs, ResultObs, RoomObs, SeatObs,
+    Turn, You,
 };
 use super::book::{Book, Close, OfferIn, OfferLimits, Settled};
 use super::crowd::Crowd;
@@ -54,6 +55,8 @@ enum Next {
     Stop,
     /// The organizer ended the round.
     End,
+    /// The stage was paused and resumed while the beat's calls were out.
+    Paused,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -77,6 +80,8 @@ pub(crate) struct Usage {
     pub late: u32,
     pub invalid: u32,
     pub failed: u32,
+    /// Answers the gateway found invalid that the game mended and played.
+    pub repaired: u32,
 }
 
 /// What a seat brings from earlier rounds.
@@ -216,6 +221,10 @@ pub(crate) struct Stage {
     pub payout: Option<super::crowd::Payout>,
     calls: BTreeMap<usize, Pending>,
     arrived: BTreeMap<usize, Turn>,
+    /// Each call's schema, to check an answer the game mends.
+    schemas: BTreeMap<usize, Value>,
+    /// While a beat's calls are out: the pause count they were asked under.
+    asked_pauses: Option<u64>,
     seeds: botshot_kit::Rng,
     pub draw: Vec<u64>,
     pub round_draw: Vec<u64>,
@@ -350,6 +359,8 @@ impl Stage {
             payout: None,
             calls: BTreeMap::new(),
             arrived: BTreeMap::new(),
+            schemas: BTreeMap::new(),
+            asked_pauses: None,
             seeds: ctx.rng("calls"),
             draw,
             round_draw,
@@ -502,6 +513,12 @@ impl Stage {
             if ctx.wait_until(wake) == Flow::Stop {
                 return Next::Stop;
             }
+            // A pause blocks inside the wait, but the calls run on wall time: their answers
+            // arrive during the pause and would be posted on the resume. Drop them first.
+            if self.asked_pauses.is_some_and(|p| p != ctx.pauses()) {
+                self.drop_calls();
+                return Next::Paused;
+            }
             self.now_ms = ctx.clock_ms();
             for action in ctx.actions() {
                 self.act(ctx, action);
@@ -555,8 +572,11 @@ impl Stage {
             for seat in self.callable() {
                 self.ask(ctx, seat, b);
             }
-            match self.wait(ctx, open + self.rules.answer_ms) {
-                Next::Go => {}
+            self.asked_pauses = Some(pauses);
+            let waited = self.wait(ctx, open + self.rules.answer_ms);
+            self.asked_pauses = None;
+            match waited {
+                Next::Go | Next::Paused => {}
                 Next::End => {
                     self.drop_calls();
                     self.ended_by = Some("organizer");
@@ -581,7 +601,7 @@ impl Stage {
                 break;
             }
             match self.wait(ctx, open + self.rules.beat_ms) {
-                Next::Go => {}
+                Next::Go | Next::Paused => {}
                 Next::End => {
                     self.ended_by = Some("organizer");
                     break;
@@ -675,7 +695,7 @@ impl Stage {
                 role: Role::User,
                 content: obs.render(),
             }],
-            schema: Some(schema),
+            schema: Some(schema.clone()),
             schema_name: agent::SCHEMA_NAME.into(),
             max_tokens: agent::MAX_TOKENS,
             temperature: s.temperature,
@@ -688,6 +708,7 @@ impl Stage {
             },
         };
         let pending = ctx.models().start(spec);
+        self.schemas.insert(seat, schema);
         let s = &mut self.seats[seat];
         s.usage.calls += 1;
         s.thinking = true;
@@ -708,12 +729,19 @@ impl Stage {
     }
 
     fn arrive(&mut self, ctx: &mut StageCtx, seat: usize, result: CallResult) {
+        let schema = self.schemas.remove(&seat);
+        let mut repaired = None;
         let parsed = match (&result.status, &result.json) {
             (CallStatus::Ok, Some(json)) => agent::read_turn(json),
+            (CallStatus::Invalid, _) if !result.text.is_empty() => {
+                repaired = schema.and_then(|schema| agent::repair(&result.text, &schema));
+                repaired.as_ref().and_then(agent::read_turn)
+            }
             _ => None,
         };
         let status = match (result.status, parsed.is_some()) {
             (CallStatus::Ok, true) => "ok",
+            (CallStatus::Invalid, true) => "repaired",
             (CallStatus::Ok, false) | (CallStatus::Invalid, _) => "invalid",
             (CallStatus::Late, _) => "late",
             (CallStatus::Failed, _) => "failed",
@@ -726,17 +754,18 @@ impl Stage {
                 *s.usage.cost_usd.get_or_insert(0.0) += cost;
             }
             match status {
+                "repaired" => s.usage.repaired += 1,
                 "late" => s.usage.late += 1,
                 "failed" => s.usage.failed += 1,
                 "invalid" => s.usage.invalid += 1,
                 _ => {}
             }
-            s.last_answer = result
-                .json
-                .clone()
+            s.last_answer = repaired
+                .or_else(|| result.json.clone())
                 .unwrap_or_else(|| Value::String(result.text.clone()));
             s.last_call = Some(json!({
-                "status": status, "latency_ms": result.latency_ms, "error": result.error,
+                "status": if status == "repaired" { "ok" } else { status },
+                "latency_ms": result.latency_ms, "error": result.error,
             }));
         }
         let Some(turn) = parsed else {
@@ -1202,6 +1231,8 @@ impl Stage {
                 get: o.get.clone(),
                 reply_to: o.reply_to,
                 expires_beat: o.expires_beat,
+                fit: (o.from != b_ix && o.to.is_none_or(|t| t == b_ix))
+                    .then(|| FitObs::of(&you, &o.give, &o.get)),
             })
             .collect();
         let deals = book

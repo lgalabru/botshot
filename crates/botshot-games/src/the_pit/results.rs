@@ -115,6 +115,7 @@ pub(super) fn end(stage: &Stage) -> StageEnd {
                 "offers": s.stats.offers, "accepts": s.stats.accepts,
                 "refused": s.stats.refused, "claims": s.stats.claims, "bluffs": s.stats.bluffs,
                 "calls": s.usage.calls, "late": s.usage.late, "invalid": s.usage.invalid,
+                "repaired": s.usage.repaired,
                 "tokens": s.usage.tokens, "cost_usd": s.usage.cost_usd,
             }),
         });
