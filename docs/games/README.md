@@ -196,3 +196,4 @@ first two games are in the
 | Burn Rate | [burn-rate.md](burn-rate.md) |
 | Earnings Call | [earnings-call.md](earnings-call.md) |
 | Table Stakes | [table-stakes.md](table-stakes.md) |
+| The Squeeze | [the-squeeze.md](the-squeeze.md) |
