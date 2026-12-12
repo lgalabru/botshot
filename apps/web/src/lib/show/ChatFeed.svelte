@@ -5,6 +5,8 @@
 		from: string;
 		text: string;
 		at_ms?: number | null;
+		/** A short label after the text: a game's verdict on the line ("bluff", "true"). */
+		tag?: { label: string; tone: 'good' | 'bad' | 'info' } | null;
 	}
 </script>
 
@@ -46,7 +48,7 @@
 			{#if m.seat_id}<SeatAvatar seatId={m.seat_id} size={24} />{:else}<span class="dot" aria-hidden="true"></span>{/if}
 			<div class="bubble">
 				<div class="from">{m.from}{#if m.at_ms != null}<time>{showClock(m.at_ms)}</time>{/if}</div>
-				<div class="text">{m.text}</div>
+				<div class="text">{m.text}{#if m.tag}<span class={['tag', m.tag.tone]}>{m.tag.label}</span>{/if}</div>
 			</div>
 		</li>
 	{:else}
@@ -102,6 +104,28 @@
 	.text {
 		font-size: 0.9rem;
 		overflow-wrap: anywhere;
+	}
+	.text .tag {
+		display: inline-block;
+		margin-left: 0.4rem;
+		padding: 0 0.35rem;
+		border-radius: 4px;
+		font-size: 0.68rem;
+		font-weight: 850;
+		letter-spacing: 0.06em;
+		text-transform: uppercase;
+		vertical-align: 1px;
+		color: #fff;
+		background: var(--text-3);
+	}
+	.text .tag.bad {
+		background: var(--bad);
+	}
+	.text .tag.good {
+		background: color-mix(in srgb, var(--up) 75%, #000);
+	}
+	.text .tag.info {
+		background: var(--info);
 	}
 	.house .bubble {
 		background: var(--surface-2);

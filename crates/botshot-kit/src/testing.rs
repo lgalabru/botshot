@@ -118,6 +118,7 @@ enum Scripted {
     Act(Actor, Value),
     Join(String),
     Cancel,
+    Pause,
 }
 
 struct Cue {
@@ -263,6 +264,18 @@ impl TestMatch {
         self
     }
 
+    /// The organizer pauses `stage` at `at_ms` and resumes it at once. The fake show clock holds
+    /// through a pause anyway; what the game sees is [`StageCtx::pauses`] going up, as it would
+    /// after a real pause during which its model calls timed out.
+    pub fn pause_at(mut self, stage: u32, at_ms: u64) -> Self {
+        self.cues.push(Cue {
+            stage,
+            at_ms,
+            what: Scripted::Pause,
+        });
+        self
+    }
+
     /// The settings after the game checked them.
     pub fn settings(&self) -> Settings {
         self.game
@@ -393,6 +406,7 @@ impl TestMatch {
             inbox: Vec::new(),
             spectators: self.spectators.clone(),
             captured: captured.clone(),
+            pauses: 0,
         };
         let setup = StageSetup {
             match_id: "test".into(),
@@ -430,6 +444,7 @@ fn clone_scripted(what: &Scripted) -> Scripted {
         Scripted::Act(actor, action) => Scripted::Act(actor.clone(), action.clone()),
         Scripted::Join(name) => Scripted::Join(name.clone()),
         Scripted::Cancel => Scripted::Cancel,
+        Scripted::Pause => Scripted::Pause,
     }
 }
 
@@ -452,6 +467,7 @@ struct TestHost {
     inbox: Vec<Incoming>,
     spectators: Vec<Spectator>,
     captured: Arc<Mutex<Captured>>,
+    pauses: u64,
 }
 
 impl TestHost {
@@ -483,6 +499,7 @@ impl Host for TestHost {
             self.set_now(at);
             match what {
                 Scripted::Cancel => return Flow::Stop,
+                Scripted::Pause => self.pauses += 1,
                 Scripted::Join(name) => {
                     let id = format!("c{}", self.spectators.len() + 1);
                     self.spectators.push(Spectator { id, name });
@@ -532,6 +549,10 @@ impl Host for TestHost {
             visibility,
         });
     }
+
+    fn pauses(&self) -> u64 {
+        self.pauses
+    }
 }
 
 /// A result row, for games' own tests and standings code.
@@ -543,5 +564,86 @@ pub fn row(seat_id: &str, rank: Option<u32>, score: f64) -> ResultRow {
         headline: String::new(),
         eliminated: false,
         detail: Value::Null,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::wire::{Engine, EntryKind, GameId, GameInfo, SeatRange};
+
+    /// Waits in 1-second steps and reports the pause count it saw after each wait.
+    struct Waiter;
+
+    impl Game for Waiter {
+        fn id(&self) -> GameId {
+            GameId::Sandbox
+        }
+
+        fn info(&self, _env: &Env) -> GameInfo {
+            GameInfo {
+                id: GameId::Sandbox,
+                name: "Waiter".into(),
+                summary: String::new(),
+                stage_label: "Stage".into(),
+                entry_kind: EntryKind::Module,
+                settings: Vec::new(),
+                presets: Vec::new(),
+                engine: Engine::Module,
+                number: 0,
+                tagline: String::new(),
+                seats: SeatRange { min: 1, max: 1 },
+                entry: None,
+                crowd: None,
+                house: Vec::new(),
+            }
+        }
+
+        fn settings(&self, raw: &Settings, _env: &Env) -> Result<Settings, String> {
+            Ok(raw.clone())
+        }
+
+        fn stage_count(&self, _settings: &Settings, _seats: usize) -> u32 {
+            1
+        }
+
+        fn check_entry(&self, _: &Settings, _: &EntryDraft, _: &Env) -> EntryCheck {
+            EntryCheck::passed("")
+        }
+
+        fn blockers(&self, _: &Settings, _: &[SeatBrief]) -> Vec<String> {
+            Vec::new()
+        }
+
+        fn run_stage(&self, ctx: &mut StageCtx) -> StageEnd {
+            let mut seen = Vec::new();
+            for second in 1..=4 {
+                if ctx.sleep_until(second * 1000) == Flow::Stop {
+                    return StageEnd::stopped();
+                }
+                seen.push(ctx.pauses());
+            }
+            StageEnd {
+                summary: json!(seen),
+                ..StageEnd::default()
+            }
+        }
+
+        fn standings(&self, _: &Settings, _: &[SeatBrief], _: &[StageResult]) -> Vec<Standing> {
+            Vec::new()
+        }
+    }
+
+    #[test]
+    fn a_scripted_pause_is_counted_and_the_clock_holds() {
+        let run = TestMatch::new(Waiter)
+            .pause_at(0, 1_500)
+            .pause_at(0, 2_200)
+            .pause_at(0, 3_900)
+            .run();
+        assert_eq!(run.results[0].summary, json!([0, 1, 2, 3]));
+        assert_eq!(run.stages[0].clock_ms, 4_000);
     }
 }
