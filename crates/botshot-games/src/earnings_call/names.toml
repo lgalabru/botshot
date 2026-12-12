@@ -1,0 +1,17 @@
+# Invented company names, by sector. A call draws one from its situation's sector; the ticker is
+# made from its initials. None of these is meant to be a real company.
+
+retail = ["Bramblewick Stores", "Cobbleford Market", "Penhallow Goods", "Tidewell Outlets"]
+semiconductors = ["Quillon Microsystems", "Vantry Silicon", "Orrisbrook Devices", "Halcyra Semis"]
+biotech = ["Merrowind Therapeutics", "Calvane Bio", "Ostrela Pharma", "Wyncote Biologics"]
+fintech = ["Ledgerwyn Pay", "Florin Lane Money", "Cardowan Finance", "Pennyroyal Payments"]
+logistics = ["Larkspur Freight", "Ironvale Haulage", "Saltmarsh Carriers", "Duncairn Logistics"]
+software = ["Clinvarra Systems", "Tessaract Works", "Bellhaven Software", "Quorra Labs"]
+energy = ["Emberline Power", "Northgale Renewables", "Coldwrenne Energy", "Sunmere Grid"]
+airlines = ["Skyvarrow Regional", "Albatrine Air", "Corvane Airways", "Heronwing Air"]
+food = ["Orchardine Foods", "Millbrook Hearth Kitchens", "Hollowdene Dairy", "Grisworth Bakeries"]
+media = ["Lanternfly Media", "Starwhistle Broadcast", "Moorcastle Studios", "Pellucid Pictures"]
+mining = ["Granitefall Mining", "Copperdeep Resources", "Ashcombe Minerals", "Velloro Metals"]
+telecom = ["Wavemoor Telecom", "Lindqvale Networks", "Brightspan Mobile", "Ferrowick Connect"]
+autos = ["Kestrelmotive", "Voltaine Motors", "Harrowgate Auto", "Rennick Vehicles"]
+insurance = ["Bulwarden Mutual", "Thistledown Insurance", "Covenhall Assurance", "Greystow Cover"]
