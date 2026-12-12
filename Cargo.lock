@@ -1281,6 +1281,8 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "toml 1.2.1+spec-1.1.0",
+ "unicode-normalization",
 ]
 
 [[package]]
@@ -1288,6 +1290,7 @@ name = "botshot-kit"
 version = "0.0.0"
 dependencies = [
  "botshot-kit",
+ "botshot-proto",
  "serde",
  "serde_json",
  "sha2 0.10.9",

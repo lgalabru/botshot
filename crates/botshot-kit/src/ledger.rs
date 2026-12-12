@@ -28,6 +28,26 @@ pub struct Entry {
     pub reason: String,
 }
 
+/// One transfer of a [`Ledger::batch`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Transfer {
+    pub from: String,
+    pub to: String,
+    pub amount: i64,
+    pub reason: String,
+}
+
+impl Transfer {
+    pub fn new(from: &str, to: &str, amount: i64, reason: &str) -> Self {
+        Self {
+            from: from.into(),
+            to: to.into(),
+            amount,
+            reason: reason.into(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LedgerError {
     /// Amounts are positive; a zero or negative amount is a bug in the game.
@@ -159,6 +179,40 @@ impl Ledger {
         Ok(())
     }
 
+    /// Applies every transfer, in order, or none. Each is checked against balances as they
+    /// would stand after the ones before it, so a swap whose two legs pass through one account
+    /// is judged as a whole; the first that would fail is the error, and nothing has moved.
+    pub fn batch(&mut self, transfers: &[Transfer]) -> Result<(), LedgerError> {
+        let mut after: BTreeMap<&str, i64> = BTreeMap::new();
+        for t in transfers {
+            positive(t.amount)?;
+            if t.from == t.to {
+                return Err(LedgerError::SameAccount(t.from.clone()));
+            }
+            let from = *after
+                .entry(t.from.as_str())
+                .or_insert_with(|| self.balance(&t.from));
+            if from < t.amount {
+                return Err(LedgerError::Overdraft {
+                    account: t.from.clone(),
+                    balance: from,
+                    amount: t.amount,
+                });
+            }
+            let to = *after
+                .entry(t.to.as_str())
+                .or_insert_with(|| self.balance(&t.to));
+            let to = to.checked_add(t.amount).ok_or(LedgerError::Overflow)?;
+            after.insert(t.from.as_str(), from - t.amount);
+            after.insert(t.to.as_str(), to);
+        }
+        for t in transfers {
+            self.transfer(&t.from, &t.to, t.amount, &t.reason)
+                .expect("every transfer of the batch was checked");
+        }
+        Ok(())
+    }
+
     /// Whether the sum of balances still equals mints minus burns, and no balance is negative.
     pub fn check(&self) -> Result<(), String> {
         let total: i128 = self.balances.values().map(|&b| b as i128).sum();
@@ -246,6 +300,60 @@ mod tests {
         assert!(ledger.transfer("a", "b", -5, "bet").is_err());
         assert!(ledger.transfer("a", "a", 5, "bet").is_err());
         assert!(ledger.mint("a", i64::MAX, "oops").is_err());
+        assert_eq!(ledger, before);
+    }
+
+    #[test]
+    fn a_batch_moves_everything_or_nothing() {
+        let mut ledger = Ledger::new();
+        ledger.mint("a:gold", 3, "deal").unwrap();
+        ledger.mint("b:jade", 2, "deal").unwrap();
+        let swap = [
+            Transfer::new("a:gold", "b:gold", 2, "deal 1"),
+            Transfer::new("b:jade", "a:jade", 2, "deal 1"),
+        ];
+        ledger.batch(&swap).unwrap();
+        assert_eq!(ledger.balance("a:gold"), 1);
+        assert_eq!(ledger.balance("b:gold"), 2);
+        assert_eq!(ledger.balance("a:jade"), 2);
+        assert_eq!(ledger.journal().len(), 4);
+        ledger.check().unwrap();
+
+        // The second leg overdraws: the first leg, which would pass alone, does not move.
+        let before = ledger.clone();
+        let short = [
+            Transfer::new("a:gold", "b:gold", 1, "deal 2"),
+            Transfer::new("b:jade", "a:jade", 1, "deal 2"),
+        ];
+        assert_eq!(
+            ledger.batch(&short),
+            Err(LedgerError::Overdraft {
+                account: "b:jade".into(),
+                balance: 0,
+                amount: 1
+            })
+        );
+        assert_eq!(ledger, before);
+
+        // Balances are judged as they would stand: money received earlier in the batch can be
+        // paid on, and the same account cannot be spent twice.
+        ledger
+            .batch(&[
+                Transfer::new("a:jade", "c", 2, "pass"),
+                Transfer::new("c", "d", 2, "pass on"),
+            ])
+            .unwrap();
+        assert_eq!(ledger.balance("d"), 2);
+        let twice = [
+            Transfer::new("b:gold", "x", 2, "one"),
+            Transfer::new("b:gold", "y", 1, "two"),
+        ];
+        let before = ledger.clone();
+        assert!(ledger.batch(&twice).is_err());
+        assert!(ledger.batch(&[Transfer::new("d", "d", 1, "self")]).is_err());
+        assert!(ledger.batch(&[Transfer::new("d", "e", 0, "zero")]).is_err());
+        assert_eq!(ledger, before);
+        ledger.batch(&[]).unwrap();
         assert_eq!(ledger, before);
     }
 

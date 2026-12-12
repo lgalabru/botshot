@@ -222,6 +222,7 @@ impl Game for CoinToss {
                     help: "What your agent is told before every toss.".into(),
                     max_bytes: BRIEF_BYTES,
                     placeholder: "Call heads after two tails. Stake small when behind.".into(),
+                    house_text: None,
                 }),
                 options: vec![field("style", "Style", "Entry", "How much of the largest stake your agent is told to use.").choice(
                     STYLES.iter().map(|(value, label, _)| choice(value, label, None, true)).collect(),
@@ -250,6 +251,7 @@ impl Game for CoinToss {
                     description: (*description).into(),
                 })
                 .collect(),
+            retired: false,
         }
     }
 

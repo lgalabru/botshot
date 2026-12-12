@@ -69,6 +69,7 @@ impl Game for TheSqueeze {
                 start_balance: None,
             }),
             house: entry::house_options(),
+            retired: false,
         }
     }
 

@@ -9,9 +9,11 @@ use std::sync::Arc;
 use botshot_kit::Game;
 
 pub mod burn_rate;
+pub mod earnings_call;
 #[cfg(feature = "sandbox")]
 pub mod sandbox;
 pub mod table_stakes;
+pub mod the_pit;
 pub mod the_squeeze;
 
 /// Every module game this build has. The server registers exactly these.
@@ -21,7 +23,9 @@ pub fn games() -> Vec<Arc<dyn Game>> {
     #[allow(unused_mut)]
     let mut games: Vec<Arc<dyn Game>> = Vec::new();
     games.push(Arc::new(burn_rate::BurnRate));
+    games.push(Arc::new(earnings_call::EarningsCall));
     games.push(Arc::new(table_stakes::TableStakes));
+    games.push(Arc::new(the_pit::ThePit));
     games.push(Arc::new(the_squeeze::TheSqueeze));
     #[cfg(feature = "sandbox")]
     games.push(Arc::new(sandbox::CoinToss));
