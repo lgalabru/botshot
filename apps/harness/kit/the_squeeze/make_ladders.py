@@ -37,21 +37,23 @@ HOUSE = HERE.parents[3] / "crates" / "botshot-games" / "src" / "the_squeeze" / "
 # Index ranges of the observation (section 5): 0 time_left, 1-16 returns, 17 spread,
 # 18 imbalance, 19-23 the seat's own account.
 RETURNS = list(range(1, 17))
+RECENT = list(range(1, 5))
 MARKET = list(range(1, 19))
 ALL = list(range(0, 24))
 
 # In this order: a ladder's place is the seed of its random features. `smoothing` is the weight
 # of the newest prediction in the average the model keeps in its state; `gain` is the target's
-# slope in deviations of the prediction. Both are the same for every rung of a ladder.
+# slope in deviations of the reference student's prediction. Both are the same for every rung
+# of a ladder.
 LADDERS = [
-    {"id": "trend", "horizons": [48], "inputs": RETURNS, "urgency": 0.3,
+    {"id": "trend", "horizons": [48], "inputs": RECENT, "urgency": 0.3,
      "smoothing": 0.05, "gain": 0.8},
     {"id": "echo", "horizons": [4], "inputs": RETURNS + [17], "urgency": 0.7,
      "smoothing": 0.2, "gain": 0.3},
     {"id": "whisper", "horizons": [10], "inputs": MARKET, "urgency": 0.6,
      "smoothing": 0.2, "gain": 0.5},
     {"id": "full", "horizons": [4, 48], "inputs": ALL, "urgency": 0.4,
-     "smoothing": 0.2, "gain": 0.6},
+     "smoothing": 0.1, "gain": 0.8},
     {"id": "scalper", "horizons": [2], "inputs": MARKET, "urgency": 1.0,
      "smoothing": 0.2, "gain": 0.3},
 ]
@@ -62,6 +64,8 @@ BLOCK = 8192
 MAX_WIDTH = 1400
 # Every so many rows, the sample a rung's prediction deviation is measured on.
 SAMPLE = 50
+# The student whose prediction deviation sets a ladder's gain: about rung 1's width.
+REFERENCE_WIDTH = 1024
 
 
 def load(dump):
@@ -174,25 +178,31 @@ def graph(name, w, b, out, urgency, smoothing):
     return model.SerializeToString(deterministic=True)
 
 
-def rung_bytes(ladder, width, w, b, gram, cross, x, rows):
+def spread(width, w, b, gram, cross, x, rows):
+    """The deviation of a student's prediction over a fixed sample of the dump."""
     out = ridge(gram, cross, width, rows)
-    # The prediction's deviation over a fixed sample of the dump sets the gain, so every rung
-    # trades at the same scale and differs only in how well it reads the market.
     sample = x[::SAMPLE]
-    spread = (np.tanh(sample @ w[:, :width] + b[:width]) @ out[1:] + out[0]).std()
-    scaled = out * (ladder["gain"] / spread) * ladder["smoothing"]
+    return (np.tanh(sample @ w[:, :width] + b[:width]) @ out[1:] + out[0]).std()
+
+
+def rung_bytes(ladder, width, w, b, gram, cross, x, rows, reference):
+    out = ridge(gram, cross, width, rows)
+    # One deviation per ladder, the reference student's, sets every rung's gain: a narrower
+    # student that predicts less moves its target less, so it bets in proportion to what it
+    # knows instead of trading its noise at full size.
+    scaled = out * (ladder["gain"] / reference) * ladder["smoothing"]
     name = f"{ladder['id']}_{width}"
     return graph(name, w[:, :width], b[:width], scaled, ladder["urgency"], ladder["smoothing"])
 
 
-def widest(ladder, cap, w, b, gram, cross, x, rows):
+def widest(ladder, cap, w, b, gram, cross, x, rows, reference):
     """The widest student whose file fits in FILL of the cap, by measuring the file."""
     limit = int(FILL * cap)
     lo, hi = 1, MAX_WIDTH
     best = None
     while lo <= hi:
         mid = (lo + hi) // 2
-        data = rung_bytes(ladder, mid, w, b, gram, cross, x, rows)
+        data = rung_bytes(ladder, mid, w, b, gram, cross, x, rows, reference)
         if len(data) <= limit:
             best = (mid, data)
             lo = mid + 1
@@ -222,11 +232,12 @@ def main():
         y = teacher(returns, ladder["horizons"])
         w, b = features(place, ladder["inputs"], x)
         gram, cross = normal_equations(x, y, w, b)
+        reference = spread(REFERENCE_WIDTH, w, b, gram, cross, x, rows)
         rungs = []
         ladder_dir = out_dir / ladder["id"]
         ladder_dir.mkdir(parents=True, exist_ok=True)
         for k, cap in enumerate(CAPS, start=1):
-            width, data = widest(ladder, cap, w, b, gram, cross, x, rows)
+            width, data = widest(ladder, cap, w, b, gram, cross, x, rows, reference)
             (ladder_dir / f"r{k}.onnx").write_bytes(data)
             rungs.append(
                 {

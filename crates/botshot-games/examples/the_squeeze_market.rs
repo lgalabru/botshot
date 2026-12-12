@@ -227,13 +227,16 @@ fn mean_sd(xs: &[f64]) -> (f64, f64) {
     (mean, var.sqrt())
 }
 
+/// One ladder's sweep: its name, each rung's ring scores, and the flat seat's.
+type LadderRun = (String, Vec<(u64, Vec<f64>)>, Vec<f64>);
+
 fn sweep(dir: &Path, seeds: &[u64], signal: f64, only: Option<&str>) {
     let ladders: Vec<&str> = LADDERS
         .iter()
         .copied()
         .filter(|l| only.is_none_or(|o| o == *l))
         .collect();
-    let results: Vec<(String, Vec<(u64, Vec<f64>)>, Vec<f64>)> = std::thread::scope(|scope| {
+    let results: Vec<LadderRun> = std::thread::scope(|scope| {
         let handles: Vec<_> = ladders
             .iter()
             .map(|ladder| {

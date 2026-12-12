@@ -33,5 +33,6 @@ rebuild the ladders, rerun the sweep and paste its table into the design page.
 Each student is one tanh layer of fixed random features (seeded by the ladder's place in the
 list), with output weights by ridge regression. Rung k keeps the first features that fit in 0.9
 of its cap, so every rung contains the next. The model keeps an average of its prediction in
-`state[0]` and targets `tanh` of it, scaled by the prediction's deviation on the dump: without
-that average a regression output never sits still and the students paid the spread away.
+`state[0]` and targets `tanh` of it: without that average a regression output never sits still
+and the students paid the spread away. Every rung of a ladder is scaled by the same deviation, that
+of the student 1,024 features wide, so a narrower rung that predicts less also bets less.

@@ -20,6 +20,10 @@ pub const OBS_LEN: usize = 24;
 pub const LAGS: usize = 16;
 /// Exchange steps before ring 1, with no seat trading, to fill the return history.
 pub const WARMUP_STEPS: u64 = 20;
+/// Steps the market runs unseen when it opens. On a market fresh from its first step, every
+/// seat of a whole match scored about a third less in ring 1 than it did once the market had
+/// run a few hundred steps, so ring 1 read as the poorest ring instead of the richest.
+pub const SETTLE_STEPS: u64 = 240;
 /// Cash per credit in the exchange's units.
 pub const UNITS: i128 = 100_000_000;
 
@@ -33,8 +37,10 @@ const HALF_SPREAD: f64 = 0.0008;
 const MARK_WEIGHT: f64 = 1.0;
 /// How far the house's reference leans from fair value toward the mid.
 const MID_WEIGHT: f64 = 0.0;
-/// The house ladder's depth, as a multiple of the exchange's default.
-const DEPTH: f64 = 4.0;
+/// The house ladder's depth, as a multiple of the exchange's default. A match puts up to
+/// sixteen seats on one book: at four times, eight seats took each other's liquidity and every
+/// ladder that turns over quickly lost money in a whole match while profiting alone.
+const DEPTH: f64 = 8.0;
 /// Credits the `flow` account starts with: enough that it never runs short.
 const FLOW_CASH: f64 = 1e7;
 
@@ -45,7 +51,7 @@ const DRIFT_LEVELS: [f64; 5] = [-4.0, -2.0, 0.0, 2.0, 4.0];
 const DRIFT_UNIT: f64 = 2e-4;
 /// Echo: a jump every so many steps; most echo, some are small decoys that never do.
 const ECHO_GAP: (u64, u64) = (40, 100);
-const ECHO_SIZE: (f64, f64) = (0.012, 0.020);
+const ECHO_SIZE: (f64, f64) = (0.016, 0.026);
 const ECHO_P: f64 = 0.6;
 const ECHO_DECOY_P: f64 = 0.3;
 const ECHO_DECOY_SIZE: (f64, f64) = (0.003, 0.006);
@@ -53,7 +59,7 @@ const ECHO_DECOY_SIZE: (f64, f64) = (0.003, 0.006);
 const ECHO_WIDEN: f64 = 3.0;
 /// Whisper: `flow` rests orders for `WHISPER_REST` steps, then fair jumps at `WHISPER_JUMP`.
 const WHISPER_GAP: (u64, u64) = (80, 200);
-const WHISPER_SIZE: (f64, f64) = (0.015, 0.025);
+const WHISPER_SIZE: (f64, f64) = (0.020, 0.032);
 const WHISPER_REST: u64 = 6;
 const WHISPER_JUMP: u64 = 8;
 const WHISPER_DECOY_P: f64 = 0.5;
@@ -227,9 +233,10 @@ fn signed_pct(pct: f64) -> String {
     }
 }
 
-/// Draws every structure for `steps` exchange steps from `seed`. Each structure has its own
+/// Draws every structure for the settling steps and `steps` more from `seed`. Each structure has its own
 /// stream, so a change to one never moves the others.
 pub fn draw(seed: u64, steps: u64, signal: f64) -> Vec<Episode> {
+    let steps = SETTLE_STEPS + steps;
     let mut out = Vec::new();
     let gap = |rng: &mut Rng, (lo, hi): (u64, u64)| lo + rng.below(hi - lo + 1);
 
@@ -340,7 +347,9 @@ impl SqMarket {
         };
         cfg.makers = makers(1.0);
         cfg.mark_weight = MARK_WEIGHT;
-        let market = ex.add_market(cfg).expect("the market configuration is valid");
+        let market = ex
+            .add_market(cfg)
+            .expect("the market configuration is valid");
         let flow = ex
             .open_account(AccountConfig::new(FLOW_CASH))
             .expect("flow's account opens");
@@ -365,6 +374,10 @@ impl SqMarket {
             imbalance: 0.0,
         };
         out.read_book();
+        for _ in 0..SETTLE_STEPS {
+            out.place_flow();
+            out.step();
+        }
         out
     }
 
@@ -434,10 +447,9 @@ impl SqMarket {
                     return;
                 }
                 let size = (far * WHISPER_WEIGHT).round().max(1.0);
-                let _ = self.ex.submit(
-                    self.flow,
-                    Order::post_only(self.market, side, price, size),
-                );
+                let _ = self
+                    .ex
+                    .submit(self.flow, Order::post_only(self.market, side, price, size));
             }
             FlowMove::Lift(sign) => {
                 let Some(book) = self.ex.book(self.market, 2) else {
@@ -559,10 +571,7 @@ impl SqMarket {
         )?;
         let report = self
             .ex
-            .submit(
-                account,
-                Order::limit(self.market, side, price, size as f64),
-            )
+            .submit(account, Order::limit(self.market, side, price, size as f64))
             .ok()?;
         if report.resting > 0.0 {
             *working = Some(report.order_id);
@@ -697,7 +706,12 @@ fn schedule(
                         makers: makers(ECHO_WIDEN),
                     },
                 );
-                at(step + 4, Event::Makers { makers: makers(1.0) });
+                at(
+                    step + 4,
+                    Event::Makers {
+                        makers: makers(1.0),
+                    },
+                );
                 at(
                     step + 4,
                     Event::Jump {
