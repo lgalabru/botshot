@@ -1,5 +1,6 @@
 //! A module game's live files through the real router: a seat's and an organizer's upload to a
-//! live slot while a stage runs, with the refusals around it.
+//! live slot while a stage runs, with the refusals around it, and the files a game publishes
+//! with the match's media, at once or when the stage ends.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -10,7 +11,7 @@ use botshot_engine::catalog::Registry;
 use botshot_kit::offline::OfflineModels;
 use botshot_kit::{
     Engine, EntryCheck, EntryDraft, EntryKind, EntrySpec, Env, FileSlot, Flow, Game, GameId,
-    GameInfo, SeatBrief, SeatRange, Settings, StageCtx, StageEnd, StageResult, Standing,
+    GameInfo, Release, SeatBrief, SeatRange, Settings, StageCtx, StageEnd, StageResult, Standing,
 };
 use botshot_server::{AdminAuth, App, Build, Config, router};
 use http_body_util::BodyExt;
@@ -79,6 +80,20 @@ impl Game for Inbox {
     }
 
     fn run_stage(&self, ctx: &mut StageCtx) -> StageEnd {
+        ctx.publish_file(
+            "card.json",
+            b"{\"open\":1}".to_vec(),
+            "application/json",
+            Release::Now,
+        )
+        .unwrap();
+        ctx.publish_file(
+            "sealed.csv",
+            b"a,b\n1,2\n".to_vec(),
+            "text/csv",
+            Release::AtEnd,
+        )
+        .unwrap();
         let mut until = 60_000;
         while ctx.wait_until(until) == Flow::Go && ctx.clock_ms() < until {
             for incoming in ctx.actions() {
@@ -243,7 +258,7 @@ impl Server {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_live_slot_takes_files_while_the_stage_runs() {
+async fn a_live_slot_takes_files_and_published_files_are_served() {
     let server = Server::start();
     let (id, seat, token) = server.ready().await;
     let mine = format!("/api/matches/{id}/uploads/model?filename=dir/first.onnx");
@@ -255,6 +270,28 @@ async fn a_live_slot_takes_files_while_the_stage_runs() {
 
     server.action(&id, "start").await;
     server.wait_for(&id, "running").await;
+    let media = format!("/api/matches/{id}/media");
+    let mut listed = Value::Null;
+    for _ in 0..200 {
+        listed = server.ok(Method::GET, &media, None, Value::Null).await;
+        if listed.as_array().is_some_and(|list| !list.is_empty()) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let names: Vec<&str> = listed
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["card.json"], "the end's file waits for the end");
+    assert_eq!(listed[0]["content_type"], "application/json");
+    let (status, _, bytes) = server
+        .raw(Method::GET, &format!("{media}/card.json"), None, Vec::new())
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(bytes, b"{\"open\":1}");
 
     let (status, answer, _) = server
         .raw(Method::PUT, &mine, Some(&token), b"weights".to_vec())
@@ -346,6 +383,19 @@ async fn a_live_slot_takes_files_while_the_stage_runs() {
         )
         .await;
     server.wait_for(&id, "finished").await;
+    let (status, _, bytes) = server
+        .raw(
+            Method::GET,
+            &format!("{media}/sealed.csv"),
+            None,
+            Vec::new(),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "served once the stage ended");
+    assert_eq!(bytes, b"a,b\n1,2\n");
+    let listed = server.ok(Method::GET, &media, None, Value::Null).await;
+    assert_eq!(listed.as_array().unwrap().len(), 2);
+    assert_eq!(listed[1]["content_type"], "text/csv");
     let (status, _, _) = server
         .raw(Method::PUT, &mine, Some(&token), b"late".to_vec())
         .await;

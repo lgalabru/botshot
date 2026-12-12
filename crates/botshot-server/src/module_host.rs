@@ -18,13 +18,15 @@ use botshot_kit::doc::DocPatch;
 use botshot_kit::models::Models;
 use botshot_kit::recorded::{RecordedModels, call_body};
 use botshot_kit::{
-    Flow, Game, Host, Incoming, Spectator, StageCtx, StageEnd, StageSetup, Visibility,
+    Flow, Game, Host, Incoming, PublishedFile, Release, Spectator, StageCtx, StageEnd, StageSetup,
+    Visibility,
 };
 use botshot_record::{Draft, Kind, Visibility as RecordVisibility};
 use serde_json::{Value, json};
 
 use crate::error::ApiErr;
 use crate::hub::{Slot, lock};
+use crate::store::write_atomic;
 
 /// What the control plane sends a running module stage.
 pub enum HostMsg {
@@ -96,6 +98,24 @@ struct ServerHost {
     clock: ShowClock,
     inbox: Vec<Incoming>,
     cancelled: bool,
+    /// Files the game published for the end of the stage.
+    held: Arc<std::sync::Mutex<Vec<PublishedFile>>>,
+}
+
+/// Writes a file a game published into the match's media and lists it there.
+fn store_published(slot: &Slot, file: &PublishedFile) -> Result<(), String> {
+    std::fs::create_dir_all(&slot.media_dir).map_err(|error| error.to_string())?;
+    write_atomic(&slot.media_dir.join(&file.name), &file.bytes)
+        .map_err(|error| error.to_string())?;
+    let info = botshot_engine::api::MediaInfo {
+        name: file.name.clone(),
+        bytes: file.bytes.len() as u64,
+        content_type: file.content_type.clone(),
+        uploaded_at: now_iso(),
+    };
+    let digest = botshot_record::sha256_hex(&file.bytes);
+    slot.change(|state| Ok(((), state.add_media(info, &digest))))
+        .map_err(|error| error.message)
 }
 
 impl ServerHost {
@@ -197,6 +217,19 @@ impl Host for ServerHost {
     fn pauses(&self) -> u64 {
         self.clock.pauses
     }
+
+    fn publish_file(&mut self, file: PublishedFile) -> Result<(), String> {
+        if !self.current() {
+            return Err("the stage was voided".into());
+        }
+        match file.release {
+            Release::Now => store_published(&self.slot, &file),
+            Release::AtEnd => {
+                lock(&self.held).push(file);
+                Ok(())
+            }
+        }
+    }
 }
 
 /// Runs one module stage to its end on the calling thread, then applies its result.
@@ -225,6 +258,7 @@ pub fn run_module_stage(slot: Arc<Slot>, plan: ModulePlan, rx: Receiver<HostMsg>
         feed.doc_started(stage);
         slot.snapshot_all(&state, &mut feed);
     }
+    let held = Arc::new(std::sync::Mutex::new(Vec::new()));
     let host = ServerHost {
         slot: slot.clone(),
         generation,
@@ -233,6 +267,7 @@ pub fn run_module_stage(slot: Arc<Slot>, plan: ModulePlan, rx: Receiver<HostMsg>
         clock: ShowClock::new(),
         inbox: Vec::new(),
         cancelled: false,
+        held: held.clone(),
     };
     let mut ctx = StageCtx::new(setup, Box::new(host));
     let outcome = catch_unwind(AssertUnwindSafe(|| {
@@ -242,7 +277,18 @@ pub fn run_module_stage(slot: Arc<Slot>, plan: ModulePlan, rx: Receiver<HostMsg>
     }));
     drop(ctx);
     match outcome {
-        Ok((end, false)) => finish_module_stage(&slot, generation, end),
+        Ok((end, false)) => {
+            // Held files are served with the stage's result, not after it.
+            if slot.generation.load(Ordering::Acquire) == generation {
+                for file in lock(&held).drain(..) {
+                    if let Err(error) = store_published(&slot, &file) {
+                        tracing::error!(match_id = %slot.id, name = %file.name, %error,
+                            "a published file was not stored");
+                    }
+                }
+            }
+            finish_module_stage(&slot, generation, end)
+        }
         // Cancelled: the control plane has already voided the stage.
         Ok((_, true)) => {}
         Err(panic) => crate::hub::stage_panicked(&slot, generation, panic),

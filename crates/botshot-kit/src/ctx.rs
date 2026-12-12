@@ -156,6 +156,36 @@ pub struct Spectator {
     pub name: String,
 }
 
+/// When a published file is served.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Release {
+    /// At once.
+    Now,
+    /// When the stage ends. A cancelled stage's held files are dropped with it.
+    AtEnd,
+}
+
+/// A file a game stores with the match, served with its media.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PublishedFile {
+    pub name: String,
+    pub bytes: Vec<u8>,
+    pub content_type: String,
+    pub release: Release,
+}
+
+/// Whether `name` can be a media file's name: 1 to 100 letters, digits, `.`, `_` or `-`, not
+/// starting with `.`.
+pub fn valid_file_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 100
+        && !name.starts_with('.')
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+}
+
 /// What the host does for a running stage. The server implements it over a match; the test
 /// host in `botshot_kit::testing` over a script and a fake clock.
 pub trait Host: Send {
@@ -178,6 +208,13 @@ pub trait Host: Send {
     /// this before and after a wait to learn that one happened.
     fn pauses(&self) -> u64 {
         0
+    }
+    /// Stores a file with the match, served by the media routes now or when the stage ends.
+    fn publish_file(&mut self, file: PublishedFile) -> Result<(), String> {
+        Err(format!(
+            "this host keeps no files ({} was not stored)",
+            file.name
+        ))
     }
 }
 
@@ -371,6 +408,29 @@ impl StageCtx {
     /// recorded for you.
     pub fn record(&mut self, kind: &str, body: Value, visibility: Visibility) {
         self.host.record(kind, body, visibility);
+    }
+
+    /// Stores a file with the match, served by the media routes (`GET
+    /// /api/matches/{id}/media/{name}`): at once with [`Release::Now`], when the stage ends with
+    /// [`Release::AtEnd`]. A file with the name of one already stored replaces it.
+    pub fn publish_file(
+        &mut self,
+        name: &str,
+        bytes: Vec<u8>,
+        content_type: &str,
+        release: Release,
+    ) -> Result<(), String> {
+        if !valid_file_name(name) {
+            return Err(format!(
+                "{name:?} is not a file name: 1 to 100 letters, digits, '.', '_' or '-'"
+            ));
+        }
+        self.host.publish_file(PublishedFile {
+            name: name.into(),
+            bytes,
+            content_type: content_type.into(),
+            release,
+        })
     }
 
     /// The model gateway. Every call that finishes is recorded with its request, answer, usage,

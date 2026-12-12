@@ -24,7 +24,8 @@ use std::sync::{Arc, Mutex};
 use serde_json::Value;
 
 use crate::ctx::{
-    ActResult, Actor, Flow, Host, Incoming, Spectator, StageCtx, StageSetup, upload_action,
+    ActResult, Actor, Flow, Host, Incoming, PublishedFile, Release, Spectator, StageCtx,
+    StageSetup, upload_action,
 };
 use crate::doc::{DocPatch, DocState, Viewer, Visibility};
 use crate::game::{
@@ -58,6 +59,13 @@ pub struct Replied {
     pub result: ActResult,
 }
 
+/// A file the game published, and the show time it was served from.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Served {
+    pub at_ms: u64,
+    pub file: PublishedFile,
+}
+
 /// Everything one stage did.
 #[derive(Debug, Clone)]
 pub struct StageRun {
@@ -70,6 +78,9 @@ pub struct StageRun {
     pub doc: DocState,
     pub records: Vec<Recorded>,
     pub replies: Vec<Replied>,
+    /// The files the game published, in the order they were served: those held for the end
+    /// come last, and only when the stage was not cancelled.
+    pub files: Vec<Served>,
     /// The show clock when the stage returned.
     pub clock_ms: u64,
 }
@@ -100,6 +111,14 @@ impl StageRun {
             .filter(|record| record.kind == kind)
             .map(|record| &record.body)
             .collect()
+    }
+
+    /// The file served under `name` (the last one, when a name was published twice).
+    pub fn file(&self, name: &str) -> Option<&Served> {
+        self.files
+            .iter()
+            .rev()
+            .find(|served| served.file.name == name)
     }
 
     /// The answer to the `n`th scripted action of this stage.
@@ -457,7 +476,14 @@ impl TestMatch {
         ctx.finish();
         let stopped = ctx.stopped();
         drop(ctx);
-        let captured = std::mem::take(&mut *lock(&captured));
+        let mut captured = std::mem::take(&mut *lock(&captured));
+        if !stopped {
+            let at_ms = *lock(&clock);
+            let held = std::mem::take(&mut captured.held);
+            captured
+                .files
+                .extend(held.into_iter().map(|file| Served { at_ms, file }));
+        }
         self.spectators = captured.spectators_after.unwrap_or(self.spectators.clone());
         let clock_ms = *lock(&clock);
         StageRun {
@@ -467,6 +493,7 @@ impl TestMatch {
             doc: captured.doc,
             records: captured.records,
             replies: captured.replies,
+            files: captured.files,
             clock_ms,
         }
     }
@@ -494,6 +521,8 @@ struct Captured {
     doc: DocState,
     records: Vec<Recorded>,
     replies: Vec<Replied>,
+    files: Vec<Served>,
+    held: Vec<PublishedFile>,
     spectators_after: Option<Vec<Spectator>>,
 }
 
@@ -609,6 +638,16 @@ impl Host for TestHost {
 
     fn pauses(&self) -> u64 {
         self.pauses
+    }
+
+    fn publish_file(&mut self, file: PublishedFile) -> Result<(), String> {
+        let at_ms = self.now();
+        let mut captured = lock(&self.captured);
+        match file.release {
+            Release::Now => captured.files.push(Served { at_ms, file }),
+            Release::AtEnd => captured.held.push(file),
+        }
+        Ok(())
     }
 }
 
@@ -780,5 +819,76 @@ mod tests {
             stage.reply(2).is_err(),
             "an action that only says upload carries no file"
         );
+    }
+
+    /// Publishes one file at once and one for the end, then waits.
+    struct Publisher;
+
+    impl Game for Publisher {
+        fn id(&self) -> GameId {
+            GameId::Sandbox
+        }
+
+        fn info(&self, env: &Env) -> GameInfo {
+            Waiter.info(env)
+        }
+
+        fn settings(&self, raw: &Settings, _env: &Env) -> Result<Settings, String> {
+            Ok(raw.clone())
+        }
+
+        fn stage_count(&self, _settings: &Settings, _seats: usize) -> u32 {
+            1
+        }
+
+        fn check_entry(&self, _: &Settings, _: &EntryDraft, _: &Env) -> EntryCheck {
+            EntryCheck::passed("")
+        }
+
+        fn blockers(&self, _: &Settings, _: &[SeatBrief]) -> Vec<String> {
+            Vec::new()
+        }
+
+        fn run_stage(&self, ctx: &mut StageCtx) -> StageEnd {
+            if ctx.sleep_until(1_000) == Flow::Stop {
+                return StageEnd::stopped();
+            }
+            ctx.publish_file("now.csv", b"a,b\n".to_vec(), "text/csv", Release::Now)
+                .unwrap();
+            ctx.publish_file("end.csv", b"c\n".to_vec(), "text/csv", Release::AtEnd)
+                .unwrap();
+            assert!(
+                ctx.publish_file("../up.csv", Vec::new(), "text/csv", Release::Now)
+                    .is_err()
+            );
+            if ctx.sleep_until(3_000) == Flow::Stop {
+                return StageEnd::stopped();
+            }
+            StageEnd::default()
+        }
+
+        fn standings(&self, _: &Settings, _: &[SeatBrief], _: &[StageResult]) -> Vec<Standing> {
+            Vec::new()
+        }
+    }
+
+    #[test]
+    fn a_published_file_is_served_now_or_at_the_end() {
+        let run = TestMatch::new(Publisher).run();
+        let stage = &run.stages[0];
+        assert_eq!(stage.files.len(), 2);
+        assert_eq!(stage.file("now.csv").unwrap().at_ms, 1_000);
+        assert_eq!(stage.file("now.csv").unwrap().file.bytes, b"a,b\n");
+        assert_eq!(stage.file("end.csv").unwrap().at_ms, 3_000);
+
+        let cancelled = TestMatch::new(Publisher).cancel_at(0, 2_000).run();
+        let voided = &cancelled.stages[0];
+        assert!(voided.end.is_none());
+        assert!(voided.file("now.csv").is_some());
+        assert!(
+            voided.file("end.csv").is_none(),
+            "a cancelled stage's held files are dropped"
+        );
+        assert!(cancelled.stages[1].file("end.csv").is_some());
     }
 }

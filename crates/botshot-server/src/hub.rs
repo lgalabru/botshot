@@ -88,6 +88,8 @@ pub struct Slot {
     /// dropped once it no longer matches.
     pub(crate) generation: AtomicU64,
     state_path: PathBuf,
+    /// Where the match's media is stored, for files a running game publishes.
+    pub(crate) media_dir: PathBuf,
     pub(crate) registry: Arc<Registry>,
     archive: Option<Arc<Archive>>,
 }
@@ -123,6 +125,7 @@ impl Slot {
             feed: Mutex::new(Feed::with_replay(replay)),
             control: Mutex::new(None),
             state_path: store.state_path(id),
+            media_dir: store.media_dir(id),
             registry,
             archive,
         });
