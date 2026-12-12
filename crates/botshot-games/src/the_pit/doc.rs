@@ -235,7 +235,7 @@ impl Stage {
                     s.id.clone(),
                     json!({"calls": s.usage.calls, "tokens": s.usage.tokens,
                            "cost_usd": s.usage.cost_usd, "late": s.usage.late,
-                           "invalid": s.usage.invalid}),
+                           "invalid": s.usage.invalid, "repaired": s.usage.repaired}),
                 )
             })
             .collect();

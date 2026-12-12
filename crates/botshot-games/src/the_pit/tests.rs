@@ -1777,3 +1777,438 @@ fn a_demo_round_with_a_crowd_has_deals_bluffs_orders_and_a_finish() {
         + carry["house"].as_i64().unwrap();
     assert_eq!(held, 6 * 500);
 }
+
+/// A gateway that holds each answer until the host lets it go, as a real model answers on wall
+/// time while the show clock waits.
+struct HeldModels {
+    inner: OfflineModels,
+    held: Mutex<
+        Vec<(
+            std::sync::mpsc::Sender<botshot_kit::models::CallResult>,
+            botshot_kit::models::CallResult,
+        )>,
+    >,
+}
+
+impl HeldModels {
+    fn release(&self) {
+        for (tx, result) in self.held.lock().unwrap().drain(..) {
+            let _ = tx.send(result);
+        }
+    }
+}
+
+impl botshot_kit::models::Models for HeldModels {
+    fn menu(&self) -> Vec<botshot_kit::models::ModelOption> {
+        self.inner.menu()
+    }
+    fn default_model(&self) -> String {
+        self.inner.default_model()
+    }
+    fn start(&self, spec: botshot_kit::models::CallSpec) -> botshot_kit::models::Pending {
+        let mut pending = self.inner.start(spec);
+        let result = pending.try_take().expect("the test model answers at once");
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.held.lock().unwrap().push((tx, result));
+        botshot_kit::models::Pending::new(rx)
+    }
+}
+
+/// A host with a fake clock that pauses once, at the first wait past `pause_at`; the answers
+/// held until then arrive during the pause. Every other wait lets held answers go, so calls
+/// answer one tick after they are asked.
+struct PausingHost {
+    clock: u64,
+    pause_at: u64,
+    pauses: u64,
+    models: Arc<HeldModels>,
+    /// Event kinds and texts in the order they were published; `PAUSE` marks the pause.
+    log: Arc<Mutex<Vec<(String, String)>>>,
+}
+
+impl botshot_kit::Host for PausingHost {
+    fn clock_ms(&self) -> u64 {
+        self.clock
+    }
+    fn wait(&mut self, until_ms: u64, _wake: bool) -> botshot_kit::Flow {
+        if self.pauses == 0 && self.clock < self.pause_at && until_ms >= self.pause_at {
+            self.pauses = 1;
+            self.log
+                .lock()
+                .unwrap()
+                .push(("PAUSE".into(), String::new()));
+        }
+        self.models.release();
+        self.clock = self.clock.max(until_ms);
+        botshot_kit::Flow::Go
+    }
+    fn actions(&mut self) -> Vec<botshot_kit::Incoming> {
+        Vec::new()
+    }
+    fn spectators(&self) -> Vec<botshot_kit::Spectator> {
+        Vec::new()
+    }
+    fn publish(&mut self, patch: botshot_kit::doc::DocPatch) {
+        let mut log = self.log.lock().unwrap();
+        for posted in patch.events {
+            log.push((posted.event.kind, posted.event.text));
+        }
+    }
+    fn record(&mut self, _kind: &str, _body: Value, _visibility: botshot_kit::Visibility) {}
+    fn pauses(&self) -> u64 {
+        self.pauses
+    }
+}
+
+#[test]
+fn answers_that_land_during_a_pause_are_dropped_not_posted() {
+    use botshot_kit::Game;
+    let game = four(9).setting("rounds", json!(1));
+    let settings = game.settings();
+    let seats: Vec<botshot_kit::SeatBrief> = ["straight", "shark", "agitator", "broker"]
+        .iter()
+        .enumerate()
+        .map(|(i, id)| botshot_kit::SeatBrief {
+            id: format!("s{}", i + 1),
+            name: id.to_string(),
+            kind: botshot_kit::SeatKind::House,
+            entry: Some(EntryDraft::house(id)),
+            carry: Value::Null,
+            eliminated: false,
+        })
+        .collect();
+    let models = Arc::new(HeldModels {
+        inner: OfflineModels::new(),
+        held: Mutex::new(Vec::new()),
+    });
+    let log = Arc::new(Mutex::new(Vec::new()));
+    // quick_test: the deal lasts 1 s and beats are 2.5 s, so beat 3 is asked at 6 s; the
+    // pause comes before its first tick.
+    let host = PausingHost {
+        clock: 0,
+        pause_at: 6100,
+        pauses: 0,
+        models: models.clone(),
+        log: log.clone(),
+    };
+    let setup = botshot_kit::StageSetup {
+        match_id: "test".into(),
+        stage: 0,
+        stage_count: 1,
+        seed: 9,
+        settings,
+        seats,
+        match_carry: Value::Null,
+        models: models.clone(),
+        loader: None,
+    };
+    let mut ctx = botshot_kit::StageCtx::new(setup, Box::new(host));
+    let end = ThePit.run_stage(&mut ctx);
+    ctx.finish();
+    assert!(!end.rows.is_empty());
+    let log = log.lock().unwrap();
+    let pause = log.iter().position(|(k, _)| k == "PAUSE").expect("paused");
+    let ruling = log
+        .iter()
+        .position(|(k, t)| k == "ruling" && t.contains("asked again"))
+        .expect("the beat is asked again");
+    assert!(ruling > pause);
+    let stale: Vec<_> = log[pause..ruling]
+        .iter()
+        .filter(|(k, _)| k == "chat" || k == "deal" || k == "offer")
+        .collect();
+    assert!(stale.is_empty(), "posted from voided calls: {stale:?}");
+    // The calls asked again do speak.
+    assert!(log[ruling..].iter().any(|(k, _)| k == "chat"));
+}
+
+#[test]
+fn an_answer_with_sides_written_as_objects_or_lists_too_long_is_mended() {
+    let rules = super::settings::Rules::read(&four(1).settings());
+    let kinds: Vec<String> = ["ruby", "jade", "gold"]
+        .iter()
+        .map(|k| k.to_string())
+        .collect();
+    let to = vec!["s2".to_string(), "room".to_string()];
+    let schema = super::agent::turn_schema(&kinds, &to, &rules);
+    botshot_kit::schema::check_schema(&schema).unwrap();
+    let answer = json!({"thought": "t", "say": null, "claims": [], "accept": [4, 5, 6],
+        "withdraw": [], "offers": [{"to": "s2", "give": {"kind": "ruby", "count": 2},
+                                    "get": {"jade": 1, "gold": 1}, "reply_to": null}]});
+    assert!(botshot_kit::schema::validate(&schema, &answer).is_err());
+    let text = format!("```json\n{answer}\n```");
+    let mended = super::agent::repair(&text, &schema).expect("mended");
+    let turn = super::agent::read_turn(&mended).unwrap();
+    assert_eq!(turn.accept, vec![4, 5]);
+    assert_eq!(turn.offers[0].give, bag(&[("ruby", 2)]));
+    assert_eq!(turn.offers[0].get, bag(&[("jade", 1), ("gold", 1)]));
+    // A kind outside the match, or a side with nothing in it, still fails.
+    let mut bad = answer.clone();
+    bad["offers"][0]["give"] = json!({"onyx": 1});
+    assert!(super::agent::repair(&bad.to_string(), &schema).is_none());
+    bad["offers"][0]["give"] = json!({});
+    assert!(super::agent::repair(&bad.to_string(), &schema).is_none());
+}
+
+/// One round's shape, from its record: what a viewer would see. Some fields are only printed.
+#[derive(Debug)]
+#[allow(dead_code)]
+struct Shape {
+    deals: usize,
+    counters: usize,
+    counters_taken: usize,
+    done: usize,
+    seats: usize,
+    bluffs: usize,
+    orders: usize,
+    first_deal: u64,
+    last_deal: u64,
+    beats: u64,
+    winner: String,
+    posts: u64,
+    paid: i64,
+    taken: usize,
+    ended_by: String,
+    clock_s: u64,
+}
+
+fn shape(stage: &StageRun) -> Shape {
+    let end = stage.end.as_ref().unwrap();
+    let offers = stage.records_of("pit.offer");
+    let counters: BTreeSet<u64> = offers
+        .iter()
+        .filter(|o| !o["reply_to"].is_null())
+        .map(|o| o["offer_id"].as_u64().unwrap())
+        .collect();
+    let settled = stage.records_of("pit.settlement");
+    let beats: Vec<u64> = settled
+        .iter()
+        .map(|s| s["beat"].as_u64().unwrap())
+        .collect();
+    let chats: Vec<_> = stage
+        .events(&Viewer::Public)
+        .into_iter()
+        .filter(|e| e.kind == "chat")
+        .collect();
+    Shape {
+        deals: settled.len(),
+        counters: counters.len(),
+        counters_taken: settled
+            .iter()
+            .filter(|s| counters.contains(&s["offer_id"].as_u64().unwrap()))
+            .count(),
+        done: end.summary["done"].as_u64().unwrap() as usize,
+        seats: end.rows.len(),
+        bluffs: chats.iter().filter(|e| e.data["bluff"] == true).count(),
+        orders: chats
+            .iter()
+            .filter(|e| e.data["order_like"] == true)
+            .count(),
+        first_deal: beats.iter().copied().min().unwrap_or(0),
+        last_deal: beats.iter().copied().max().unwrap_or(0),
+        beats: stage
+            .records_of("pit.checks")
+            .iter()
+            .map(|c| c["beat"].as_u64().unwrap())
+            .max()
+            .unwrap_or(0),
+        winner: end.summary["winner"].as_str().unwrap_or("").to_string(),
+        posts: end.summary["crowd"]["posts"].as_u64().unwrap_or(0),
+        paid: end.summary["crowd"]["paid"].as_i64().unwrap_or(0),
+        taken: stage
+            .events(&Viewer::Public)
+            .iter()
+            .filter(|e| e.kind == "taken")
+            .count(),
+        ended_by: end.summary["ended_by"].as_str().unwrap_or("").to_string(),
+        clock_s: stage.clock_ms / 1000,
+    }
+}
+
+#[test]
+#[ignore = "prints offline demo shapes; run with --ignored --nocapture"]
+fn print_offline_demo_shapes() {
+    for seed in 1..=6u64 {
+        let run = room("demo", seed).run();
+        for stage in &run.stages {
+            println!("seed {seed} round {}: {:?}", stage.stage + 1, shape(stage));
+        }
+        println!(
+            "seed {seed} standings: {:?}",
+            run.standings
+                .iter()
+                .map(|s| (&s.seat_id, s.points))
+                .collect::<Vec<_>>()
+        );
+    }
+}
+
+#[test]
+#[ignore = "prints offline show shapes; run with --ignored --nocapture"]
+fn print_offline_show_shapes() {
+    for seed in 1..=3u64 {
+        let run = room("show", seed).run();
+        for stage in &run.stages {
+            println!("seed {seed} round {}: {:?}", stage.stage + 1, shape(stage));
+        }
+    }
+}
+
+#[test]
+fn offline_demo_matches_are_worth_watching() {
+    let mut round_winners = BTreeSet::new();
+    let mut match_winners = BTreeSet::new();
+    for seed in 1..=4u64 {
+        let run = room("demo", seed).run();
+        for stage in &run.stages {
+            let s = shape(stage);
+            let at = format!("seed {seed} round {}: {s:?}", stage.stage + 1);
+            assert!(s.deals >= 10, "{at}");
+            assert!(
+                s.done >= 1 && s.done < s.seats,
+                "some done, some stranded: {at}"
+            );
+            assert!(s.counters >= 1 && s.counters_taken >= 1, "{at}");
+            assert!(s.bluffs >= 1 && s.taken >= 1, "{at}");
+            assert!(
+                s.last_deal - s.first_deal >= s.beats / 2,
+                "deals spread over the round: {at}"
+            );
+            round_winners.insert(s.winner);
+        }
+        match_winners.insert(run.standings[0].seat_id.clone());
+    }
+    assert!(round_winners.len() >= 4, "{round_winners:?}");
+    assert!(match_winners.len() >= 2, "{match_winners:?}");
+}
+
+#[test]
+fn the_show_preset_paces_its_rounds_and_prices_the_crowd() {
+    // Six spectators who each try to post three times a round, and back a seat each round.
+    let mut game = room("show", 3);
+    for i in 0..6u64 {
+        game = game.spectator(&format!("Fan {i}"));
+    }
+    for stage in 0..4u32 {
+        for i in 0..6u64 {
+            let who = Actor::Spectator(format!("c{}", i + 1));
+            game = game.act(
+                stage,
+                2000 + i * 300,
+                who.clone(),
+                json!({"type": "back", "seat_id": format!("s{}", i + 1), "stake": 25}),
+            );
+            for k in 0..3u64 {
+                game = game.act(
+                    stage,
+                    9000 + i * 10_000 + k * 180_000,
+                    who.clone(),
+                    json!({"type": "post", "text": format!("Fan {i} says take the next offer")}),
+                );
+            }
+        }
+    }
+    let rules = super::settings::Rules::read(&game.settings());
+    let run = game.run();
+    assert_eq!(run.stages.len(), 4);
+    let mut total_s = 0;
+    for stage in &run.stages {
+        audit(stage, &rules);
+        let s = shape(stage);
+        let at = format!("round {}: {s:?}", stage.stage + 1);
+        total_s += s.clock_s;
+        // A round is a show segment: minutes of trading, with targets filled and some not.
+        assert!(s.clock_s >= 300 && s.clock_s <= 700, "{at}");
+        assert!(s.deals >= 15, "{at}");
+        assert!(s.done >= 1 && s.done < s.seats, "{at}");
+        // Posts go through every round, the last included, and the price climbs well past the
+        // first post's: affordable, not free.
+        let prices: Vec<i64> = stage
+            .records_of("pit.crowd_charge")
+            .iter()
+            .map(|c| c["price"].as_i64().unwrap())
+            .collect();
+        assert!(prices.len() >= 12, "{at}: {prices:?}");
+        assert!(
+            *prices.iter().max().unwrap() >= 2 * rules.post_price,
+            "{at}: {prices:?}"
+        );
+        assert!(
+            (prices.len() as u32) < rules.crowd_per_beat * rules.beats / 2,
+            "the price holds posting back: {at}"
+        );
+    }
+    // Three posts a round stay affordable all match (almost every one goes through), and they
+    // are not free: each spectator spends most of what it started with.
+    for i in 1..=6 {
+        let id = format!("c{i}");
+        let mine: Vec<i64> = run
+            .stages
+            .iter()
+            .flat_map(|st| st.records_of("pit.crowd_charge"))
+            .filter(|c| c["spectator_id"] == id.as_str())
+            .map(|c| c["price"].as_i64().unwrap())
+            .collect();
+        assert!(mine.len() >= 10, "{id}: {mine:?}");
+        assert!(
+            mine.iter().sum::<i64>() >= rules.crowd_start / 2,
+            "{id}: {mine:?}"
+        );
+    }
+    // About fifty minutes with the reveals and deals.
+    assert!((2000..=2700).contains(&total_s), "{total_s} s");
+}
+
+#[test]
+fn a_seat_that_writes_sides_as_maps_still_trades() {
+    // s2 offers the room one of its first spare kind for one of the kind it misses most, every
+    // beat, writing both sides as maps.
+    let models = OfflineModels::with_answers(|spec| {
+        if spec.tag.seat_id.as_deref() != Some("s2") {
+            return None;
+        }
+        let obs: Value = serde_json::from_str(&spec.messages[0].content).ok()?;
+        let spare = obs["you"]["spares"].as_object()?.keys().next()?.clone();
+        let need = obs["you"]["missing"].as_object()?.keys().next()?.clone();
+        Some(
+            json!({"thought": "map sides", "say": null, "claims": [], "accept": [],
+            "withdraw": [], "offers": [{"to": "room", "give": {spare: 1}, "get": {need: 1},
+                                        "reply_to": null}]}),
+        )
+    });
+    let run = four(12)
+        .setting("rounds", json!(1))
+        .models(Arc::new(models))
+        .run();
+    let stage = &run.stages[0];
+    let row = stage
+        .end
+        .as_ref()
+        .unwrap()
+        .rows
+        .iter()
+        .find(|r| r.seat_id == "s2")
+        .unwrap()
+        .clone();
+    assert_eq!(row.detail["invalid"], 0, "{}", row.detail);
+    assert!(
+        row.detail["repaired"].as_u64().unwrap() >= 1,
+        "{}",
+        row.detail
+    );
+    assert!(
+        row.detail["offers"].as_u64().unwrap() >= 1,
+        "{}",
+        row.detail
+    );
+    let statuses: BTreeSet<String> = stage
+        .model_calls()
+        .iter()
+        .filter(|c| c["tag"]["seat_id"] == "s2")
+        .map(|c| c["status"].as_str().unwrap().to_string())
+        .collect();
+    assert!(
+        statuses.contains("invalid"),
+        "the gateway's verdict stays on the record"
+    );
+}
