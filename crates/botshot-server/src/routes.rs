@@ -1,14 +1,15 @@
 //! The routes in `docs/api.md`.
 
+use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use axum::{
-    Json, Router,
+    Extension, Json, Router,
     body::{Body, Bytes, to_bytes},
     extract::{
-        FromRequestParts, Path, Query, Request, State,
+        ConnectInfo, FromRequestParts, Path, Query, Request, State,
         ws::{Message, WebSocket, WebSocketUpgrade},
     },
     http::{HeaderMap, HeaderValue, StatusCode, header, request::Parts},
@@ -442,16 +443,33 @@ fn clean_filename(raw: &str, fallback: &str) -> String {
 async fn join_crowd(
     State(app): State<App>,
     Path(id): Path<String>,
+    headers: HeaderMap,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
     JsonBody(request): JsonBody<CrowdJoinRequest>,
 ) -> ApiResult<Json<CrowdJoinResponse>> {
     let slot = public_slot(&app, &id)?;
-    let (spectator_id, token, name) = app.hub().join_crowd(&slot, &request.name)?;
+    let address = client_address(&headers, peer.map(|Extension(ConnectInfo(addr))| addr));
+    let (spectator_id, token, name) = app.hub().join_crowd(&slot, &request.name, address)?;
     Ok(Json(CrowdJoinResponse {
         match_id: slot.id.clone(),
         spectator_id,
         token,
         name,
     }))
+}
+
+/// The address a request came from, for a spectator's origin: the last one in
+/// `X-Forwarded-For` when a proxy put one there (the hop that proxy saw, which a client cannot
+/// choose), else the connection's own. Used only to digest, never stored or logged.
+fn client_address(headers: &HeaderMap, peer: Option<SocketAddr>) -> Option<IpAddr> {
+    let forwarded = headers
+        .get_all("x-forwarded-for")
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(','))
+        .filter_map(|part| part.trim().parse::<IpAddr>().ok())
+        .next_back();
+    forwarded.or(peer.map(|peer| peer.ip()))
 }
 
 async fn crowd_me(State(app): State<App>, headers: HeaderMap) -> ApiResult<Response> {
@@ -1166,5 +1184,37 @@ async fn serve_feed(app: App, slot: Arc<Slot>, identified: bool, mut socket: Web
                 Some(Ok(_)) => {}
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod origin_tests {
+    use super::*;
+
+    #[test]
+    fn the_address_is_the_last_forwarded_hop_or_the_peer() {
+        let peer: SocketAddr = "192.0.2.1:4000".parse().unwrap();
+        let mut headers = HeaderMap::new();
+        assert_eq!(
+            client_address(&headers, Some(peer)),
+            Some("192.0.2.1".parse().unwrap())
+        );
+        assert_eq!(client_address(&headers, None), None);
+        headers.insert(
+            "x-forwarded-for",
+            HeaderValue::from_static("203.0.113.7, 198.51.100.9"),
+        );
+        assert_eq!(
+            client_address(&headers, Some(peer)),
+            Some("198.51.100.9".parse().unwrap())
+        );
+        headers.insert(
+            "x-forwarded-for",
+            HeaderValue::from_static("not an address"),
+        );
+        assert_eq!(
+            client_address(&headers, Some(peer)),
+            Some("192.0.2.1".parse().unwrap())
+        );
     }
 }

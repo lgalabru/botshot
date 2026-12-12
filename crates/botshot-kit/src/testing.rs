@@ -257,6 +257,7 @@ impl TestMatch {
         self.spectators.push(Spectator {
             id,
             name: name.into(),
+            origin: String::new(),
         });
         self
     }
@@ -531,7 +532,11 @@ impl Host for TestHost {
                 Scripted::Pause => self.pauses += 1,
                 Scripted::Join(name) => {
                     let id = format!("c{}", self.spectators.len() + 1);
-                    self.spectators.push(Spectator { id, name });
+                    self.spectators.push(Spectator {
+                        id,
+                        name,
+                        origin: String::new(),
+                    });
                     lock(&self.captured).spectators_after = Some(self.spectators.clone());
                 }
                 Scripted::Act(actor, action) => {

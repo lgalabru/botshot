@@ -6,6 +6,7 @@
 //! what clients see never disagree.
 
 use std::collections::{BTreeMap, HashMap};
+use std::net::IpAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -51,6 +52,9 @@ pub struct SpectatorState {
     pub name: String,
     pub token: String,
     pub joined_at: String,
+    /// [`origin`] of the address seen at join; empty when none was seen.
+    #[serde(default)]
+    pub origin: String,
 }
 
 /// One prompt as posted, for spotting copies.
@@ -99,6 +103,9 @@ pub struct MatchState {
     pub spectators: Vec<SpectatorState>,
     #[serde(default)]
     pub next_spectator: u32,
+    /// The salt of this match's spectator origins, drawn at the first join.
+    #[serde(default)]
+    pub origin_salt: String,
     #[serde(default)]
     pub module_results: Vec<ModuleStageResult>,
     /// What each seat carries into the next stage, as the game left it.
@@ -260,6 +267,7 @@ impl MatchState {
             media: Vec::new(),
             spectators: Vec::new(),
             next_spectator: 1,
+            origin_salt: String::new(),
             module_results: Vec::new(),
             carry: BTreeMap::new(),
             match_carry: Value::Null,
@@ -855,6 +863,7 @@ impl MatchState {
         &mut self,
         registry: &Registry,
         name: &str,
+        address: Option<IpAddr>,
     ) -> ApiResult<(String, String, Vec<Draft>)> {
         match self.phase {
             Phase::Draft => {
@@ -879,11 +888,21 @@ impl MatchState {
         let id = format!("c{}", self.next_spectator.max(1));
         self.next_spectator = self.next_spectator.max(1) + 1;
         let token = random_token();
+        let origin = match address {
+            Some(address) => {
+                if self.origin_salt.is_empty() {
+                    self.origin_salt = random_token();
+                }
+                origin(&self.origin_salt, address)
+            }
+            None => String::new(),
+        };
         self.spectators.push(SpectatorState {
             id: id.clone(),
             name: name.clone(),
             token: token.clone(),
             joined_at: now_iso(),
+            origin,
         });
         self.touch();
         let frame = Draft::new(
@@ -1898,6 +1917,12 @@ fn configuration(registry: &Registry, state: &MatchState, rules: &Rules) -> serd
     })
 }
 
+/// A spectator's origin: 16 hex digits of SHA-256 over the match's salt and the address. Two
+/// joins from one address in one match share it; nothing recovers the address from it.
+pub fn origin(salt: &str, address: IpAddr) -> String {
+    let digest = sha256_hex(format!("botshot-origin\0{salt}\0{address}").as_bytes());
+    digest[..16].to_string()
+}
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
@@ -1930,6 +1955,26 @@ mod tests {
         )
         .unwrap()
         .0
+    }
+
+    #[test]
+    fn an_origin_is_a_salted_digest_of_the_address() {
+        let address: IpAddr = "203.0.113.7".parse().unwrap();
+        let one = origin("salt-one", address);
+        assert_eq!(one.len(), 16);
+        assert!(one.chars().all(|c| c.is_ascii_hexdigit()));
+        assert_eq!(
+            one,
+            origin("salt-one", address),
+            "one match, one address, one origin"
+        );
+        assert_ne!(
+            one,
+            origin("salt-two", address),
+            "another match cannot compare"
+        );
+        assert_ne!(one, origin("salt-one", "203.0.113.8".parse().unwrap()));
+        assert!(!one.contains("203"));
     }
 
     #[test]
