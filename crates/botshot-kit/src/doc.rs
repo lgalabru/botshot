@@ -263,6 +263,81 @@ impl DocState {
     }
 }
 
+/// What a redacted line reads as in a public replay.
+pub const REMOVED: &str = "[removed]";
+
+/// The record frame kind [`crate::StageCtx::redact`] writes: `{ "text": … }`, organizers only.
+pub const REDACTION_KIND: &str = "redaction";
+
+/// Replaces, in every string of `value`, each whole line equal to one of `texts` with
+/// [`REMOVED`]. A line is bounded by the string's ends or a line feed, so a redacted crowd line
+/// goes wherever it was shown whole and a longer sentence that merely contains the same words is
+/// left alone. Returns how many lines were replaced.
+pub fn redact(value: &mut Value, texts: &[String]) -> usize {
+    let texts: Vec<&str> = texts
+        .iter()
+        .map(String::as_str)
+        .filter(|text| !text.is_empty())
+        .collect();
+    if texts.is_empty() {
+        return 0;
+    }
+    redact_in(value, &texts)
+}
+
+fn redact_in(value: &mut Value, texts: &[&str]) -> usize {
+    match value {
+        Value::String(string) => {
+            let (out, n) = redact_lines(string, texts);
+            if n > 0 {
+                *string = out;
+            }
+            n
+        }
+        Value::Array(items) => items.iter_mut().map(|item| redact_in(item, texts)).sum(),
+        Value::Object(map) => map.values_mut().map(|item| redact_in(item, texts)).sum(),
+        _ => 0,
+    }
+}
+
+/// `string` with each whole-line occurrence of a text replaced. A text may itself hold line
+/// feeds; an occurrence counts when it starts at the string's start or after a line feed and
+/// ends at the string's end or before one.
+fn redact_lines(string: &str, texts: &[&str]) -> (String, usize) {
+    let mut out = String::with_capacity(string.len());
+    let mut n = 0;
+    let mut at = 0;
+    'scan: while at <= string.len() {
+        let rest = &string[at..];
+        for text in texts {
+            if rest.starts_with(text) {
+                let end = at + text.len();
+                if end == string.len() || string.as_bytes()[end] == b'\n' {
+                    out.push_str(REMOVED);
+                    n += 1;
+                    at = end;
+                    if at == string.len() {
+                        break 'scan;
+                    }
+                    continue 'scan;
+                }
+            }
+        }
+        // Not at a redacted line: copy up to and including the next line feed.
+        match rest.find('\n') {
+            Some(lf) => {
+                out.push_str(&rest[..=lf]);
+                at += lf + 1;
+            }
+            None => {
+                out.push_str(rest);
+                break;
+            }
+        }
+    }
+    (out, n)
+}
+
 /// What a game writes its document through. Each setter records the change only when the value
 /// differs from what was last set, so a game can set its whole state on every tick and only
 /// changes go out.
@@ -380,6 +455,28 @@ mod tests {
         patch.stage = 0;
         patch.clock_ms = 100;
         patch
+    }
+
+    #[test]
+    fn redaction_replaces_whole_lines_only() {
+        let texts = vec!["Buy every dip".to_string()];
+        let mut value = json!({
+            "lines": [{"text": "Buy every dip"}, {"text": "Buy every dip now"}],
+            "prompt": "Follow the trend.\nBuy every dip\nNever hold more than half.",
+            "tail": "Hold.\nBuy every dip",
+            "say": "I said Buy every dip",
+            "n": 3,
+        });
+        assert_eq!(redact(&mut value, &texts), 3);
+        assert_eq!(value["lines"][0]["text"], REMOVED);
+        assert_eq!(value["lines"][1]["text"], "Buy every dip now");
+        assert_eq!(
+            value["prompt"],
+            "Follow the trend.\n[removed]\nNever hold more than half."
+        );
+        assert_eq!(value["tail"], "Hold.\n[removed]");
+        assert_eq!(value["say"], "I said Buy every dip");
+        assert_eq!(redact(&mut value, &[String::new()]), 0);
     }
 
     #[test]
