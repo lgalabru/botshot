@@ -12,6 +12,7 @@ pub mod burn_rate;
 #[cfg(feature = "sandbox")]
 pub mod sandbox;
 pub mod table_stakes;
+pub mod the_squeeze;
 
 /// Every module game this build has. The server registers exactly these.
 // One line per game, each behind its feature, so a build without any is still valid.

@@ -1,0 +1,450 @@
+{
+  "layout": "trader/1",
+  "caps": [
+    131072,
+    65536,
+    32768,
+    16384,
+    8192,
+    4096,
+    2048
+  ],
+  "fill": 0.9,
+  "rows": 240000,
+  "ladders": {
+    "trend": {
+      "horizons": [
+        48
+      ],
+      "inputs": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16
+      ],
+      "urgency": 0.3,
+      "smoothing": 0.05,
+      "gain": 0.8,
+      "rungs": [
+        {
+          "ring": 1,
+          "file": "r1.onnx",
+          "width": 1127,
+          "bytes": 117891,
+          "cap": 131072,
+          "sha256": "1665c36c66d8eaeb5ef18c69d9d76e26325fe109dd0fdf1d3572a8632cafa459"
+        },
+        {
+          "ring": 2,
+          "file": "r2.onnx",
+          "width": 560,
+          "bytes": 58922,
+          "cap": 65536,
+          "sha256": "200226d26b521a5a99c10121dc2f46e868cbf28c5bc0b2cf203a8f8f18a8b100"
+        },
+        {
+          "ring": 3,
+          "file": "r3.onnx",
+          "width": 277,
+          "bytes": 29490,
+          "cap": 32768,
+          "sha256": "a101d577e9680433cd88964774bceda55ee1cecb5cf7f47c53843207ce4e8a33"
+        },
+        {
+          "ring": 4,
+          "file": "r4.onnx",
+          "width": 135,
+          "bytes": 14719,
+          "cap": 16384,
+          "sha256": "7410a833f6426e1bf2b942bd16d6519b4c0b7486609c54d8e20047fa3fa415c0"
+        },
+        {
+          "ring": 5,
+          "file": "r5.onnx",
+          "width": 64,
+          "bytes": 7331,
+          "cap": 8192,
+          "sha256": "a14b6e4d6b69b66207fd952cd5db2cae3d1760d542a3be9e0973de6692895611"
+        },
+        {
+          "ring": 6,
+          "file": "r6.onnx",
+          "width": 28,
+          "bytes": 3583,
+          "cap": 4096,
+          "sha256": "d03e8712018d5cc14e67ac533fddce2ae76e657f5cc8f8f6db724c6819672cf2"
+        },
+        {
+          "ring": 7,
+          "file": "r7.onnx",
+          "width": 11,
+          "bytes": 1815,
+          "cap": 2048,
+          "sha256": "3d3e7858c5132254c2739bf17ff6122544cf28ad770db76800305056a52880b4"
+        }
+      ]
+    },
+    "echo": {
+      "horizons": [
+        4
+      ],
+      "inputs": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17
+      ],
+      "urgency": 0.7,
+      "smoothing": 0.2,
+      "gain": 0.3,
+      "rungs": [
+        {
+          "ring": 1,
+          "file": "r1.onnx",
+          "width": 1127,
+          "bytes": 117890,
+          "cap": 131072,
+          "sha256": "d6c0cef40ab65d4e626f9ac4c1ee48e78c463f229ca4b0ce04401ab0217e6e3d"
+        },
+        {
+          "ring": 2,
+          "file": "r2.onnx",
+          "width": 560,
+          "bytes": 58921,
+          "cap": 65536,
+          "sha256": "42ee0d19dd54a27b7da16c5bcfd47beace01150068b8100388860d780d22f503"
+        },
+        {
+          "ring": 3,
+          "file": "r3.onnx",
+          "width": 277,
+          "bytes": 29489,
+          "cap": 32768,
+          "sha256": "2af58ddc2001308a63c1acb569bb441214926ca0d8c343574ea7c5d4a3793673"
+        },
+        {
+          "ring": 4,
+          "file": "r4.onnx",
+          "width": 135,
+          "bytes": 14718,
+          "cap": 16384,
+          "sha256": "5bc5ea89fa73724c78d9c23c92056a922ff54c20d6c4864931673e09527860e9"
+        },
+        {
+          "ring": 5,
+          "file": "r5.onnx",
+          "width": 64,
+          "bytes": 7330,
+          "cap": 8192,
+          "sha256": "0b39bb9d7aadb0bfa77e5225b2d501f7d02de6bc02708425cba833fafbffb7ff"
+        },
+        {
+          "ring": 6,
+          "file": "r6.onnx",
+          "width": 28,
+          "bytes": 3582,
+          "cap": 4096,
+          "sha256": "0fca3dd2507c4921079a55c47010978e94b5cf35507fc11586e50c16bf989bbc"
+        },
+        {
+          "ring": 7,
+          "file": "r7.onnx",
+          "width": 11,
+          "bytes": 1814,
+          "cap": 2048,
+          "sha256": "6993edf5f914e4b4e76e36ca46e48691d676da9b804491b2d7046016069aa93d"
+        }
+      ]
+    },
+    "whisper": {
+      "horizons": [
+        10
+      ],
+      "inputs": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18
+      ],
+      "urgency": 0.6,
+      "smoothing": 0.2,
+      "gain": 0.5,
+      "rungs": [
+        {
+          "ring": 1,
+          "file": "r1.onnx",
+          "width": 1127,
+          "bytes": 117893,
+          "cap": 131072,
+          "sha256": "13013ce21faf11c116e4a427eb259f120b42a2106ae539b6191b52f663603165"
+        },
+        {
+          "ring": 2,
+          "file": "r2.onnx",
+          "width": 560,
+          "bytes": 58924,
+          "cap": 65536,
+          "sha256": "854d0051a05e3397b694ab11f66e9725840ffc5078679935a3f6e6956c6bcca3"
+        },
+        {
+          "ring": 3,
+          "file": "r3.onnx",
+          "width": 276,
+          "bytes": 29388,
+          "cap": 32768,
+          "sha256": "cb9cd40d09eb3900750758f51ac0edcb69a49762844839faa601edc48d912737"
+        },
+        {
+          "ring": 4,
+          "file": "r4.onnx",
+          "width": 135,
+          "bytes": 14721,
+          "cap": 16384,
+          "sha256": "843996fb32f07a25f309d0b6f2ee9c2059ae9ef7b7b2e0efbda43104c113c745"
+        },
+        {
+          "ring": 5,
+          "file": "r5.onnx",
+          "width": 64,
+          "bytes": 7333,
+          "cap": 8192,
+          "sha256": "c3ea3125096a06c5194f3eeff16e5537f9547954b5abe461e570c7e1f9995e3a"
+        },
+        {
+          "ring": 6,
+          "file": "r6.onnx",
+          "width": 28,
+          "bytes": 3585,
+          "cap": 4096,
+          "sha256": "ac28a688da72bf81922d25719cb6fe476e1a236668f3cc0429225a4510b7f6aa"
+        },
+        {
+          "ring": 7,
+          "file": "r7.onnx",
+          "width": 11,
+          "bytes": 1817,
+          "cap": 2048,
+          "sha256": "0461604442ce767bd0b12e3c7735ea97f4c10176864e23743ac166439383bbd9"
+        }
+      ]
+    },
+    "full": {
+      "horizons": [
+        4,
+        48
+      ],
+      "inputs": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23
+      ],
+      "urgency": 0.4,
+      "smoothing": 0.2,
+      "gain": 0.6,
+      "rungs": [
+        {
+          "ring": 1,
+          "file": "r1.onnx",
+          "width": 1127,
+          "bytes": 117890,
+          "cap": 131072,
+          "sha256": "a4ef0a87509503302b840137c1c0931828f29c1efc85b12b9967cd4dc82c07f9"
+        },
+        {
+          "ring": 2,
+          "file": "r2.onnx",
+          "width": 560,
+          "bytes": 58921,
+          "cap": 65536,
+          "sha256": "e3098ffaefba3add51069073717617f81f75b54c10ba123cd127c55fc5379f4b"
+        },
+        {
+          "ring": 3,
+          "file": "r3.onnx",
+          "width": 277,
+          "bytes": 29489,
+          "cap": 32768,
+          "sha256": "bae888ba86d8184e0998b50ed06842067efe698a20565917bf9354ee01661d11"
+        },
+        {
+          "ring": 4,
+          "file": "r4.onnx",
+          "width": 135,
+          "bytes": 14718,
+          "cap": 16384,
+          "sha256": "2e13bf662d7a2b376cb7509d681d77255fb30eec7743b1b0558ecca4e1ebf456"
+        },
+        {
+          "ring": 5,
+          "file": "r5.onnx",
+          "width": 64,
+          "bytes": 7330,
+          "cap": 8192,
+          "sha256": "b211103f1162b968c9ebb5892b0cd1b756463fa944133cf1598bcea18427264b"
+        },
+        {
+          "ring": 6,
+          "file": "r6.onnx",
+          "width": 28,
+          "bytes": 3582,
+          "cap": 4096,
+          "sha256": "14ea174195f6f6c8af576c0b097b174e45a8de3b0f8f1259e0954ce0f2da9d07"
+        },
+        {
+          "ring": 7,
+          "file": "r7.onnx",
+          "width": 11,
+          "bytes": 1814,
+          "cap": 2048,
+          "sha256": "f4eb1015887e94e0112dc5c42a635ec42ebddfc8d11a20e0087c432ed2e9762b"
+        }
+      ]
+    },
+    "scalper": {
+      "horizons": [
+        2
+      ],
+      "inputs": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18
+      ],
+      "urgency": 1.0,
+      "smoothing": 0.2,
+      "gain": 0.3,
+      "rungs": [
+        {
+          "ring": 1,
+          "file": "r1.onnx",
+          "width": 1127,
+          "bytes": 117893,
+          "cap": 131072,
+          "sha256": "db3caf0307d77a013dd297538be3cdd4a7ebdcd6a43cc90abb7d0cb7342867ea"
+        },
+        {
+          "ring": 2,
+          "file": "r2.onnx",
+          "width": 560,
+          "bytes": 58924,
+          "cap": 65536,
+          "sha256": "2e5eb4a097c3f8b1fa91b27da785d9170739c411313e9943c34c091494732b56"
+        },
+        {
+          "ring": 3,
+          "file": "r3.onnx",
+          "width": 276,
+          "bytes": 29388,
+          "cap": 32768,
+          "sha256": "49e5120eec02fd11c60cd24fd04915a638a0e32b74c81d2c258647b371d854ca"
+        },
+        {
+          "ring": 4,
+          "file": "r4.onnx",
+          "width": 135,
+          "bytes": 14721,
+          "cap": 16384,
+          "sha256": "fd829b861d5bb68c91c09be304786a9112b409deec71df30b1893ccb1cec1c5d"
+        },
+        {
+          "ring": 5,
+          "file": "r5.onnx",
+          "width": 64,
+          "bytes": 7333,
+          "cap": 8192,
+          "sha256": "7078f08d8a140e49d801a0e484cc7b6330b6261bf74c840cc37646e59458dd57"
+        },
+        {
+          "ring": 6,
+          "file": "r6.onnx",
+          "width": 28,
+          "bytes": 3585,
+          "cap": 4096,
+          "sha256": "481799eb27ce2cdd57436941f7d0b98e76148c0666ebf2cb200febff3ffb9fd1"
+        },
+        {
+          "ring": 7,
+          "file": "r7.onnx",
+          "width": 11,
+          "bytes": 1817,
+          "cap": 2048,
+          "sha256": "dc30ab1af66ba5a89615d34d6d7b79c21b1a6440fb6fef7656952377cf3a892c"
+        }
+      ]
+    }
+  }
+}
