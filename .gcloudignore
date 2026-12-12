@@ -9,7 +9,10 @@ Games.md
 infra/.env
 infra/terraform/
 *.tfvars
-data/
+# The server's local match data and the harness's recorded runs, at the root only: a game's
+# own data files (crates/botshot-games/data/) are part of the build.
+/data/
+/runs/
 apps/web/node_modules/
 apps/web/build/
 apps/web/.svelte-kit/
