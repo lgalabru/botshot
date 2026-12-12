@@ -604,6 +604,7 @@ mod tests {
                 entry: None,
                 crowd: None,
                 house: Vec::new(),
+                retired: false,
             }
         }
 

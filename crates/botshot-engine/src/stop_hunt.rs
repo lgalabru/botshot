@@ -183,6 +183,7 @@ pub fn game_info(registry: &Registry) -> GameInfo {
                 description: trader.description,
             })
             .collect(),
+        retired: false,
     }
 }
 
