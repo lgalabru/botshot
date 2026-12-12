@@ -44,7 +44,7 @@
 				seen = last;
 				return;
 			}
-			for (const m of sqMoments(list, seen, { seatName, bytesOf, caps: pub.caps })) banner?.push(m);
+			for (const m of sqMoments(list, seen, { seatName, bytesOf, caps: pub.caps, mult: pub.drop.mult })) banner?.push(m);
 			seen = last;
 		});
 	});

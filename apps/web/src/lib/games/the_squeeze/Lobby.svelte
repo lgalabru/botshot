@@ -7,7 +7,7 @@
 	import { assignSeats, seatColor } from '../../show/seats.ts';
 	import type { LobbyProps } from '../types.ts';
 	import { CAPS } from './types.ts';
-	import { cutsPlan, kib, ladderSizes, matchLengthMs, readSettings } from './view.ts';
+	import { cutsPlan, kib, ladderSizes, matchLengthMs, multText, readSettings } from './view.ts';
 
 	let { match, game }: LobbyProps = $props();
 
@@ -47,7 +47,7 @@
 	<ol class="rules">
 		<li><b>Seven models, smaller each ring.</b> Every team enters a ladder of seven model files, 128 KiB down to 2 KiB. The cap halves after each ring and every survivor's next, smaller model takes over.</li>
 		<li><b>The bottom of the board is cut.</b> Everyone trades one market. At the end of each ring the lowest scores go. After ring 7 one seat is left.</li>
-		<li><b>Drop early, score ×{settings.drop_mult}.</b> A team may switch to its smaller model early. What it makes after the drop counts one and a half times, losses too. The crowd bets on who is cut next.</li>
+		<li><b>Drop early, score {multText(settings.drop_mult)}.</b> A team may switch to its smaller model early. What it makes after the drop counts for more, and so does what it loses. The crowd bets on who is cut next.</li>
 	</ol>
 
 	<div class="cols">

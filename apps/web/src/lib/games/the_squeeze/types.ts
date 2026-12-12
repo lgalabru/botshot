@@ -42,7 +42,7 @@ export interface SeatView {
 	digest: string;
 	/** This ring's drop, if any. */
 	dropped: { at_ms: number; by: DropBy } | null;
-	/** 1.5 after a drop this ring, else 1. */
+	/** The drop multiplier after a drop this ring, else 1. */
 	mult: number;
 	score: number;
 	ring_score: number;

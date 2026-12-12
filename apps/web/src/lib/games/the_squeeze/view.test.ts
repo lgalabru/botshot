@@ -1,7 +1,11 @@
 import { describe, expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { DocEvent, EntrySpec, Json, ModuleEntry } from '../../api/types.ts';
 import type { SpectatorMine } from './types.ts';
 import {
+	HOUSE_LADDERS,
+	HOUSE_LADDER_OF,
 	autoDropWords,
 	betProblem,
 	capRing,
@@ -308,13 +312,27 @@ describe('the player’s drop', () => {
 	});
 });
 
+describe('the house ladders', () => {
+	test("the lobby's sizes are the manifest's", () => {
+		// Entries are not public before the end, so the lobby keeps its own copy of the house
+		// ladders' sizes. This fails when the ladders are retrained and the copy is not.
+		const path = join(import.meta.dir, '../../../../../../crates/botshot-games/src/the_squeeze/house/manifest.json');
+		const manifest = JSON.parse(readFileSync(path, 'utf8')) as { ladders: Record<string, { rungs: { bytes: number }[] }> };
+		const sizes = Object.fromEntries(Object.entries(manifest.ladders).map(([name, ladder]) => [name, ladder.rungs.map((r) => r.bytes)]));
+		expect(HOUSE_LADDERS).toEqual(sizes);
+		for (const ladder of Object.values(HOUSE_LADDER_OF)) expect(sizes[ladder]).toBeDefined();
+	});
+});
+
 describe('moments', () => {
 	const ctx = { seatName: (id: string | null) => names[id ?? ''] ?? '?', bytesOf: (id: string, rung: number) => (rung === 3 ? 29489 : null), caps: readPublic(doc()).caps };
 
 	test('a drop names the sizes, falling back to the cap when a size is unknown', () => {
 		const m = sqMoment(ev(1, 'dropped', { seat_id: 'b', from_rung: 3, to_rung: 4, margin: 600, by: 'rule' }), ctx);
 		expect(m?.title).toBe('Drop · 29 KiB → ≤ 16 KiB');
-		expect(m?.subtitle).toBe('Bravo · ×1.5 from here · 600 above the line · by its rule');
+		expect(m?.subtitle).toBe('Bravo · ×1.3 from here · 600 above the line · by its rule');
+		const told = sqMoment(ev(1, 'dropped', { seat_id: 'b', from_rung: 3, to_rung: 4, margin: 600 }), { ...ctx, mult: 1.5 });
+		expect(told?.subtitle).toBe('Bravo · ×1.5 from here · 600 above the line');
 	});
 
 	test('a drop that carries its sizes uses them', () => {

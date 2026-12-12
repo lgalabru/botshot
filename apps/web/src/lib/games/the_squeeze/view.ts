@@ -146,7 +146,7 @@ export function readPublic(pub: Json): SqPublic {
 		caps: caps.length === RINGS ? caps : [...CAPS],
 		cap: { bytes: num(cap.bytes, CAPS[0]), next_bytes: numOrNull(cap.next_bytes) },
 		cut: { count: num(cut.count), survivors: num(cut.survivors), line: numOrNull(cut.line), band: num(cut.band, 200) },
-		drop: { open: drop.open === true, closes_in_ms: numOrNull(drop.closes_in_ms), mult: num(drop.mult, 1.5) },
+		drop: { open: drop.open === true, closes_in_ms: numOrNull(drop.closes_in_ms), mult: num(drop.mult, 1.3) },
 		market: {
 			mark: num(m.mark, 100),
 			fair: num(m.fair, 100),
@@ -254,7 +254,7 @@ export function readSettings(settings: Settings | null | undefined): SqSettings 
 		start_equity: num(s.start_equity, 10_000),
 		drop_close: num(s.drop_close, 0.5),
 		bets_close: num(s.bets_close, 0.5),
-		drop_mult: num(s.drop_mult, 15) / 10,
+		drop_mult: num(s.drop_mult, 13) / 10,
 		line_band: num(s.line_band, 200),
 		idle_fee: num(s.idle_fee, 400),
 		crowd_start: num(s.crowd_start, 1000),
@@ -758,6 +758,8 @@ export interface MomentCtx {
 	/** A rung's size for a seat, when known. */
 	bytesOf: (seatId: string, rung: number) => number | null;
 	caps: readonly number[];
+	/** What a drop multiplies the rest of the ring by, from the document. */
+	mult?: number;
 }
 
 const sizeOf = (ctx: MomentCtx, seatId: string, rung: number): string => {
@@ -790,7 +792,7 @@ export function sqMoment(e: DocEvent, ctx: MomentCtx): Moment | null {
 			const margin = numOrNull(d.margin);
 			const where = margin == null ? 'nobody is cut this ring' : margin >= 0 ? `${credits(margin)} above the line` : `${credits(-margin)} below the line`;
 			const how = d.by === 'rule' ? ' · by its rule' : d.by === 'organizer' ? ' · by the organizer' : '';
-			return { id, kind: 'think', title: `Drop · ${from} → ${to}`, subtitle: `${who} · ×1.5 from here · ${where}${how}`, seatId: seat || null, ms: 2600 };
+			return { id, kind: 'think', title: `Drop · ${from} → ${to}`, subtitle: `${who} · ${multText(ctx.mult ?? 1.3)} from here · ${where}${how}`, seatId: seat || null, ms: 2600 };
 		}
 		case 'model_fault': {
 			const st = str(d.status);
