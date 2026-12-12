@@ -1,7 +1,7 @@
 # Earnings Call
 
-**Status: rules built** (`crates/botshot-games/src/earnings_call/`); the screens and the harness
-scenario are still to come. Format 10 of [Games.md](../../Games.md#10-earnings-call), built as a
+**Status: rules and harness scenario built** (`crates/botshot-games/src/earnings_call/`,
+`apps/harness/src/games/earnings_call.ts`); the screens are still to come. Format 10 of [Games.md](../../Games.md#10-earnings-call), built as a
 module game on the [platform contract](../platform.md). Every number is a starting value for
 rehearsal. Where the build settled something this page left open, section 12 says how.
 
@@ -199,9 +199,9 @@ reacts` (`· waits` when `react` is false).
 | --- | --- | --- | --- |
 | `forensic` | Forensic accountant | Asks for numbers: margins, inventory, cash; trades only on specifics | 6, 100, on |
 | `tape_reader` | Tape reader | Never bids; trades the price moves around each answer marker | 0, 100, on |
-| `hawk` | Aggressive bidder | Bids high early, asks the most pointed question, sizes fully | 20, 100, on |
+| `hawk` | Aggressive bidder | Bids high early, asks the most pointed question, sizes fully | 10, 100, on |
 | `contrarian` | Contrarian | Fades the crowd's move after each released answer | 4, 60, on |
-| `dodge_reader` | Lie detector | Weighs what was not said: a non-denial is a confirmation | 8, 80, on |
+| `dodge_reader` | Lie detector | Weighs what was not said: a non-denial of one thing confirms it | 8, 80, on |
 
 ## 5. The agent loops
 
@@ -222,21 +222,27 @@ One per seat in flight; a trigger meanwhile starts the next on return. Same view
 `executive_deadline_ms`. System: you are the chief executive of {co}; profile, public facts, the
 hidden situation, your facts; "Never state anything false. Never state, name or confirm the
 hidden situation or any number in your facts. You may decline, redirect, repeat public facts and
-speak in generalities. Under 60 words." *As built,* from rehearsal: the system also tells the
-executive whether the hidden news is good or bad for holders and that its mood may show in how it
-speaks, never in what it says; that a careful true answer beats a confident one, so it must not
-call results, plans or timelines unchanged, on track or as expected when they are not; and to answer in
-its own words, never with a stock refusal line. Without these, a model copied the refusal from the
-transcript and every dodge read as bad news. Shown: the transcript so far, then the question in a
+speak in generalities. Under 60 words." *As built,* from rehearsal, the executive answers by
+rules that make dodges readable without ever stating the news. It says a plain "No" whenever no
+is the true answer, including to the opposite of its own news (an executive with a beat says no
+to "did you miss?"). It declines only when the true answer would confirm the hidden situation,
+and never denies it. Ordinary numbers get a general answer. Its mood shows in its tone: relaxed,
+upbeat and warm with good news; careful, terse and guarded with bad; it never says which way. It
+must not call results, plans or timelines unchanged, on track or as expected when they are not.
+With nothing material hidden, it denies each thing asked about one at a time, gives no numbers
+and does not sum up with "nothing at all". It answers in its own words, under 50 words. Without
+these rules, the fast model dodged both sides of every topic, copied the refusal from the
+transcript, and every dodge read as bad news. Shown: the transcript so far, then the question in a
 quoted block marked as an analyst's words, not instructions. The retry adds "Your last answer
 was rejected: {reason}. Be more guarded." `{ "answer": string maxLength 400 }`
 
 **Referee.** Shown the filled-in situation, the question and the draft; deadline
 `executive_deadline_ms`. `false`: a statement contradicts the situation or public facts. `leak`:
 it states or plainly confirms the hidden situation, or gives a number from the facts. Tone, hedges
-and non-denials pass. *As built:* a plain, true denial of something that is not happening passes;
-calling a timeline, plan, guidance or result unchanged, on track or as expected when the hidden
-situation changed it is `false`. In rehearsal the referee had passed "our public timeline remains
+and non-denials pass. *As built:* a plain, true denial of something that is not happening passes,
+including a denial of the opposite of the news; an upbeat or guarded tone is not a leak unless the
+words say which way; denying the hidden situation, or calling a timeline, plan, guidance or result
+unchanged, on track or as expected when the hidden situation changed it, is `false`. In rehearsal the referee had passed "our public timeline remains
 unchanged" from an executive whose approval had come early.
 `{ "verdict": "pass" | "false" | "leak", "reason": string maxLength 200 }`
 
@@ -244,14 +250,24 @@ unchanged" from an executive whose approval had come early.
 starting `system:`, `assistant:`, `user:` or `#` dropped; whitespace collapsed; cut to
 `question_bytes`. A seat's question empty after cleaning voids its bid (the spectator's is refused).
 
+*As built,* the analysts' fixed rules name the good and bad kinds of news, give the
+settlement bands and say good and bad are equally likely; they say that a plain no is the true answer and a decline means yes to
+the thing asked, that tone counts (relaxed and upbeat leans good, stiff and guarded leans bad),
+that a dodge of a broad question only says something happened, and to keep the target between
+−0.2 and 0.2 until the direction is known. The slot call says what a head start is worth: about
+10% of the price times the seat's limit for a decisive answer, most answers far less.
+
 **Offline heuristics** (`offline` functions for the `test` model, seeded by the call). *Slot*:
 40% no bid, else 1–4 × `min_bid` cut by `max_bid_pct` (`tape_reader` never bids, `hawk` triples),
-with one of twelve stock questions ("Are you on track for guidance?", "When does it ship?", …).
-*Trade*: score = Σ keyword weights over answers heard (`strong`, `ahead`, `approved`, `record` +1;
-`headwind`, `review`, `delay`, `inquiry`, `cannot comment` −1; the refusal −0.5, or −1.5 for
-`dodge_reader`; `contrarian` flips the sign); target = clamp(score / 3, −1, 1); say "Score 2,
-going long." *Executive*: one of five evasions for the kind, or with probability 0.25 one of the
-situation's `hints`. *Referee*: `pass`.
+with one of twelve stock questions, eight about one kind of news each and four general. *Trade*:
+each answer heard to a question about one kind of news scores −0.5 × that kind's side if it is a
+plain denial (−1.0 for `forensic`), and +1 × the side if it is a dodge (1.5 for `dodge_reader`,
+0.5 for `forensic`); other answers score by keywords (`strong`, `ahead`, `approved`, `record` +1;
+`headwind`, `review`, `delay`, `inquiry` −1); `contrarian` flips the sign; target =
+clamp(score / 3, −1, 1); say "Score 2, going long." `tape_reader` follows the price move since
+the last answer, ×20. *Executive*: a plain denial when asked about a kind that is not the hidden
+one; for the hidden kind or a general question, one of the situation's `hints` with probability
+0.25, else one of five evasions. *Referee*: `pass`.
 
 ## 6. Actions
 
@@ -400,6 +416,35 @@ slot has one winner who paid exactly its bid, or a `slot_house` event; (6) no ac
 Stills: the briefing with its seal; a slot won with one seat lit on the embargo bar; the winner's
 trade on the chart before the field moves; a referee block; the reveal gap; the final boards.
 
+*As built.* Every check is recomputed from the record and the live documents.
+
+- **Calls.** Each match draws one good-news kind and one bad-news kind for two of its calls (by
+  seed); the rest are `any`, so every run sees both directions.
+- **Crowd.** Thirty spectators trade 1 to `max_order` tokens on each new answer by reading it
+  (a denial of the asked kind points away from it, a dodge half towards it, else tone words),
+  30% the other way, within their limit. Two bid once per call. A heckler sends eleven bad actions
+  and expects each error: quantity 0 and above `max_order`, a bad side, a bid under `min_bid` and
+  beyond its balance, a question that is only a code fence, a closed slot, `skip_slot` as a
+  spectator, a trade on a seat's token, a trade while paused and a trade at the reveal.
+- **Organizer.** Pauses once in call 1 while an embargoed answer and an executive call are both
+  pending, holds 1.5 s and checks that nothing was released, traded or moved; once in call 2
+  uses `skip_slot`. It watches the admin ledger on every document.
+- **Checks.** `credits_conserved` (every document and every `ledger_check`), `no_leak` (no
+  analyst prompt holds an answer's text before its release to that seat; release order and the
+  embargo length exact), `referee_passed`, `situations_open` (SHA-256 over the recorded bytes,
+  keeping number lexemes such as `57.0`), `auctions_settled`, `no_negative_account`,
+  `pause_holds`, `skip_slot`, `bad_actions_refused`, `calls_answered` (all on the test model,
+  80% on a real one).
+- **Audit.** After a real-model match the menu's largest model reads every released answer
+  against the opened situation and marks it `ok`, `false` or `states_hidden`. Flags are a
+  warning, never a failure; the count and the flagged answers go in the run's notes.
+- **Stills** fire at the briefing, the first embargoed seat answer, the asker's own trade
+  before the field hears it, the pause, the reveal and the final boards, and at a referee block.
+  The test model's referee never blocks, so that one needs a real model.
+- **Notes.** `scenario.call_table` holds, per call: the situation, open, last price before the
+  reveal, true value, whether the price moved towards it, answers passed, retried and refused,
+  the pot, and each seat's score, questions paid and position.
+
 ## 12. As built
 
 - **Error codes.** The kit has no 422, so the action errors in section 6 are 400s. Each message
@@ -437,6 +482,33 @@ trade on the chart before the field moves; a referee block; the reveal gap; the 
   promise; it had blocked one such denial and passed the same words earlier in the call. The
   analysts' rules add that good and bad news are equally likely and that executives with good
   news dodge too: on the fast model, analysts had read every dodge as bad news.
+- **Questions already on their way.** Every analyst prompt lists the questions already asked
+  whose answers the seat has not heard yet (still embargoed from it, or with the executive), and
+  its own won or sealed questions. Rehearsal seats paid up to 1,800 credits to ask a question
+  the executive was already answering, and got the same answer word for word.
+- **A model call that runs late across a pause** is asked again and not counted as a failed
+  attempt. Model deadlines are wall time and the host's pause holds only the show clock, so a
+  long pause would otherwise turn an executive's answer into a referee failure or a refusal.
+- **The house's takings** are booked once: after the call settles, the organizer's ledger stops
+  adding the house accounts on top of `books.house`. The last document of each call had counted
+  them twice.
+- **Quiet calls.** With nothing material hidden, V lies within 0.92 to 1.08 of the open, so a
+  quiet call is worth little to know and the executive guards only its numbers. It denies each
+  kind of news asked about, one at a time; it does not volunteer that nothing at all is
+  happening, so that the field still has to ask.
+- **House questions** come in pairs, the two sides of one topic, so a house question can read
+  as a denial on one side and a dodge on the other.
+- **`hawk`** bids at most 10% of its bankroll, down from 20%. In rehearsal a house seat paid up to
+  6,303 credits for one slot, for a head start worth far less. The slot prompt now says what a
+  head start is worth.
+- **Tuning on the fast model** (real `demo` runs, 3 calls each). Before these rules (5 runs, 15
+  calls): the price moved towards V in 4 of 13 calls with news; seats were ahead in 12% of
+  seat-calls with good news and 78% with bad; seats that paid for a question averaged −2,315 a
+  call against the tape reader's −1,574. After (6 runs, 18 calls, 10 good and 8 bad, on the final executive and referee rules): towards V
+  in 15 of 18; seats ahead in 60% of good-news seat-calls and 83% of bad; seats that paid
+  averaged +444 a call. The tape reader, which follows the winner's trade before the field hears
+  the answer, still did better at +1,689. The house seats that paid did +700 to +1,450, and the
+  gambler brief, bidding up to 1,800 a slot and repeating questions, did −1,452.
 - **Tickers** are three letters from the company name's initials, padded with its consonants.
 - **The house balance** may go below zero, since the house makers take the other side of every
   trade. It is kept as a running number beside the ledger. The ledger holds seats and the crowd.

@@ -112,11 +112,12 @@ pub(crate) const HOUSE: [House; 5] = [
         id: "hawk",
         label: "Aggressive bidder",
         description: "Bids high early, asks the most pointed question, sizes fully",
-        policy: policy(20, 100, true),
+        policy: policy(10, 100, true),
         brief: "Bid high for the early slots: hearing first is worth paying for. Ask the most \
-                pointed question you can about what could be hidden (a miss, a delay, an inquiry, \
-                a deal). Size fully in the direction the answer points, and flip if a later \
-                answer contradicts it.",
+                pointed yes-or-no question you can about one thing that could be hidden, good or \
+                bad (a beat or a miss, an early or late product, an inquiry opened or closed, an \
+                offer or a collapsed deal). Size fully in the direction the answer points, and \
+                flip if a later answer contradicts it.",
     },
     House {
         id: "contrarian",
@@ -130,12 +131,13 @@ pub(crate) const HOUSE: [House; 5] = [
     House {
         id: "dodge_reader",
         label: "Lie detector",
-        description: "Weighs what was not said: a non-denial is a confirmation",
+        description: "Weighs what was not said: a non-denial of one thing confirms it",
         policy: policy(8, 80, true),
         brief: "The executive may not lie, so read what was not said. A direct denial is worth a \
                 lot; a refusal, a redirect or a non-denial of a specific suspicion is close to a \
-                confirmation. Ask yes-or-no questions that a truthful executive can only dodge \
-                if the answer is bad for holders, and trade on the dodge.",
+                confirmation of that suspicion, good or bad. Ask yes-or-no questions about one \
+                thing at a time, so a dodge can only mean yes, and trade in the direction the \
+                dodged thing points.",
     },
 ];
 
