@@ -10,9 +10,7 @@ botshot-proto = { path = "../botshot-proto" }
 # Pure Rust, no native library: the model runs inside this process on CPU. The default
 # `transformers` feature adds LLM operators no Trader needs.
 tract-onnx = { version = "0.23.11", default-features = false }
-
-[dev-dependencies]
-# Tests build ONNX files in code; this is the protobuf library tract-onnx's message types use.
+# The protobuf library tract-onnx's message types use, to write the files `write_mlp` makes.
 prost = "0.14"
 
 [target.'cfg(unix)'.dev-dependencies]
