@@ -1,0 +1,34 @@
+# Builds the botshot-server image on Cloud Build and pushes it. Run through infra/deploy.sh,
+# which supplies the substitutions.
+#
+# The compile layers are kept as a registry cache next to the image, so a build after a source
+# change recompiles botshot's own crates only. A cold build compiles MTX's whole tree: that is
+# why the machine is large.
+steps:
+  - id: build-and-push
+    name: gcr.io/cloud-builders/docker
+    entrypoint: bash
+    args:
+      - -ceu
+      - |
+        docker buildx create --name botshot --driver docker-container --use
+        docker buildx build \
+          --file infra/Dockerfile \
+          --build-arg "BOTSHOT_REVISION=${_REVISION}" \
+          --cache-from "type=registry,ref=${_REPOSITORY}/server-cache" \
+          --cache-to "type=registry,ref=${_REPOSITORY}/server-cache,mode=max" \
+          --tag "${_REPOSITORY}/server:${_TAG}" \
+          --push \
+          .
+
+substitutions:
+  _REPOSITORY: ""
+  _TAG: ""
+  _REVISION: ""
+
+options:
+  machineType: E2_HIGHCPU_32
+  # Required when a build runs as a named service account.
+  logging: CLOUD_LOGGING_ONLY
+
+timeout: 3600s

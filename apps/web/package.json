@@ -1,0 +1,32 @@
+{
+	"name": "botshot-web",
+	"private": true,
+	"version": "0.1.0",
+	"type": "module",
+	"imports": {
+		"#lib/*": "./src/lib/*"
+	},
+	"scripts": {
+		"dev": "vite dev",
+		"build": "vite build",
+		"preview": "vite preview",
+		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
+		"test": "bun test ./src ./mock",
+		"e2e": "playwright test",
+		"mock": "bun mock/main.ts"
+	},
+	"devDependencies": {
+		"@playwright/test": "1.66.0",
+		"@sveltejs/adapter-static": "4.0.1",
+		"@sveltejs/kit": "3.5.2",
+		"@sveltejs/vite-plugin-svelte": "7.3.3",
+		"@types/bun": "1.4.5",
+		"svelte": "5.60.2",
+		"svelte-check": "4.8.0",
+		"typescript": "^6",
+		"vite": "8.4.2"
+	},
+	"dependencies": {
+		"uplot": "1.6.32"
+	}
+}

@@ -1,0 +1,12 @@
+# Keep the build context to what the image needs: the Rust workspace and the web app's sources.
+*
+!Cargo.toml
+!Cargo.lock
+!rust-toolchain.toml
+!crates/
+!apps/
+apps/web/node_modules
+apps/web/build
+apps/web/.svelte-kit
+apps/web/test-results
+apps/web/playwright-report

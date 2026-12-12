@@ -535,53 +535,63 @@ validates, and it has no tools beyond the action verbs.
 
 ## 9. Repository layout and technology
 
-Only `crates/botshot-mtx` exists today. The rest is the intended shape.
+A first version of the whole path exists: an organizer sets up a match in the web app, players
+join and enter, the engine runs it on the practice market or on MTX, and everyone watches it
+live. What is marked *planned* below does not exist yet. The HTTP API and feed are in
+[api.md](api.md).
 
 ```
 crates/
-  botshot-mtx       the only crate that imports MTX: arenas, translation, pin checks   (exists)
-  botshot-proto     ids, the action envelope, observation and decision types, feed messages
-  botshot-record    the hash-chained log, blob store, public projection, replay reader
-  botshot-engine    clock, turn loop, drivers, recovery
-  botshot-games     game rules: fine_print, stop_hunt, and later formats
-  botshot-models    clients for the LLM gateway and the runner; request recording
-  botshot-chain     registry-program client, prompt ingest, anchors, commitments
-  botshot-server    one binary: engine, feed gateway, crowd service, control plane
-  botshot-cli       operator and developer commands: run, replay, verify, rehearse
+  botshot-proto     the seams: the arena a simulator implements, the policy a Trader model implements
+  botshot-mtx       the only crate that imports MTX: pin checks, and real MTX sessions as arenas
+  botshot-practice  a synthetic perpetual market as an arena, for rehearsals and tests. Not MTX
+  botshot-record    the hash-chained match record
+  botshot-models    the prompt model: an OpenAI-compatible client, and a test model that answers at random
+  botshot-runner    loads and runs Stop Hunt Trader models (ONNX), in-process. No sandbox yet
+  botshot-engine    clock, turn loop, both games' rules (Fine Print, Stop Hunt stage one), the catalog
+  botshot-server    one binary: control plane, engine host, live feed, and the web app's files
+  botshot-chain     planned: registry-program client, prompt ingest, anchors, commitments
+  botshot-cli       planned: operator and developer commands: run, replay, verify, rehearse
 programs/
-  botshot-registry  the on-chain program (Anchor)
-runners/
-  onnx              the sandboxed model runner image
+  botshot-registry  planned: the on-chain program (Anchor)
 apps/
-  web               the web app (TypeScript)
-infra/              container definitions, deployment
-scenarios/          public practice scenarios; event scenarios stay outside the repo until revealed
+  web               the web app: Svelte, built and tested with Bun. Organizer console, player
+                    dashboard, spectator view
+infra/              container image, Terraform for Google Cloud Run, deploy script
 docs/
 ```
+
+The game rules live inside `botshot-engine` and not in a crate of their own: both are written
+against the engine's segment runner and nothing else uses them. The server links MTX only when
+built with its `mtx` feature; the default build has the practice market alone.
 
 - **Rust for everything that links MTX or sits on the turn path.** MTX is a Rust library pinned
   to a specific toolchain, and linking it directly was the best of the three integration routes
   examined ([research/02](research/02-mtx-surfaces.md), closing section). The server starts as
   one binary with clear internal modules. Arenas are the first thing to split out into worker
   processes when one machine is not enough; the `Arena` trait is the line to cut along.
-- **TypeScript for the web app only**, with `@solana/kit` and the Wallet Standard plugin for
-  wallets, and a client generated from the program's interface description.
-- **Python only inside the runner image**, where the model runtimes live.
-- **Postgres** for the control plane and crowd service. The match record is its own files, not
-  database rows: it has one writer, is append-only, and has to be publishable as it is.
+- **TypeScript for the web app only.** Wallets (`@solana/kit`, the Wallet Standard plugin) and a
+  client generated from the program's interface description come with the proof layer.
+- **Python only inside the runner image**, when there is one. Today's runner is Rust, in-process.
+- **Files today, Postgres later.** The control plane keeps each match as a state file beside its
+  record. Postgres is for the crowd service, when it exists. The match record stays its own
+  file: it has one writer, is append-only, and has to be publishable as it is.
 - **Linux** for anything that runs arenas. MTX's session code needs Unix, and MTX generates its
   reference scenario fingerprints on Linux only.
 
 ## 10. Capacity: what is known and what must be measured
 
-Nothing here has been measured for this workload. The figures come from MTX's own notes and from
-vendor documentation, and are for sizing rehearsals, not for promising a field size.
+The arena figures have now been measured on a small scale, through `botshot-mtx`'s arena on one
+development machine and in the service's container. The model figures are still from vendor
+documentation. All of it is for sizing rehearsals, not for promising a field size.
 
 | Quantity | Working figure | Source | Confidence |
 | --- | --- | --- | --- |
-| Memory per arena | about 1 GiB | MTX budgets 1 GiB for a session's world and notes about 0.8 GB as its largest | Not measured by botshot |
-| CPU per arena | 0.2–0.7 of a core at 2 steps/s; less at Fine Print's 0.67 steps/s | Derived from MTX's timing notes | Unverified |
-| Arenas per process | MTX's own grader runs up to 32 at once. Needs a multi-threaded runtime; a thread per arena is advisable. Starts are one at a time | MTX code | Read in code, not run |
+| Memory per arena | just under 1 GiB | A Fine Print heat of 5 MTX arenas in the service's container peaked at 4.75 GiB for the whole process | Measured, one scenario, 5 arenas |
+| Time per MTX step | 175–315 ms per arena | The arena's own tests, four scenarios | Measured on one machine |
+| CPU per arena | Most of a core while a step runs. 5 arenas at one step a second peaked at 2.5 cores | The same heat, limited to 4 CPUs | Measured, small |
+| Arena start-up | 0.5–0.8 s alone; the 32nd of 32 started together took 26 s | The arena's own tests | Measured on one machine |
+| Arenas per process | 32 ran in one process, using 22.6 GiB | The arena's own tests | Measured once |
 | Model answer in 5 s | 150–300 output tokens on a small mixture-of-experts model | [research/04](research/04-model-hosting.md) §1.3 | One third-party benchmark of a different model |
 | GPUs for 48–160 concurrent runs | 2–4 H100-class, assuming staggered turns | [research/04](research/04-model-hosting.md) §1.3 | Estimate from the same benchmark |
 

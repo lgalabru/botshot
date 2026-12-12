@@ -1,0 +1,58 @@
+# Deploys main to Cloud Run: the same infra/deploy.sh a person runs, signed in without keys.
+#
+# Off until the repository variables below are set (Settings > Secrets and variables > Actions >
+# Variables), so a fork or a fresh clone does not fail on every push. How to turn it on is in
+# infra/README.md, "Deploys from GitHub Actions".
+#
+#   GCP_PROJECT_ID                  the project to deploy into
+#   GCP_REGION                      for example us-east4
+#   GCP_WORKLOAD_IDENTITY_PROVIDER  Terraform output github_workload_identity_provider
+#   GCP_DEPLOY_SERVICE_ACCOUNT      Terraform output github_deploy_service_account
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "crates/**"
+      - "apps/web/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - "infra/Dockerfile"
+      - "infra/cloudbuild.yaml"
+      - "infra/deploy.sh"
+      - ".dockerignore"
+      - ".gcloudignore"
+      - ".github/workflows/deploy.yml"
+  workflow_dispatch:
+
+# One deploy at a time. A newer push waits for the one in flight instead of racing it.
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write # lets the job ask GitHub for the token Google exchanges
+
+jobs:
+  deploy:
+    if: vars.GCP_PROJECT_ID != '' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+
+      - uses: google-github-actions/setup-gcloud@v2
+
+      - name: Build and deploy
+        env:
+          PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          REGION: ${{ vars.GCP_REGION }}
+        run: infra/deploy.sh

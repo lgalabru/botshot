@@ -5,13 +5,14 @@
 //! botshot consumes it at one pinned git revision and keeps every use of it behind this crate.
 //! A pin bump is then reviewed in one place. See `docs/mtx.md`.
 //!
-//! Today this crate only proves the pin: the MTX entry points and seams botshot is designed
-//! around resolve and compile from outside the MTX workspace (`tests/pin.rs`, `tests/seams.rs`).
-//! It runs no session yet. The arena adapter described in `docs/architecture.md` is built on
-//! top of these.
+//! [`arena`] runs real MTX sessions behind botshot's arena seam. The modules after it re-export
+//! the MTX entry points and seams botshot is built on; `tests/seams.rs` checks at compile time
+//! that they keep their shape, which is what a pin bump needs to know.
 
 /// The MTX revision this workspace is pinned to. `tests/pin.rs` checks it against `Cargo.lock`.
 pub const MTX_REV: &str = "0bb8bda52a73009b8454e3e61f66677672a8d116";
+
+pub mod arena;
 
 /// Running one simulated market session: scenario in, report out.
 pub mod session {

@@ -1,0 +1,40 @@
+[package]
+name = "botshot-server"
+description = "The botshot service: the control plane, the match engine's host, the live feed and the web app."
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[features]
+# Links MTX and registers its market, so Fine Print can run on real MTX sessions. Off by
+# default: it adds about a thousand crates to the build, and at run time it needs a checkout of
+# MTX's data (BOTSHOT_MTX_ROOT) and about 1 GiB of memory for every arena.
+mtx = ["dep:botshot-mtx"]
+
+[dependencies]
+axum = { workspace = true, features = ["ws"] }
+botshot-engine = { path = "../botshot-engine" }
+botshot-models = { path = "../botshot-models" }
+botshot-mtx = { path = "../botshot-mtx", optional = true }
+botshot-practice = { path = "../botshot-practice" }
+botshot-proto = { path = "../botshot-proto" }
+botshot-record = { path = "../botshot-record" }
+botshot-runner = { path = "../botshot-runner" }
+getrandom = "0.3"
+hex = "0.4"
+http-body-util = "0.1"
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.10"
+subtle = "2.6"
+tokio = { workspace = true, features = ["sync"] }
+tower-http = { version = "0.6", features = ["fs"] }
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[dev-dependencies]
+botshot-engine = { path = "../botshot-engine", features = ["testing"] }
+futures-util = "0.3"
+tempfile = "3"
+tokio-tungstenite = "0.28"
+tower = { version = "0.5", features = ["util"] }

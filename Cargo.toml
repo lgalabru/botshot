@@ -15,3 +15,12 @@ mtx-core    = { git = "https://github.com/lgalabru/machine-trading", rev = "0bb8
 mtx-kit     = { git = "https://github.com/lgalabru/machine-trading", rev = "0bb8bda52a73009b8454e3e61f66677672a8d116" }
 mtx-runtime = { git = "https://github.com/lgalabru/machine-trading", rev = "0bb8bda52a73009b8454e3e61f66677672a8d116" }
 mtx-grader  = { git = "https://github.com/lgalabru/machine-trading", rev = "0bb8bda52a73009b8454e3e61f66677672a8d116" }
+
+# Shared by the botshot crates themselves. Versions follow what MTX's tree already resolves to,
+# so the server adds almost nothing to the build.
+axum       = "0.8"
+serde      = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio      = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal", "time"] }
+tracing    = "0.1"
+tracing-subscriber = "0.3"

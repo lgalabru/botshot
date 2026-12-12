@@ -1,0 +1,18 @@
+# What `gcloud builds submit` leaves out of the upload. The image needs the Rust workspace, the
+# web app's sources and infra/Dockerfile; .dockerignore narrows it again inside the build.
+.git
+.github
+target/
+node_modules/
+docs/
+Games.md
+infra/.env
+infra/terraform/
+*.tfvars
+data/
+apps/web/node_modules/
+apps/web/build/
+apps/web/.svelte-kit/
+apps/web/test-results/
+apps/web/playwright-report/
+

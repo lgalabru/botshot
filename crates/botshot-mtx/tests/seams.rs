@@ -32,7 +32,11 @@ fn hosted<'a>(mut opts: SessionOptions<'a>, host: Arc<dyn TurnHost>) -> SessionO
 /// against. Both are only available once the session has ended.
 #[allow(dead_code)]
 fn what_a_report_carries(report: &SessionReport) -> (&Timeline, &[StepRecord], &[ForcedClose]) {
-    (&report.timeline, &report.timeline.steps, &report.forced_closes)
+    (
+        &report.timeline,
+        &report.timeline.steps,
+        &report.forced_closes,
+    )
 }
 
 #[test]

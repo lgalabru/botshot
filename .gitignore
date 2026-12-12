@@ -7,3 +7,19 @@ dist
 !.env.example
 *.keypair.json
 .DS_Store
+
+# Terraform: local settings and caches. The provider lock file is committed.
+*.tfvars
+!*.tfvars.example
+.terraform/
+*.tfstate
+*.tfstate.*
+
+# Local match data written by botshot-server.
+/data
+
+# The web app's build output and caches.
+apps/web/build
+apps/web/.svelte-kit
+apps/web/test-results
+apps/web/playwright-report

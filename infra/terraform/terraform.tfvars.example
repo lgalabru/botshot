@@ -1,0 +1,29 @@
+# Copy to terraform.tfvars (git-ignored) and fill in.
+
+project_id = "your-project-id"
+region     = "us-east4"
+
+# Who may open the URL after signing in with Google.
+allowed_members = ["user:you@example.com"]
+
+# Which of them are organizers. Leave it out and everyone who signs in is one.
+admin_emails = ["you@example.com"]
+
+# Or open it to anyone:
+# public = true
+
+# The language model behind Fine Print. Without this only the test model is offered, which
+# ignores prompts. An open model on Vertex AI, called as the service's own account:
+# llm = {
+#   url   = "https://aiplatform.googleapis.com/v1/projects/your-project-id/locations/global/endpoints/openapi"
+#   model = "openai/gpt-oss-120b-maas"
+#   auth  = "gcp"
+# }
+
+# Room for matches on the real MTX market: about 1 GiB and most of a CPU per arena.
+# cpu            = "4"
+# memory         = "8Gi"
+# mtx_max_arenas = 5
+
+# Let this repository's main branch deploy from GitHub Actions (see infra/README.md):
+# github_repository = "owner/name"

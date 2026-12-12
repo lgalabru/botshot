@@ -1,0 +1,9 @@
+[package]
+name = "botshot-proto"
+description = "Types every botshot crate shares: the arena seam and the trader-policy seam. Imports no simulator."
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true

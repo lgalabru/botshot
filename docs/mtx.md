@@ -8,8 +8,9 @@ changes botshot will propose upstream. File and line references are to MTX at th
 revision. The evidence behind each claim is in [research/01](research/01-mtx-engine.md) (engine
 internals), [research/02](research/02-mtx-surfaces.md) (tools and operations) and
 [research/03](research/03-game-gap-matrix.md) (game-by-game gaps). The claims on this page were
-then checked a second time against the source by an independent reader; nothing in MTX was built
-or run.
+then checked a second time against the source by an independent reader. Most of them still rest
+on reading MTX's code. What botshot has since built and run against MTX is in
+[What botshot runs on MTX today](#what-botshot-runs-on-mtx-today).
 
 ## The relationship
 
@@ -198,6 +199,45 @@ Facts that shape the adapter, all read in MTX's code:
 
 The sketch this is based on is in [research/01](research/01-mtx-engine.md) (follow-up Q1). It was
 not compiled there; `tests/seams.rs` has since confirmed that the types and paths it uses exist.
+
+## What botshot runs on MTX today
+
+`crates/botshot-mtx/src/arena` plays real MTX sessions through the hosted-turn seam and offers
+them to the match engine as the `mtx` market. A server built with the `mtx` feature runs Fine
+Print on it: one MTX session per run of every seat.
+
+| | |
+| --- | --- |
+| Scenarios | Four of MTX's own: three SPCX practice scenarios (5, 10 and 60 steps) and the NVDA flash-crash practice session (328 steps). Each was played to the end through the adapter |
+| Orders | A target position or a two-sided quote per step, planned and signed with MTX's kit |
+| The seed | Becomes MTX's session secret. It changes the simulated traders' draws, not the scripted price path |
+| Checked | What the adapter reports at each step equals MTX's own step record for the same session |
+| Data | MTX's snapshots and scenario files are read at run time from a checkout of the pinned revision (`BOTSHOT_MTX_ROOT`, or cargo's own checkout). None is copied into this repository: MTX has no licence file |
+
+What it cannot do yet, and why:
+
+- **Any length but the scenario's own.** A scenario is a script of slots. A Fine Print heat on
+  MTX must be exactly as long as its scenario.
+- **Stop Hunt.** These scenarios run no liquidation keeper, so nothing knocks an account out,
+  and the adapter does not start a session already holding a position (botshot states the
+  position as leverage at the first mark, which is not known until the world starts).
+- **Pause.** A held turn is skipped by MTX after 120 seconds, so a pause has to stop and replay.
+  Not built.
+- **A second trader in the same world.** One trader per session (U8, U10).
+- **Fills at the very last step.** They land in a slot that never closes while the adapter can
+  read it, so they are not counted.
+
+Measured through the adapter, on one development machine unless noted:
+
+| | |
+| --- | --- |
+| Starting a session | 0.5 to 0.8 s alone. Starts are serialised: the 32nd of 32 started together took 26 s |
+| One step | 175 to 315 ms |
+| Memory | Just under 1 GiB per session: 5 at once peaked at 4.75 GiB in the service's container; 32 at once used 22.6 GiB |
+| A turn held past 120 s | MTX skips the turn and the session carries on |
+| A hello left unanswered past 120 s | MTX runs the session without turns; the adapter reports the arena as failed |
+
+Not tested: what the adapter reports when Phoenix marks an account liquidatable.
 
 ## Upstream plan
 
