@@ -489,6 +489,16 @@ impl Hub {
         Ok(())
     }
 
+    /// The file to serve for media `name` of match `id`: the data directory's when it is
+    /// there, else the archive's. A match restored from the archive has its media only there.
+    pub fn media_path(&self, id: &str, name: &str) -> PathBuf {
+        let local = self.store.media_dir(id).join(name);
+        match &self.archive {
+            Some(archive) if !local.is_file() => archive.media_path(id, name),
+            _ => local,
+        }
+    }
+
     /// Waits, up to `limit`, for the archive to hold every change made so far. True when
     /// there is no archive or it caught up.
     pub fn flush_archive(&self, limit: Duration) -> bool {

@@ -255,6 +255,7 @@ the number and hash of the last one. The organizer can download the whole record
 
 Under `BOTSHOT_DATA_DIR`, one directory per match: its state, its record, its replay, its
 uploaded models (`models/`), module entry files (`files/`, by digest) and media (`media/`). When `BOTSHOT_ARCHIVE_DIR` is set, each match is also copied there shortly after every
-change, and a server that starts with a match missing from its data directory copies it back.
+change, and a server that starts with a match missing from its data directory copies it back,
+all but its media, which stays in the archive and is served from there (a run's video is large).
 That is how matches survive on a host whose disk does not, such as Cloud Run with a bucket
 mounted as the archive. One server per archive: it is a backup, not shared storage.

@@ -84,7 +84,8 @@ MTX: a much smaller build, with the practice market only.
 A Cloud Run instance's disk is memory, and it is empty every time an instance starts: after a
 deploy, or after about a quarter of an hour with nobody connected. The service therefore copies
 each match to the matches bucket shortly after every change, and a new instance copies them
-back before it serves anything.
+back before it serves anything. Media (a run's video and poster) is not copied back: it would
+fill the instance's memory, so it is read from the bucket when somebody plays it.
 
 - A match that was finished, waiting or between stages comes back as it was.
 - A stage that was live when the instance stopped is void: the match comes back `locked`, ready

@@ -626,7 +626,7 @@ async fn media_get(
         .find(|media| media.name == name)
         .cloned()
         .ok_or_else(|| ApiErr::not_found(format!("There is no media {name:?}")))?;
-    let path = app.hub().store.media_dir(&slot.id).join(&info.name);
+    let path = app.hub().media_path(&slot.id, &info.name);
     // ServeFile streams the file and answers range requests, which video players use.
     let mut response = ServeFile::new(path)
         .try_call(request)

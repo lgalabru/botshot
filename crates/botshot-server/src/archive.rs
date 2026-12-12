@@ -10,6 +10,10 @@
 //! slow and replacing a file is not. It is a backup, not a second writer: one server per
 //! archive.
 //!
+//! Media is the exception to "copied back": a run's video is tens of megabytes, and on Cloud
+//! Run the data directory is the instance's memory. Media stays in the archive and is served
+//! from there ([`Archive::media_path`]).
+//!
 //! What a restore can lose: changes from the last few seconds before the server stopped without
 //! notice, and everything a live stage wrote since it started (a restart voids a live stage
 //! anyway). The copy never shows a state the record does not back: the state is read before the
@@ -41,6 +45,7 @@ enum Job {
 
 /// The handle the server keeps: jobs go to one background thread.
 pub struct Archive {
+    root: PathBuf,
     jobs: Mutex<Sender<Job>>,
 }
 
@@ -53,7 +58,7 @@ impl Archive {
         let restored = restore(&root, store)?;
         let (jobs, inbox) = mpsc::channel();
         let worker = Worker {
-            archive: root,
+            archive: root.clone(),
             store: store.clone(),
             copied: HashMap::new(),
         };
@@ -62,10 +67,17 @@ impl Archive {
             .spawn(move || worker.run(inbox))?;
         Ok((
             Self {
+                root,
                 jobs: Mutex::new(jobs),
             },
             restored,
         ))
+    }
+
+    /// Where the archive keeps media file `name` of match `id`. Media is not copied back at
+    /// start-up, so a file missing from the data directory is read from here.
+    pub fn media_path(&self, id: &str, name: &str) -> PathBuf {
+        self.root.join("matches").join(id).join("media").join(name)
     }
 
     fn send(&self, job: Job) {
@@ -119,10 +131,12 @@ fn restore(archive: &Path, store: &Store) -> io::Result<usize> {
 /// The directories of a match whose files never change once written: Trader models and entry
 /// files are named by their hash, media by a name the organizer chose.
 const FIXED_DIRS: [&str; 3] = ["models", "files", "media"];
+/// The ones a restore copies back. Media is large and is served from the archive instead.
+const RESTORED_DIRS: [&str; 2] = ["models", "files"];
 
 fn restore_match(from: &Path, store: &Store, id: &str) -> io::Result<()> {
     store.create_match_dir(id)?;
-    for dir in FIXED_DIRS {
+    for dir in RESTORED_DIRS {
         copy_dir(&from.join(dir), &store.match_dir(id).join(dir))?;
     }
     let replay = from.join("replay.jsonl");
@@ -324,7 +338,7 @@ mod tests {
     }
 
     #[test]
-    fn the_replay_entry_files_and_media_are_copied_and_restored() {
+    fn the_replay_and_entry_files_are_restored_and_media_stays_in_the_archive() {
         let data = tempfile::tempdir().unwrap();
         let archive_dir = tempfile::tempdir().unwrap();
         let store = Store::new(data.path()).unwrap();
@@ -343,7 +357,7 @@ mod tests {
 
         let fresh = tempfile::tempdir().unwrap();
         let fresh_store = Store::new(fresh.path()).unwrap();
-        let (_, restored) = Archive::open(archive_dir.path(), &fresh_store).unwrap();
+        let (reopened, restored) = Archive::open(archive_dir.path(), &fresh_store).unwrap();
         assert_eq!(restored, 1);
         assert_eq!(
             fs::read(fresh_store.replay_path("abc")).unwrap(),
@@ -353,10 +367,16 @@ mod tests {
             fs::read(fresh_store.files_dir("abc").join("d1")).unwrap(),
             b"notes"
         );
+        // A video would fill the data directory, which on Cloud Run is memory.
+        assert!(!fresh_store.media_dir("abc").join("clip.webm").exists());
         assert_eq!(
-            fs::read(fresh_store.media_dir("abc").join("clip.webm")).unwrap(),
+            fs::read(reopened.media_path("abc", "clip.webm")).unwrap(),
             b"video"
         );
+        // A later change to the match leaves the archived media alone.
+        reopened.changed("abc");
+        assert!(reopened.flush(LIMIT));
+        assert_eq!(fs::read(copy.join("media/clip.webm")).unwrap(), b"video");
     }
 
     #[test]
