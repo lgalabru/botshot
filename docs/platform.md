@@ -251,7 +251,7 @@ one with a fake clock and scripted actions); it gives a running stage:
 | Need | Call |
 | --- | --- |
 | Who is playing | `ctx.seats()`: id, name, kind, entry (text, options, file bytes), what the game carried over from earlier stages |
-| The show clock | `ctx.clock_ms()`; `ctx.sleep_until(ms) -> Flow`, and `ctx.wait_until(ms) -> Flow`, which also returns as soon as an action arrives. A pause holds the clock inside the call; actions are refused while paused. `Flow::Stop` means the stage was cancelled: return at once |
+| The show clock | `ctx.clock_ms()`; `ctx.sleep_until(ms) -> Flow`, and `ctx.wait_until(ms) -> Flow`, which also returns as soon as an action arrives. A pause holds the clock inside the call; actions are refused while paused. `Flow::Stop` means the stage was cancelled: return at once. `ctx.pauses()` counts the pauses so far: a model call's deadline is wall time, so a game compares it before and after a wait to learn that calls in flight ran out during a pause (the test host scripts one with `pause_at`) |
 | What came before | `ctx.match_carry()`: what the last stage left in `StageEnd.match_carry`; `ctx.live_seats()`: the seats not eliminated |
 | Randomness | `ctx.rng("label")`: seeded from the match seed, the stage and the label, so a stage can be re-run |
 | What people did | `ctx.actions() -> Vec<Incoming>`: each has `actor` (seat, spectator or organizer), the action's JSON, and `reply(Ok(json) | Err((code, message)))` |

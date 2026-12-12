@@ -43,6 +43,8 @@ struct ShowClock {
     started: Instant,
     held: Duration,
     paused_at: Option<Instant>,
+    /// How many pauses have started, for [`Host::pauses`].
+    pauses: u64,
 }
 
 impl ShowClock {
@@ -51,6 +53,7 @@ impl ShowClock {
             started: Instant::now(),
             held: Duration::ZERO,
             paused_at: None,
+            pauses: 0,
         }
     }
 
@@ -62,7 +65,10 @@ impl ShowClock {
     }
 
     fn pause(&mut self) {
-        self.paused_at.get_or_insert_with(Instant::now);
+        if self.paused_at.is_none() {
+            self.paused_at = Some(Instant::now());
+            self.pauses += 1;
+        }
     }
 
     fn resume(&mut self) {
@@ -187,6 +193,10 @@ impl Host for ServerHost {
             tracing::error!(match_id = %self.slot.id, %error, "a game's frame was not recorded");
         }
     }
+
+    fn pauses(&self) -> u64 {
+        self.clock.pauses
+    }
 }
 
 /// Runs one module stage to its end on the calling thread, then applies its result.
@@ -291,5 +301,25 @@ fn finish_module_stage(slot: &Arc<Slot>, generation: u64, end: StageEnd) {
         Err(error) => {
             tracing::info!(match_id = %slot.id, reason = %error.message, "stage result not applied")
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_show_clock_counts_pauses_and_holds_through_them() {
+        let mut clock = ShowClock::new();
+        assert_eq!(clock.pauses, 0);
+        clock.pause();
+        let held = clock.now_ms();
+        clock.pause();
+        assert_eq!(clock.pauses, 1, "pausing a paused clock is not a new pause");
+        std::thread::sleep(Duration::from_millis(30));
+        assert_eq!(clock.now_ms(), held);
+        clock.resume();
+        clock.pause();
+        assert_eq!(clock.pauses, 2);
     }
 }

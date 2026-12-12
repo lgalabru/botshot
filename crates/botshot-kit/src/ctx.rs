@@ -136,6 +136,12 @@ pub trait Host: Send {
     fn publish(&mut self, patch: DocPatch);
     /// Writes a frame to the match record.
     fn record(&mut self, kind: &str, body: Value, visibility: Visibility);
+    /// How many times the stage has been paused so far. The show clock holds through a pause
+    /// but wall time does not, so a game whose model calls run on wall-time deadlines compares
+    /// this before and after a wait to learn that one happened.
+    fn pauses(&self) -> u64 {
+        0
+    }
 }
 
 /// What the host knows of a stage when it starts it.
@@ -214,6 +220,13 @@ impl StageCtx {
     /// The show clock: milliseconds of stage time, pauses excluded.
     pub fn clock_ms(&self) -> u64 {
         self.host.clock_ms()
+    }
+
+    /// How many times the stage has been paused so far. The show clock holds during a pause,
+    /// but a model call's deadline is wall time: a call that was in flight across a pause has
+    /// usually timed out by the resume. Compare this before and after a wait to find out.
+    pub fn pauses(&self) -> u64 {
+        self.host.pauses()
     }
 
     /// True once the stage was cancelled.
