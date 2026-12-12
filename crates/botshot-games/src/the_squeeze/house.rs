@@ -55,20 +55,20 @@ pub(crate) const HOUSES: [House; 6] = [
     House {
         id: "early_dropper",
         label: "Early dropper",
-        description: "The Full stack ladder, dropping a rung early whenever it is 300 clear of the line.",
+        description: "The Full stack ladder, dropping a rung early whenever it is 600 clear of the line.",
         ladder: "full",
         auto_drop: "when_safe",
-        margin: 300,
+        margin: 600,
         after: 0.1,
     },
     House {
         id: "scalper",
         label: "Scalper",
-        description: "Trades the next two steps at full urgency, and always drops a fifth of the way in.",
+        description: "Trades the next two steps at full urgency, and always drops a tenth of the way in.",
         ladder: "scalper",
         auto_drop: "always",
         margin: 0,
-        after: 0.2,
+        after: 0.1,
     },
 ];
 

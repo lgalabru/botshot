@@ -47,11 +47,11 @@ ALL = list(range(0, 24))
 # of a ladder.
 LADDERS = [
     {"id": "trend", "horizons": [48], "inputs": RECENT, "urgency": 0.3,
-     "smoothing": 0.05, "gain": 0.8},
+     "smoothing": 0.04, "gain": 0.7},
     {"id": "echo", "horizons": [4], "inputs": RETURNS + [17], "urgency": 0.7,
-     "smoothing": 0.2, "gain": 0.3},
+     "smoothing": 0.1, "gain": 0.3},
     {"id": "whisper", "horizons": [10], "inputs": MARKET, "urgency": 0.6,
-     "smoothing": 0.2, "gain": 0.5},
+     "smoothing": 0.1, "gain": 0.5},
     {"id": "full", "horizons": [4, 48], "inputs": ALL, "urgency": 0.4,
      "smoothing": 0.1, "gain": 0.8},
     {"id": "scalper", "horizons": [2], "inputs": MARKET, "urgency": 1.0,

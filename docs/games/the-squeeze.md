@@ -1,8 +1,8 @@
 # The Squeeze
 
-**Status: rules built**: the game (`crates/botshot-games/src/the_squeeze/`), its house ladders and
-the training kit (`apps/harness/kit/the_squeeze/`). The screen (section 10) and the harness scenario
-(section 11) are not built yet. [Games.md](../../Games.md#1-the-squeeze) format 1, a module game on
+**Status: rules and harness built**: the game (`crates/botshot-games/src/the_squeeze/`), its house
+ladders, the training kit (`apps/harness/kit/the_squeeze/`) and the harness scenario
+(`apps/harness/src/games/the_squeeze.ts`, section 11). The screen (section 10) is not built yet. [Games.md](../../Games.md#1-the-squeeze) format 1, a module game on
 [the platform contract](../platform.md) and the first whose entry is a trained model (Pick-Off,
 Paper Trail and Secret Ingredient follow it). Numbers are the tuned ones (section 4 shows the sweep
 they pass); names and fields are fixed.
@@ -58,10 +58,12 @@ could not trade. On top, three structures scaled by `signal_strength` (`s`), dra
 
 | Structure | How it is made | What reading it takes |
 | --- | --- | --- |
-| **Drift** | A `Regime` event every U(60, 180) steps sets drift to one of −8, −4, 0, +4, +8 × 10⁻⁴ · s per step | The mean of recent returns: a few weights |
+| **Drift** | A `Regime` event every U(60, 180) steps sets drift to one of −8, −4, 0, +4, +8 × 10⁻⁴ · s per step; one falls on ring 1's first step and is never 0 (−4, −2, +2 or +4) | The mean of recent returns: a few weights |
 | **Echo** | Every U(40, 100) steps a `Jump`. 30 % are decoys of ±U(0.3, 0.6) % · s that never echo; the rest are ±U(1.6, 2.6) % · s and with p 0.6 echo: a `Makers` event widens the half-spread ×3 for steps +1..+3, then `Jump`s of −0.5× at +4 and +0.25× at +8 | A large return 3 back *and* a wide spread: a threshold and an AND |
 | **Whisper** | Every U(80, 200) steps the game's `flow` account rests post-only bids (or asks) one tick inside the touch for 6 steps, four times the far side's top size, so top imbalance passes 0.5; then a `Jump` of ±U(2.0, 3.2) % · s at +8. Half are decoys: `flow` lifts the asks for 3 steps instead and no jump follows, so the mark falls back | Imbalance high with flat returns: follow. Returns up with flat imbalance: fade. An interaction of inputs |
 
+A flat regime at the start of ring 1 left every model sitting still and paying idle fees: one
+market in five opened that way, and the whole field lost money in the first ring.
 `flow` is a game account funded with 10⁷ credits. The schedule (events and `flow` script) is
 committed in `sq.market_commit` and opened in `sq.market_open`. **Size must matter:** at `s` 1.0 the
 offline sweep (section 4) must show the `full` ladder's rung 1 scoring at least three times its rung
@@ -107,11 +109,11 @@ carry. A seat that dropped in ring `r` keeps the rung it runs, state included. E
 at stage start, so the swap is instant; `swap_s` is for the audience.
 
 **Worked example.** Show, 8 seats, ring 3 (cap 32 KiB, 600 steps), 6 live, `k = floor(5 / 5) = 1`.
-Early dropper enters with score 900, `E0` 10,900, rule `when_safe` at 300. At step 180 its score is
+Early dropper enters with score 900, `E0` 10,900, rule `when_safe` at 600. At step 180 its score is
 1,050; ranks 5 and 6 hold 420 and 180, so the line is 300 and its margin 750: the rule fires and it
 runs its rung 4 (14,850 bytes) from step 181, `Ed` 11,050. It ends at `E1` 11,170: `pre` 150, `post`
-120, `ring_score = 150 + floor(120 × 15 / 10) = 330`, score 1,230. Ending at 10,970 instead would
-give `post` −80 and a ring score of 150 − 120 = 30. Ring-end scores 1,230, 640, 410, 95, −210, −210;
+120, `ring_score = 150 + floor(120 × 13 / 10) = 306`, score 1,206. Ending at 10,970 instead would
+give `post` −80 and a ring score of 150 − 104 = 46. Ring-end scores 1,206, 640, 410, 95, −210, −210;
 the two at −210 have equity 9,760 and 9,820, so the first is cut. A flat seat paid 400 in idle fees.
 
 **Edge cases.** *Late, invalid or failed call:* the last action stands (target 0, urgency 0.5 if
@@ -135,7 +137,7 @@ at the ring's end; stakes on it refunded.
 | `min_exposure` | float, of `max_position` | 0.1 | 0–0.5 | 0.1 | 0.1 | 0.1 |
 | `idle_fee` | int, credits per ring | 400 | 0–5000 | 400 | 400 | 400 |
 | `taker_fee_bps` | int | 5 | 0–50 | 5 | 5 | 5 |
-| `drop_mult` | int, tenths | 15 | 10–40 | 15 | 15 | 15 |
+| `drop_mult` | int, tenths | 13 | 10–40 | 13 | 13 | 13 |
 | `drop_close` / `bets_close` | float, share of ring | 0.5 / 0.5 | 0.1–0.9 | 0.5 / 0.5 | 0.5 / 0.5 | 0.5 / 0.5 |
 | `signal_strength` | float | 1.0 | 0–3 | 1.0 | 1.0 | 1.0 |
 | `deadline_ms` | int, ms | 50 | 5–500 | 50 | 50 | 50 |
@@ -187,8 +189,8 @@ as `r1.onnx` … `r7.onnx` with a `manifest.json` of bytes and digests, built in
 | `echo_fader` | Echo fader | `echo` | 4 | returns, spread 1–17 | 0.7 | never |
 | `whisper_reader` | Whisper reader | `whisper` | 10 | market 1–18 | 0.6 | never |
 | `full_stack` | Full stack | `full` | mean of 4 and 48 | all 0–23 | 0.4 | never |
-| `early_dropper` | Early dropper | `full` | as `full_stack` | all | 0.4 | `when_safe`, 300, after 0.1 |
-| `scalper` | Scalper | `scalper` | 2 | market 1–18 | 1.0 | `always`, after 0.2 |
+| `early_dropper` | Early dropper | `full` | as `full_stack` | all | 0.4 | `when_safe`, 600, after 0.1 |
+| `scalper` | Scalper | `scalper` | 2 | market 1–18 | 1.0 | `always`, after 0.1 |
 
 **The training kit** (harness builder): `apps/harness/kit/the_squeeze/make_ladders.py`, Python with
 `numpy` and `onnx` only, versions pinned in a `requirements.txt` beside it, run from a virtual
@@ -216,8 +218,8 @@ bytes; it compares its output with `manifest.json` and reports any difference.
 
   | Ladder | `trend` | `echo` | `whisper` | `full` | `scalper` |
   | --- | --- | --- | --- | --- | --- |
-  | Smoothing `a` | 0.05 | 0.2 | 0.2 | 0.1 | 0.2 |
-  | Gain | 0.8 | 0.3 | 0.5 | 0.8 | 0.3 |
+  | Smoothing `a` | 0.04 | 0.1 | 0.1 | 0.1 | 0.2 |
+  | Gain | 0.7 | 0.3 | 0.5 | 0.8 | 0.3 |
 
   `trend` reads only the last four returns: over sixteen, its 11-feature rung 7 caught too little of
   the drift once it bet in proportion to what it knew.
@@ -233,25 +235,45 @@ bytes; it compares its output with `manifest.json` and reports any difference.
 
 | Ladder | r1 | r2 | r3 | r4 | r5 | r6 | r7 | r1 / r7 | r7 / r1 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `trend` | 3735 ± 2665 | 3725 ± 2664 | 3691 ± 2655 | 3652 ± 2649 | 3529 ± 2608 | 3120 ± 2454 | 2328 ± 2195 | 1.60 | 0.62 |
-| `echo` | 2701 ± 1532 | 2637 ± 1529 | 2532 ± 1529 | 2298 ± 1517 | 1931 ± 1436 | 1380 ± 1315 | 813 ± 1117 | 3.32 | 0.30 |
-| `whisper` | 4289 ± 2608 | 4037 ± 2636 | 3820 ± 2699 | 3461 ± 2595 | 2967 ± 2499 | 2553 ± 2292 | 1037 ± 1585 | 4.13 | 0.24 |
-| `full` | 5166 ± 2821 | 5030 ± 2892 | 4894 ± 3048 | 4369 ± 2834 | 3696 ± 2165 | 2695 ± 1950 | 1202 ± 1219 | 4.30 | 0.23 |
-| `scalper` | 2537 ± 1469 | 2410 ± 1459 | 2222 ± 1429 | 2051 ± 1415 | 1637 ± 1353 | 993 ± 1132 | 45 ± 712 | 56.15 | 0.02 |
+| `trend` | 3336 ± 1957 | 3319 ± 1948 | 3306 ± 1938 | 3261 ± 1915 | 3146 ± 1851 | 2738 ± 1687 | 2050 ± 1475 | 1.63 | 0.61 |
+| `echo` | 2385 ± 1182 | 2319 ± 1161 | 2203 ± 1140 | 2016 ± 1114 | 1750 ± 1059 | 1354 ± 991 | 926 ± 819 | 2.58 | 0.39 |
+| `whisper` | 4101 ± 1981 | 3929 ± 1954 | 3782 ± 1923 | 3501 ± 1886 | 3124 ± 1833 | 2655 ± 1779 | 1409 ± 1215 | 2.91 | 0.34 |
+| `full` | 4923 ± 2322 | 4695 ± 2396 | 4490 ± 2434 | 4006 ± 2367 | 3697 ± 2253 | 2648 ± 1843 | 1207 ± 1417 | 4.08 | 0.25 |
+| `scalper` | 2358 ± 1200 | 2221 ± 1177 | 2047 ± 1161 | 1847 ± 1128 | 1452 ± 1066 | 860 ± 946 | −14 ± 572 | −163 | −0.01 |
 | flat seat | −400 ± 0 | | | | | | | | |
 
-`full` rung 1 makes 4.3 times its rung 7, whose 1,202 beats a flat seat's −400, and `trend` keeps
-0.62 of its rung 1 at 2 KiB. On seeds 21–40 the same ladders give `full` 3.88 and `trend` 0.64.
-Rungs are 117,891, 58,922, 29,490, 14,719, 7,331, 3,583 and 1,815 bytes for `full` (widths 1127,
-560, 277, 135, 64, 28, 11); the five ladders come to 1,168,561 bytes.
+`full` rung 1 makes 4.1 times its rung 7, whose 1,207 beats a flat seat's −400, and `trend` keeps
+0.61 of its rung 1 at 2 KiB. On seeds 21–40 the same ladders give `full` 3.57 and `trend` 0.64.
+`trend` smooths harder (0.04) and bets less (0.7) than the others so that its small rungs keep its
+edge without its rung 1 winning most matches; `echo` and `whisper` smooth at 0.1, since at 0.2 they
+turned over too fast for this market and went out first nearly every match. Rungs are 117,891,
+58,922, 29,490, 14,719, 7,331, 3,583 and 1,815 bytes for `full` (widths 1127, 560, 277, 135, 64,
+28, 11); the five ladders come to 1,168,561 bytes.
 
-**Twenty whole matches** of `demo` on the kit's test host (the six house entries, the `full` files
-as an upload, and the `trend` files `r1`, `r4`, `r7` with `when_safe`; seeds 1–20): Early dropper won
-11, Trend rider 6, the gappy `trend` upload 2 and Full stack 1, each on its 2 KiB rung. Ring 1 cut
-Whisper reader 13 times, Echo fader 4 and Scalper 3. Of 168 drops, 120 paid (`post > 0`) and 48
-cost. The mean ring score of the seats still playing falls as the cap shrinks, although the weaker
-seats are cut along the way: 1,404, 1,319, 1,164, 1,123, 1,032, 787 and 643 credits for rings 1
-to 7. `cargo test --release -p botshot-games --lib twenty_demo -- --ignored --nocapture` prints it.
+**Forty whole matches** of `demo` on the kit's test host (the six house entries, the `full` files
+as an upload, and the `trend` files `r1`, `r4`, `r7` with `when_safe`; seeds 1–40): Full stack won
+14, Early dropper 13, Trend rider 9 and the gappy `trend` upload 4. Ring 1 cut Scalper 17 times,
+Echo fader 11, Whisper reader 8 and Early dropper 4. Of 254 drops, 183 paid (`post > 0`) and 71
+cost; most are the rules' drops, made when clear of the line. The mean ring score of the seats still
+playing falls as the cap shrinks, with bumps where the market of one ring was kinder: 1,521, 1,065,
+1,232, 1,096, 1,509, 714 and 553 credits for rings 1 to 7. In 8 of the 40, most seats lost money in
+ring 1: the market drew falling drift against upward jumps, and every ladder read it late. The
+same on `show` (`SQ_PRESET=show`): Trend rider 16, Early dropper 13, Full stack 9, the gappy upload
+2; Scalper first out 23 times, Echo fader 9, Whisper reader 4, Early dropper 4; ring means 3,304,
+3,470, 3,238, 2,702, 3,007, 2,278 and 1,409.
+
+**What a blind drop is worth.** The upload of the `full` files, which never drops by rule, drops at
+a tenth of ring `r`, against the same match without the drop (seeds 1–20): it gained in 50 of 101
+drops. Early it pays (mean gain 166, 130, 136 and 153 credits in rings 1 to 4); in rings 5 and 6,
+a 4 KiB or 2 KiB rung for the rest of the ring loses more than ×1.3 wins back (−395, −527). At
+×1.5 a blind drop gained in 50 of 90 and the rule-bound Early dropper won 11 of 20, so the
+multiplier came down to ×1.3 and Early dropper waits until it is 600 clear of the line.
+
+The tools: `cargo test --release -p botshot-games --lib <name> -- --ignored --nocapture` with
+`twenty_demo_matches` (`SQ_SEEDS`, `SQ_PRESET`, `SQ_SET="drop_mult=12,idle_fee=500"`),
+`what_a_blind_drop_is_worth`, `what_the_obvious_bet_is_worth` and
+`harness_field_on_the_test_host` (`SQ_SEED=<seed text>`, `SQ_DROPS=1:45,2:50`: a harness match
+replayed off the server).
 
 ## 5. The model loop
 
@@ -308,7 +330,7 @@ interface SqPublic {
            status: 'in' | 'out' | 'winner' }[];            // value = score; delta = last 60 steps
   ring: number; rings: 7; step: number; steps_per_ring: number; caps: number[];   // bytes, ring 1..7
   cap: { bytes: number; next_bytes: number | null }; cut: { count: number; survivors: number; line: number | null; band: number };   // count = k
-  drop: { open: boolean; closes_in_ms: number | null; mult: number };             // mult as 1.5
+  drop: { open: boolean; closes_in_ms: number | null; mult: number };             // mult as 1.3
   market: { mark: number; fair: number; bid: number | null; ask: number | null; volume: number;
             last_event: { kind: 'drift' | 'echo' | 'whisper'; at_ms: number; text: string } | null };
   seats: SeatPublic[];
@@ -349,7 +371,7 @@ every step; `cap` `[at_ms, ring, bytes]`, each swap; `pool` `[at_ms, ring, pool]
 | `stage_started` | `{ seats, start_equity, caps }` | Eight ladders, 10,000 credits each. Cap 128 KiB. |
 | `ring_started` | `{ ring, cap, cuts }` | Ring 3: cap 32 KiB. One will be cut. |
 | `rung_swapped` | `{ ring, seat_id, from_rung, to_rung, bytes, digest, fallback }` | Scalper now runs 14.6 KiB. |
-| `dropped` | `{ seat_id, ring, from_rung, to_rung, at_step, by, score, margin }` | Early dropper drops to 14.6 KiB: ×1.5 from here. |
+| `dropped` | `{ seat_id, ring, from_rung, to_rung, at_step, by, score, margin }` | Early dropper drops to 14.6 KiB: ×1.3 from here. |
 | `market` | `{ kind, sign, size_pct, decoy }` | Whisper: someone was buying quietly. +2.1 %. |
 | `model_fault` | `{ seat_id, rung, status, detail }` | Echo fader's ring 5 model failed to load: running ring 6's. |
 | `bets_closed` | `{ ring, pool, stakes }` | Bets closed: 640 on who goes in ring 3. |
@@ -378,7 +400,7 @@ pre, post, mult, ring_score, idle_paid, fees, faults }` per ring. `summary`: `se
 | `sq.drop` | `{ seat_id, ring, step, by, from_rung, to_rung, digest, equity_at_drop, score }` | public |
 | `sq.ring` | per seat per ring: `{ ring, seat_id, E0, Ed, E1, pre, post, mult, ring_score, score, idle_paid, fees, faults }`, in 10⁻⁸ units | public |
 | `sq.cut` | `{ ring, survivors, k, line, ranked: [[seat_id, score, equity, faults]], cut, tiebreak }` | public |
-| `sq.fills` | per ring, every fill with a seat's or `flow`'s account: `[step, taker, maker, side, price, size]` | public |
+| `sq.fills` | per ring, every fill with a seat's or `flow`'s account: `[step, taker, maker, side, price, size]`; a cut seat's first closing fills, made at the cut, are in the next ring's | public |
 | `sq.close` | a cut seat's closing fills and the step it was flat (`null` if ring 7's close did not fill) | public |
 | `sq.actions` | per seat per ring: SHA-256 over the float32 bytes of every action returned; call counts | public |
 | `sq.crowd` | each bet, pool payout and carry, refund on a disqualified seat, and the void of a cancelled stage, by `kind` | public |
@@ -394,12 +416,12 @@ crowd balances, pools and crowd house sum to the chips handed out; a failure sti
 | THE SQUEEZE  RING 3/7 [■■■□□□□]  CAP 32K → 16K   RING ENDS 06:12   DROPS CLOSE 01:12   1 GOES  |
 +-------------+----------------------------------------------------------+-----------------------+
 | CAP         | RACE                                    score   ring     | WHO GOES NEXT?  640   |
-| 128K ░      |  1 Early dropper  r4 14.6K ×1.5 ████████ +1,230  +330    | Echo   ███ 220  2.9×  |
+| 128K ░      |  1 Early dropper  r4 14.6K ×1.3 ████████ +1,206  +306    | Echo   ███ 220  2.9×  |
 |  64K ░      |  2 Full stack     r3 29.4K      █████    +640    +95     | Scalper██  140  4.6×  |
 |  32K █ ●●●● |  3 Trend rider    r3 29.1K      ████     +410    +40     | Whisper█    90  7.1×  |
 |  16K ▒ ●●   |  4 Whisper        r3 29.4K      ██       +95    −120     | bets close 01:12      |
 |   8K ░      | ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ CUT LINE −58 ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ | [bet on a seat]       |
-|   4K ░      |  5 Scalper        r4 14.8K ×1.5 ▌        −210   −90  ▲   |                       |
+|   4K ░      |  5 Scalper        r4 14.8K ×1.3 ▌        −210   −90  ▲   |                       |
 |   2K ░      |  6 Echo fader     r3 28.9K      ▌        −210  −260  ▼   | TAPE (seats only)     |
 |             |  ✕ Copycat cut ring 2 · ✕ Bleeder cut ring 1             | Full  buy 40 @100.31  |
 +-------------+----------------------------------------------------------+-----------------------+
@@ -412,7 +434,7 @@ The spectator view at 1600×900. Rows take their `zone`'s colour (green safe, am
 grey out) and the cut line is a dashed red rule, so who is safe, who is on the line and how long is
 left read in one glance. The gauge lights the current cap and puts a dot per seat on its rung; a
 dropped seat sits a notch lower. Full-width banners: **swap** ("CAP HALVES: 32 KiB → 16 KiB", each
-rung shrinking from old size to new); **drop** (seat, sizes, "×1.5 from here", margin); **cut**
+rung shrinking from old size to new); **drop** (seat, sizes, "×1.3 from here", margin); **cut**
 (names, scores, line); **into the red** (a seat crossing the line in a ring's last 20 %);
 `model_fault`; the winner, with the size of the model that won. The player's view adds its ladder
 and digests, a **Drop now** button with the window's countdown, its last observation and action, and
@@ -421,35 +443,52 @@ timing; the organizer's, the hidden schedule, ledger checks, timing, and buttons
 
 ## 11. The harness scenario
 
-`apps/harness/src/games/the_squeeze.ts`, preset `demo`, 8 seats; no model gateway is used.
-- **Teams:** the six house entries; `captain`, the `full` files minus `r4` (so `r5` runs in ring 4),
-  `auto_drop: never`, its simulated captain sending `drop` with `at_step = step + 4` when
-  `margin ≥ 400` between 15 and 40 % of a ring; `gambler`, the `trend` files, `auto_drop: always`.
-  Before the lock `captain` puts `r5`'s file in `r6` (`over_cap`) and a text file in `r3`
-  (`not_a_model`), then fixes both.
-- **Crowd:** 20 spectators; in each open window each bets 10–60 chips with probability 0.5 on one of
-  the two lowest scores. One sends bad actions (a bet after the close, on a cut seat, beyond its
-  balance; a `drop` with a spectator token) and expects the errors.
+`apps/harness/src/games/the_squeeze.ts`, preset `demo`, 8 seats by default (`--seats` 4–16, house
+entries repeating past six); no model gateway is used, and `--model` is noted and ignored.
+- **Teams:** `captain` (seat 1), the `full` files minus `r4` (so `r5` runs in ring 4),
+  `auto_drop: never`, its simulated captain sending `drop` with `at_step = step + 4` once a ring,
+  between 15 and 40 % of it, when `margin ≥ 400` and the next rung is not the one running;
+  `gambler` (seat 2), the `trend` files, `auto_drop: always`; then the six house entries. Before the
+  lock `captain` uploads `r5`'s file to `r6`, which the host refuses with 413 `too_large` before the
+  game sees it, and a text file to `r3`, which the check fails with `r3: not_a_model`; it then fixes
+  both and the check passes.
+- **Crowd:** 20 spectators; in each ring whose cut is not empty, while the window is open, each bets
+  10–60 chips with probability 0.5 on one of the two lowest scores, except one who bets 50 on the
+  lowest every ring. A heckler sends a `drop` with a spectator token, a stake beyond its balance, a
+  bet on no seat, a stake of 0, a ruling, a bet after the close and a bet on a cut seat, and expects
+  each error.
+- **Organizer:** a ruling once ring 1 starts; a pause in ring 3 or later, between 45 and 60 % of the
+  ring, held about 6 s. While it watches every organizer document: the exchange ledger balanced,
+  the crowd's balances, pools and house equal to its total, the pool equal to the stakes plus the
+  carry.
 - **Checks**, recomputed from `record.jsonl`: each resolved rung is within its ring's cap and its
-  digest equals the uploaded file's SHA-256 and `EntryFile.digest`; `sq.swap` and `sq.drop` digests
-  match `sq.ladders`; every `sq.ring` has `pre + post = E1 − E0` and
+  digest is the uploaded (or checked-in) file's SHA-256, with fallbacks to the next smaller slot;
+  `sq.swap` and `sq.drop` digests match `sq.ladders`; every `sq.ring` has `pre + post = E1 − E0` and
   `ring_score = pre + floor(post × mult / 10)`, with `post = 0` and `mult = 10` where no `sq.drop`
-  exists; scores sum ring scores; drops fall in rings 1–6, in the window, one per seat per ring;
-  each `sq.cut` is the bottom `k` of the recomputed scores by the formula and the tie order; no fill
-  names a cut seat after its `sq.close`; cash sums to 0 and positions net to 0 in every `sq.checks`;
-  the crowd ledger balances and each payout recomputes; one winner, ranks 1 to 8; no late calls; the
-  chain verifies; no gaps.
-- **Determinism:** a second run, same seed and entries, `--no-video`, sends each of run 1's drops as
-  `drop { at_step }` at the start of its ring, and the same bets. Its `sq.ring`, `sq.cut`,
-  `sq.actions` and `sq.fills` frames and its standings must equal run 1's byte for byte.
-- **Stills:** the warm-up board with every ladder's sizes; the first swap banner; the first drop
-  banner; a seat on the line late in a ring; each cut banner; the gauge at 2 KiB; the winner.
+  exists; scores sum ring scores; drops fall in rings 1–6, in the window, one per seat per ring, and
+  every drop the captain asked for is a `sq.drop` by `seat` at its step; each `sq.cut` is the bottom
+  `k` of the recomputed scores by the formula and the tie order, with its line; no fill names a cut
+  seat after its `sq.close`; cash sums to 0 and positions net to 0 in every `sq.checks` and organizer
+  document; the crowd pool, replayed from `sq.crowd`, pays, carries and closes as recorded; one
+  winner, ranks 1 to 8; no late, invalid or failed call; the refused uploads; the pause held the show
+  clock and no `game` frame was written between the pause and the resume; the heckler's errors; the
+  ruling. The chain verifies and no feed has a gap.
+- **Determinism:** after the match, a second match on the same server with the same settings and
+  roster, so the same seat ids. At the start of each ring it sends every drop the record shows was
+  asked for (by the captain or the organizer, not by a rule) as `drop { at_step }`, and every bet of
+  the ring from the same spectator. Its `sq.ring`, `sq.cut`, `sq.actions` and `sq.fills` frames and
+  its standings must equal the first match's byte for byte, and each bet's payout the payout of the
+  bet it repeats. The second match has no pause: a pause holds the show clock and runs no step, so
+  the frames being equal is what shows the pause changed nothing.
+- **Stills** (only without `--no-video`): the warm-up board with every ladder's sizes; the first swap
+  banner; the first drop banner; a seat on the line late in a ring; each cut banner; the gauge at
+  2 KiB; the paused board; the winner.
 
 ## 12. Open questions for the owner
 
 1. **Is size the score?** (Games.md question 2.) Default: a weight class; size counts via the drop.
 2. **The multiplier on losses.** Default: yes; multiplying gains only would make every drop free.
-3. **One multiplier for every ring.** Default: ×1.5; growing it as caps shrink favours late drops.
+3. **One multiplier for every ring.** Default: ×1.3; growing it as caps shrink favours late drops.
 4. **Publishing the files.** Default: digests public at the lock, the files with the result.
 5. **The idle fee.** Default: 400 credits a ring when flat; or a minimum position, as Stop Hunt.
 6. **Fair value on screen.** Default: shown to viewers and players, never to models.

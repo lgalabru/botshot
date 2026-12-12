@@ -49,6 +49,8 @@ const FLOW_CASH: f64 = 1e7;
 const DRIFT_GAP: (u64, u64) = (60, 180);
 const DRIFT_LEVELS: [f64; 5] = [-4.0, -2.0, 0.0, 2.0, 4.0];
 const DRIFT_UNIT: f64 = 2e-4;
+/// The levels the regime that opens ring 1 is drawn from.
+const OPEN_LEVELS: [f64; 4] = [-4.0, -2.0, 2.0, 4.0];
 /// Echo: a jump every so many steps; most echo, some are small decoys that never do.
 const ECHO_GAP: (u64, u64) = (40, 100);
 const ECHO_SIZE: (f64, f64) = (0.016, 0.026);
@@ -240,15 +242,28 @@ pub fn draw(seed: u64, steps: u64, signal: f64) -> Vec<Episode> {
     let mut out = Vec::new();
     let gap = |rng: &mut Rng, (lo, hi): (u64, u64)| lo + rng.below(hi - lo + 1);
 
+    // A fresh regime starts with ring 1, never a flat one: one market in five used to open in a
+    // flat regime, where every model sat still paying idle fees.
+    let open = SETTLE_STEPS + WARMUP_STEPS + 1;
     let mut drift = Rng::new(seed, "drift");
     let mut step = 1;
     while step <= steps {
-        let level = *drift.pick(&DRIFT_LEVELS).expect("levels");
+        let levels: &[f64] = if step == open {
+            &OPEN_LEVELS
+        } else {
+            &DRIFT_LEVELS
+        };
+        let level = *drift.pick(levels).expect("levels");
         out.push(Episode::Drift {
             step,
             drift: level * DRIFT_UNIT * signal,
         });
-        step += gap(&mut drift, DRIFT_GAP);
+        let next = step + gap(&mut drift, DRIFT_GAP);
+        step = if step < open && next > open {
+            open
+        } else {
+            next
+        };
     }
 
     let mut echo = Rng::new(seed, "echo");

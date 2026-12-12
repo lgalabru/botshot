@@ -118,7 +118,21 @@ opened number; the bust pool, replayed from the crowd's frames, pays each pool s
 on the seats that bust; crowd balances, pool and crowd house equal the crowd's total in every
 organizer document; at least one bust and one blind rise; one winner in the end event, results,
 standings and board; a pause during trading holds the clock, writes nothing, and the round is
-dropped and asked again; a heckler's deliberate mistakes get the errors it expects).
+dropped and asked again; a heckler's deliberate mistakes get the errors it expects; The Squeeze:
+every rung's bytes and digest are the file uploaded or checked in, a missing rung falls back to the
+next smaller one, and every swap's digests are what played; every ring score recomputes from its
+equities and the multiplier; every drop is inside its window, at most one a seat a ring, and the
+captain's live drops are on the record at the step it asked for; every cut matches the table and
+the tie order, and a cut seat stops trading; the exchange and crowd ledgers balance in every check
+frame and organizer document; the crowd pool, replayed from its frames, pays and carries as the
+record says; one winner; no call late, invalid or failed; the over-cap and non-model uploads are
+refused and the fixed ladder passes; a pause in a ring holds the clock and writes no game frame; a
+heckler's deliberate mistakes get the errors it expects; the ruling is shown; and a second match
+with the same seed, entries, hand drops and bets writes the same ring, cut, action and fill frames,
+the same standings and the same payouts).
+
+`--model` means nothing to The Squeeze, whose entries are models already: the run notes it and
+goes on.
 
 Burn Rate's `--model test` puts every tier on the test model; otherwise the scenario uses the menu
 ids `small`, `medium` and `large` when the server offers them. With a model configured, run it with
