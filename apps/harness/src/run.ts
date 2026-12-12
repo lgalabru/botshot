@@ -5,9 +5,9 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { Api, ApiFailure, type AnyCatalog } from './api.ts';
+import { Api, ApiFailure } from './api.ts';
 import { checkFeeds, checkFinished, checkPage, checkRecord, checkReplay, checkWinner, parseReplay, type ParsedReplay } from './checks.ts';
-import type { AnyGameInfo, AnyMatchAdminView, AnyFeedMessage, Json, Settings } from './contract.ts';
+import type { Catalog, FeedMessage, GameInfo, Json, MatchAdminView, Settings } from './contract.ts';
 import { Crowd } from './crowd.ts';
 import { Feed } from './feed.ts';
 import { writeGallery } from './gallery.ts';
@@ -63,12 +63,12 @@ export async function runScenario(scenario: Scenario, opts: RunOptions, flags: R
 	let crowd: Crowd | null = null;
 	const feeds: Feed[] = [];
 	let publicFeed: Feed | null = null;
-	let final: AnyMatchAdminView | null = null;
+	let final: MatchAdminView | null = null;
 	let chain: ChainCheck | null = null;
 	let replay: ParsedReplay | null = null;
 	let replayRaw: string | null = null;
 	let settings: Settings = {};
-	let catalog: AnyCatalog | null = null;
+	let catalog: Catalog | null = null;
 	let ctx: Ctx | null = null;
 	let status: { revision: string | null; version: string } | null = null;
 	const llm = new Llm();
@@ -92,7 +92,7 @@ export async function runScenario(scenario: Scenario, opts: RunOptions, flags: R
 		status = { revision: st.revision, version: st.version };
 		if (st.admin_auth === 'required' && !server.adminKey) throw new Error('the server needs an organizer key: set BOTSHOT_ADMIN_KEY');
 		catalog = await api.catalog();
-		const game = catalog.games.find((g) => g.id === opts.game) as AnyGameInfo | undefined;
+		const game = catalog.games.find((g) => g.id === opts.game) as GameInfo | undefined;
 		if (!game) throw new Error(`the server does not offer the game ${opts.game}; it has ${catalog.games.map((g) => g.id).join(', ')}`);
 		settings = scenario.settings(opts, catalog, game);
 		log.line(`settings: ${JSON.stringify(settings)}`);
@@ -143,7 +143,7 @@ export async function runScenario(scenario: Scenario, opts: RunOptions, flags: R
 			if (ctx && msg.type !== 'snapshot' && msg.type !== 'match') handleMoment({ kind: 'feed', msg: msg as { type: string } });
 		};
 
-		const untilPhase = async (phases: string[], timeoutMs: number): Promise<AnyMatchAdminView> => {
+		const untilPhase = async (phases: string[], timeoutMs: number): Promise<MatchAdminView> => {
 			const deadline = Date.now() + timeoutMs;
 			while (true) {
 				if (phases.includes(current.phase)) return api.adminMatch(matchId);
@@ -173,11 +173,13 @@ export async function runScenario(scenario: Scenario, opts: RunOptions, flags: R
 			llm: llm.configured ? llm : null,
 			log,
 			matchId,
+			settings,
 			joinCode: opened.join_code,
 			seats: [],
 			feed: publicFeed,
 			admin: () => api.adminMatch(matchId),
 			notes: {},
+			record: [],
 			// Wakes early when the run is stopping, so puppets never hold up the end of a run.
 			sleep: async (ms) => {
 				const until = Date.now() + ms;
@@ -296,6 +298,7 @@ export async function runScenario(scenario: Scenario, opts: RunOptions, flags: R
 			const text = await api.record(matchId);
 			writeFileSync(join(dir, 'record.jsonl'), text);
 			chain = verifyRecord(text);
+			if (ctx) ctx.record = text.split('\n').filter(Boolean).map((line) => JSON.parse(line));
 		} catch (e) {
 			log.warn(`record download failed: ${(e as Error).message}`);
 		}
@@ -403,7 +406,7 @@ export async function runScenario(scenario: Scenario, opts: RunOptions, flags: R
 	return { passed, dir };
 }
 
-function safeHeadline(scenario: Scenario, final: AnyMatchAdminView): string {
+function safeHeadline(scenario: Scenario, final: MatchAdminView): string {
 	try {
 		return scenario.headline!(final);
 	} catch {
@@ -411,7 +414,7 @@ function safeHeadline(scenario: Scenario, final: AnyMatchAdminView): string {
 	}
 }
 
-function defaultHeadline(final: AnyMatchAdminView | null, seatName: (id: string) => string): string {
+function defaultHeadline(final: MatchAdminView | null, seatName: (id: string) => string): string {
 	if (!final) return 'No match';
 	const top = final.standings.find((s) => s.rank === 1);
 	return top ? `${seatName(top.seat_id)} wins` : `Ended ${final.phase}`;
@@ -427,11 +430,12 @@ function fileSha(path: string): string | null {
 
 /** What the match's own model calls cost, from the record's `model_call` frames and the decision
  *  events the public feed carried. Fields are read loosely: the frame body is the server's. */
-export function matchModelUsage(recordPath: string, publicMsgs: AnyFeedMessage[]): Json {
+export function matchModelUsage(recordPath: string, publicMsgs: FeedMessage[]): Json {
 	let calls = 0;
 	let tokens = 0;
 	let promptTokens = 0;
 	let completionTokens = 0;
+	let reasoningTokens = 0;
 	let cost: number | null = null;
 	const outcomes: Record<string, number> = {};
 	const callLatencies: number[] = [];
@@ -440,12 +444,17 @@ export function matchModelUsage(recordPath: string, publicMsgs: AnyFeedMessage[]
 			if (!line.includes('"kind":"model_call"')) continue;
 			calls++;
 			const body = JSON.parse(line).body as Record<string, unknown>;
-			const usage = findKey(body, 'usage') as Record<string, number> | null;
+			const usage = findKey(body, 'usage') as (Record<string, number> & { completion_tokens_details?: { reasoning_tokens?: number } }) | null;
 			if (usage) {
 				promptTokens += usage.prompt_tokens ?? 0;
 				completionTokens += usage.completion_tokens ?? 0;
-				if (typeof usage.cost === 'number') cost = (cost ?? 0) + usage.cost;
+				// The gateway's usage names it at the top level; Fine Print records the endpoint's raw usage.
+				reasoningTokens += usage.reasoning_tokens ?? usage.completion_tokens_details?.reasoning_tokens ?? 0;
 			}
+			// The gateway records the endpoint's own figure as `cost_usd` (in `usage` and on the
+			// body); older frames called it `cost`.
+			const spent = [usage?.cost_usd, body.cost_usd, usage?.cost].find((v) => typeof v === 'number') as number | undefined;
+			if (spent !== undefined) cost = (cost ?? 0) + spent;
 			const latency = findKey(body, 'latency_ms');
 			if (typeof latency === 'number') callLatencies.push(latency);
 			const outcome = (findKey(body, 'outcome') ?? findKey(body, 'status')) as string | null;
@@ -473,6 +482,8 @@ export function matchModelUsage(recordPath: string, publicMsgs: AnyFeedMessage[]
 		calls,
 		prompt_tokens: promptTokens,
 		completion_tokens: completionTokens,
+		/** Part of `completion_tokens`, where the endpoint reports it. */
+		reasoning_tokens: reasoningTokens,
 		tokens,
 		cost_usd: cost,
 		outcomes,

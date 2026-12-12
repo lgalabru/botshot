@@ -87,6 +87,8 @@ export interface Status {
 	runs_matches: boolean;
 	/** `open`: anyone who can reach the server is an organizer (local development). */
 	admin_auth: 'open' | 'required';
+	/** The model gateway's menu for module games, the default first. Never the endpoint or a key. */
+	models: GatewayModel[];
 	runtime: {
 		cloud_run_service: string | null;
 		cloud_run_revision: string | null;
@@ -108,6 +110,9 @@ export interface Catalog {
 	markets: MarketInfo[];
 	/** Language models that can back Fine Print prompts. */
 	models: ModelInfo[];
+	/** The model gateway's menu for module games, the default first; the same list as
+	 *  `Status.models`. A module game that takes a model offers it as its `model` setting. */
+	gateway_models: GatewayModel[];
 	/** Built-in Stop Hunt traders that can fill a seat. */
 	house_traders: HouseTraderInfo[];
 	fine_print: {
@@ -259,6 +264,22 @@ export interface ModelInfo {
 	description: string;
 	available: boolean;
 	note: string | null;
+}
+
+/** One model on the model gateway's menu: what a module game's `model` setting names. */
+export interface GatewayModel {
+	/** `test` is always there; the others come from the server's `BOTSHOT_LLM_MENU`
+	 *  (or `configured` for a single `BOTSHOT_LLM_MODEL`). */
+	id: string;
+	label: string;
+	available: boolean;
+	/** Why it is not available, in words. */
+	note: string | null;
+	/** Whether games use it when their settings name none. */
+	default: boolean;
+	/** US dollars per million tokens, when the endpoint publishes prices. */
+	input_price: number | null;
+	output_price: number | null;
 }
 
 export interface HouseTraderInfo {

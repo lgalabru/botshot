@@ -125,9 +125,15 @@ impl Slot {
             registry,
             archive,
         });
-        // A replay starts from a snapshot, and so does what follows a restart.
+        // A replay starts from a snapshot, and so does what follows a restart. A finished or
+        // cancelled match's replay is already complete: a snapshot appended at a later restart
+        // (with no document) would stretch it to the restart and end it on an empty screen.
         {
             let state = slot.state();
+            if matches!(state.phase, Phase::Finished | Phase::Cancelled) {
+                drop(state);
+                return slot;
+            }
             let mut feed = lock(&slot.feed);
             let snapshot = Outgoing::Snapshot {
                 public: Arc::new(slot.view(&state)),

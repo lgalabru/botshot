@@ -12,5 +12,5 @@
 		"skipLibCheck": true,
 		"resolveJsonModule": true
 	},
-	"include": ["src", "test", "../web/src/lib/api/types.ts"]
+	"include": ["src", "test", "../web/src/lib/api/types.ts", "../web/e2e/fonts.ts"]
 }

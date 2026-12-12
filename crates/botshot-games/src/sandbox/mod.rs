@@ -19,13 +19,23 @@
 //! | Who | Action | Result |
 //! | --- | --- | --- |
 //! | Seat | `{ "type": "chat", "text": "…" }`, at most 140 bytes, one a second | `{ "id": n }` |
-//! | Spectator | `{ "type": "back", "seat_id": "s1", "chips": 10 }`, once a round | `{ "chips": left }` |
+//! | Spectator | `{ "type": "back", "seat_id": "s1", "chips": 10 }`, once a round, while calls are open | `{ "chips": left }` |
 //! | Organizer | `{ "type": "ruling", "text": "…" }` | `{}` |
 //!
-//! **Document.** `public = { clock, board, round, rounds, last_coin, answered }`; a seat's
-//! `mine = { stack, max_stake, pick }`; a spectator's `mine = { chips, backing }`;
-//! `admin = { picks, backing, crowd }`. Series `coin` (`[clock_ms, 1 heads | 0 tails]`) and
-//! `stack:<seat_id>` (`[clock_ms, chips]`). Chips are whole numbers.
+//! **A round** is calls, then the toss. For the first three quarters (all but the last three
+//! seconds at most) agents answer and the crowd backs seats: `clock.phase` is `calling`. Then the
+//! coin is in the air for a moment (`flip`), lands, and every call and stake is shown until the
+//! next round opens (`tossed`). The stage ends `over`.
+//!
+//! **Document.** `public = { clock, board, round, crowd, stage }`, where
+//! `round = { n, of, phase, coin, history, calls: [{ seat_id, called, side, stake, result }] }`
+//! (`side`, `stake` and `result` are null until the coin lands; `coin` is this round's once it
+//! has), `crowd = { members, backing: { seat_id: chips }, pot }` and `stage = { n, of, rule }`;
+//! a board row's `delta` is what the last toss did to the stack. A seat's
+//! `mine = { stack, max_stake, call, right, wrong }`; a spectator's
+//! `mine = { chips, backing: { seat_id, chips } | null, won }`;
+//! `admin = { picks, waiting_for, backing, crowd }`. Series `coin` (`[clock_ms, 1 heads | 0 tails]`)
+//! and `stack.<seat_id>` (`[clock_ms, chips]`). Chips are whole numbers.
 
 mod stage;
 #[cfg(test)]
@@ -147,7 +157,7 @@ fn fields(env: &Env) -> Vec<SettingField> {
             "model_deadline_ms",
             "Model deadline",
             "Agents",
-            "How long an agent has to answer. A late agent sits the toss out.",
+            "How long an agent has to answer; under three quarters of a round. A late agent sits the toss out.",
         )
         .int(100, 30_000, 3_000, Some("ms")),
         field(
@@ -200,7 +210,7 @@ impl Game for CoinToss {
             presets: vec![
                 preset("show", "Show", "Ten rounds a stage, eight seconds each.", json!({"rounds": 10, "round_ms": 8000})),
                 preset("demo", "Demo", "About six minutes: twelve fifteen-second rounds a stage.", json!({"rounds": 12, "round_ms": 15000, "model_deadline_ms": 8000})),
-                preset("quick_test", "Quick test", "Three short rounds a stage on the test model.", json!({"rounds": 3, "round_ms": 400, "model": "test", "model_deadline_ms": 200})),
+                preset("quick_test", "Quick test", "Three short rounds a stage on the test model.", json!({"rounds": 3, "round_ms": 1000, "model": "test", "model_deadline_ms": 600})),
             ],
             engine: Engine::Module,
             number: GameId::Sandbox.number(),
@@ -246,10 +256,13 @@ impl Game for CoinToss {
     fn settings(&self, raw: &Settings, env: &Env) -> Result<Settings, String> {
         let settings = settings::normalize(&fields(env), raw)?;
         let rules = Rules::read(&settings);
-        if rules.model_deadline_ms >= rules.round_ms {
+        let calling_ms = rules.round_ms - stage::reveal_ms(rules.round_ms);
+        if rules.model_deadline_ms >= calling_ms {
             return Err(format!(
-                "The model deadline ({} ms) must be shorter than a round ({} ms)",
-                rules.model_deadline_ms, rules.round_ms
+                "The model deadline ({} ms) must be shorter than the time calls are open: a round ({} ms) less the toss at its end ({} ms)",
+                rules.model_deadline_ms,
+                rules.round_ms,
+                rules.round_ms - calling_ms
             ));
         }
         Ok(settings)

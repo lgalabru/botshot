@@ -57,8 +57,9 @@ impl Build {
 
 /// What this build is, in one line. Shown on the status page so nobody mistakes a test
 /// deployment for a running competition.
-pub const STAGE: &str = "Control plane and match engine: Fine Print and the first stage of Stop \
-     Hunt, on the markets registered at start-up. No on-chain part, crowd or wallet sign-in yet.";
+pub const STAGE: &str = "Control plane and match engine: Fine Print, the first stage of Stop \
+     Hunt and the module games compiled in, on the markets registered at start-up. Play money; \
+     no on-chain part.";
 
 /// The status page's data, and the body of `GET /api/status`.
 #[derive(Debug, Clone, Serialize)]

@@ -39,6 +39,20 @@ took nine to ten minutes end to end on the 32-CPU build machine. Later builds re
 from a cache stored beside the image, until `Cargo.lock` or a crate manifest changes: those
 deploys took three to four minutes.
 
+## Putting recorded runs on the service
+
+The [harness](../apps/harness/README.md) records whole matches locally. To replay them on the
+deployed service:
+
+```
+infra/publish-runs.sh     # copies every run's match into the service's match bucket
+infra/deploy.sh           # a new instance reads the bucket when it starts
+```
+
+Each run folder holds its match in the layout the server restores from, so nothing is converted.
+The runs then appear on the service's "Recorded runs" page with their replay and their video.
+The model key the harness used is not part of a run and is not on the service.
+
 To try the image without deploying:
 
 ```

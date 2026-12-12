@@ -3,7 +3,7 @@
 	// a scrubber with markers at the moments that matter, keyboard control (space, arrows,
 	// Home/End), and a link to the current moment. Works for arena and module games alike, since
 	// both are just feed messages through the same reducer.
-	import { onDestroy } from 'svelte';
+	import { onDestroy, untrack } from 'svelte';
 	import { admin, describeFailure, getReplay } from '../api/client.ts';
 	import type { GameInfo, MatchView } from '../api/types.ts';
 	import ErrorBox from '../components/ErrorBox.svelte';
@@ -69,11 +69,23 @@
 
 	function switchTier(next: 'public' | 'admin') {
 		if (next === tier) return;
-		const at = feed?.position ?? 0;
-		const playing = feed?.playing ?? false;
+		// Before the first tier has loaded, keep what the link asked for.
+		const at = feed?.position ?? start;
+		const playing = feed?.playing ?? autoplay;
 		tier = next;
-		load(next, at, feed?.speed ?? 1, playing);
+		load(next, at, feed?.speed ?? speed, playing);
 	}
+
+	// The organizer check usually answers after the player has started on the public tier: a link
+	// that asked for the admin tier switches once it does, from where playback has got to.
+	// svelte-ignore state_referenced_locally
+	let wantsAdmin = adminTier;
+	$effect(() => {
+		if (wantsAdmin && organizer) {
+			wantsAdmin = false;
+			untrack(() => switchTier('admin'));
+		}
+	});
 
 	function key(event: KeyboardEvent) {
 		if (!feed || broadcast) return;
@@ -169,6 +181,8 @@
 	}
 	.broadcast {
 		height: 100%;
+		min-height: 0;
+		grid-template-rows: minmax(0, 1fr);
 	}
 	.controls {
 		display: flex;

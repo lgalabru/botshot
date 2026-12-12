@@ -65,9 +65,17 @@ export async function startServer(runDir: string, log: Log): Promise<ServerHandl
 	const adminKey = randomBytes(24).toString('hex');
 	redact(adminKey);
 	redact(process.env.BOTSHOT_LLM_API_KEY);
+	// The endpoint is private too: its URL and host stay out of server.log and the summary.
+	redact(process.env.BOTSHOT_LLM_URL);
+	if (process.env.BOTSHOT_LLM_URL) redact(URL.parse(process.env.BOTSHOT_LLM_URL)?.hostname);
 	const env: Record<string, string> = {};
 	for (const [k, v] of Object.entries(process.env)) if (v !== undefined && PASS_THROUGH.test(k)) env[k] = v;
-	Object.assign(env, { PORT: String(port), BOTSHOT_DATA_DIR: dataDir, BOTSHOT_ADMIN_KEY: adminKey });
+	// The server copies each finished match to its archive directory in the layout a deployed
+	// server restores from. Kept in the run folder, it is what `infra/publish-runs.sh` uploads
+	// so that the run can be replayed on a deployed service.
+	const archiveDir = join(runDir, 'archive');
+	mkdirSync(archiveDir, { recursive: true });
+	Object.assign(env, { PORT: String(port), BOTSHOT_DATA_DIR: dataDir, BOTSHOT_ARCHIVE_DIR: archiveDir, BOTSHOT_ADMIN_KEY: adminKey });
 	if (haveWeb) env.BOTSHOT_WEB_DIR = webDir;
 	env.RUST_LOG ??= 'info';
 	const passed = Object.keys(env).filter((k) => k.startsWith('BOTSHOT_LLM_')).map((k) => k.replace('BOTSHOT_LLM_', ''));
@@ -97,7 +105,8 @@ export async function startServer(runDir: string, log: Log): Promise<ServerHandl
 		stop: async () => {
 			if (exited) return;
 			child.kill('SIGTERM');
-			const timer = setTimeout(() => child.kill('SIGKILL'), 5000);
+			// Long enough for the archive to take the run's video before the server is killed.
+			const timer = setTimeout(() => child.kill('SIGKILL'), 30_000);
 			await child.exited;
 			clearTimeout(timer);
 			await Bun.sleep(100);

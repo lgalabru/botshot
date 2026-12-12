@@ -442,7 +442,8 @@ export function runSandbox(m: MockMatch): void {
 					if (phase !== 'calling') throw fail.conflict('Backing closes when calls close.');
 					const p = players.find((x) => x.id === action.seat_id);
 					if (!p || p.out) throw fail.badRequest('Back a seat that is still in.');
-					const amount = Math.round(Number(action.amount));
+					// `chips`, as the real game takes it; `amount` is the mock's older name.
+					const amount = Math.round(Number(action.chips ?? action.amount));
 					if (!Number.isFinite(amount) || amount < 1 || amount > b.balance) throw fail.badRequest(`Back with 1 to ${fmt(b.balance)} chips.`);
 					b.backing = { seat_id: p.id, amount };
 					event('backed', `${b.name} backs ${p.name}.`, p.id, { from: b.name, amount });
@@ -458,6 +459,7 @@ export function runSandbox(m: MockMatch): void {
 					publish();
 					return { ok: true };
 				}
+				case 'ruling':
 				case 'announce': {
 					if (actor.kind !== 'organizer') throw fail.forbidden('Only the organizer makes rulings.');
 					const text = String(action.text ?? '').trim().slice(0, 200);

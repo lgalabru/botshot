@@ -37,7 +37,11 @@ export function resultHeadline(m: MatchView): string {
 		if (top) return `${name(top.seat_id)} wins${top.headline ? ` · ${top.headline}` : ''}`;
 	}
 	const winner = m.standings.find((s) => s.rank === 1);
-	if (winner) return `${name(winner.seat_id)} wins · ${winner.points} pts`;
+	if (winner) {
+		// Stop Hunt's points are rounds won; Fine Print's are heat points.
+		const what = m.game === 'stop_hunt' ? `${winner.points} round${winner.points === 1 ? '' : 's'} won` : `${winner.points} pts`;
+		return `${name(winner.seat_id)} wins · ${what}`;
+	}
 	if (m.phase === 'finished') return 'Finished';
 	return 'Not finished';
 }

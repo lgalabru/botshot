@@ -13,7 +13,9 @@ single-page app that `botshot-server` serves from `apps/web/build`. The HTTP and
   `BOTSHOT_ADMIN_KEY` is set; also `BOTSHOT_MOCK_PORT`, `BOTSHOT_MOCK_SPEED`). Fixture data, not an engine.
 - `bun run check` type-checks; `bun run build` writes `build/`; `bun run test` runs the unit tests.
 - `bun run e2e` builds, starts the mock on :4180 and plays a full Fine Print match and a Stop Hunt
-  bracket in Chromium (`bunx playwright install chromium` once). Point it at a real server with
+  bracket in Chromium (`bunx playwright install chromium` once). Chromium is pointed at the
+  DejaVu fonts in `node_modules` (`e2e/fonts.ts`, shared with the harness), so it runs on a
+  machine with no system fonts; `FONTCONFIG_FILE` overrides it. Point it at a real server with
   `BOTSHOT_E2E_URL` and `BOTSHOT_E2E_ADMIN_KEY`; `BOTSHOT_E2E_STAGE_TIMEOUT_MS` bounds each stage
   and `BOTSHOT_E2E_SHOTS=<dir>` saves screenshots of each screen in both themes. Against a real
   server the matches run at the pace of its "Short rehearsal" preset, about four minutes in all;

@@ -25,10 +25,18 @@ function duration(ms: number): string {
 function tokens(run: RunSummary): string {
 	const w = run.model_usage?.writer;
 	const writer = w ? w.prompt_tokens + w.completion_tokens : 0;
-	const m = run.model_usage?.match as { tokens?: number } | null;
+	const m = run.model_usage?.match as { tokens?: number; calls?: number; cost_usd?: number | null } | null;
 	const match = typeof m?.tokens === 'number' ? m.tokens : 0;
-	const cost = w?.cost_usd != null ? ` · $${w.cost_usd.toFixed(4)}` : '';
-	return `${(writer + match).toLocaleString('en-US')} tokens${cost}`;
+	const priced = w?.cost_usd != null || m?.cost_usd != null;
+	const cost = priced ? ` · $${((w?.cost_usd ?? 0) + (m?.cost_usd ?? 0)).toFixed(4)}` : '';
+	const calls = m?.calls ? `${m.calls.toLocaleString('en-US')} model calls · ` : '';
+	return `${calls}${(writer + match).toLocaleString('en-US')} tokens${cost}`;
+}
+
+/** The model the match's agents used: the setting the server kept, else the option asked for. */
+function modelOf(run: RunSummary): string | null {
+	const set = (run.settings as { model?: unknown } | null)?.model;
+	return typeof set === 'string' ? set : run.options.model;
 }
 
 function checkCounts(run: RunSummary): string {
@@ -60,7 +68,7 @@ export function renderGallery(runs: GalleryRun[]): string {
 			return `<article class="run ${s.passed ? 'pass' : 'fail'}">
   ${media}
   <div class="meta">
-    <div class="top"><span class="badge">${s.passed ? 'PASS' : 'FAIL'}</span> <a href="${esc(run.path)}/summary.json">${esc(s.started_at.replace('T', ' ').slice(0, 19))}</a> · ${esc(s.preset)}</div>
+    <div class="top"><span class="badge">${s.passed ? 'PASS' : 'FAIL'}</span> <a href="${esc(run.path)}/summary.json">${esc(s.started_at.replace('T', ' ').slice(0, 19))}</a> · ${esc(s.preset)}${modelOf(s) ? ` · model ${esc(modelOf(s)!)}` : ''}</div>
     <p class="headline">${esc(s.headline)}</p>
     <p class="facts">${duration(s.durations.total_ms)} · ${s.options.seats} seats · crowd ${s.options.crowd} · ${esc(tokens(s))} · ${checkCounts(s)}</p>
     ${failed.length ? `<ul class="failed">${failed.map((c) => `<li><b>${esc(c.name)}</b>: ${esc(c.message.length > 220 ? `${c.message.slice(0, 220)}…` : c.message)}</li>`).join('')}</ul>` : ''}

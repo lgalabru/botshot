@@ -1,7 +1,7 @@
 // The checks every game must pass. Each returns pass, fail or skip with a message; a skip is for
 // something the server under test does not offer yet (a replay route), never for a failure.
 
-import type { AnyMatchAdminView, AnyFeedMessage } from './contract.ts';
+import type { MatchAdminView, FeedMessage } from './contract.ts';
 import type { ChainCheck } from './record.ts';
 import type { PageProblems } from './recorder.ts';
 import type { CheckResult } from './scenario.ts';
@@ -11,12 +11,12 @@ const pass = (name: string, message: string): CheckResult => ({ name, status: 'p
 const fail = (name: string, message: string): CheckResult => ({ name, status: 'fail', message });
 const skip = (name: string, message: string): CheckResult => ({ name, status: 'skip', message });
 
-export function checkFinished(final: AnyMatchAdminView | null): CheckResult {
+export function checkFinished(final: MatchAdminView | null): CheckResult {
 	if (!final) return fail('finished', 'the match was never created or could not be read');
 	return final.phase === 'finished' ? pass('finished', `finished after ${final.stage_count} stage(s)`) : fail('finished', `ended in phase ${final.phase}`);
 }
 
-export function checkWinner(final: AnyMatchAdminView | null, seatName: (id: string) => string): CheckResult {
+export function checkWinner(final: MatchAdminView | null, seatName: (id: string) => string): CheckResult {
 	const standings = final?.standings ?? [];
 	if (standings.length === 0) return fail('winner', 'no standings');
 	const top = standings.filter((s) => s.rank === 1);
@@ -24,7 +24,7 @@ export function checkWinner(final: AnyMatchAdminView | null, seatName: (id: stri
 	return pass('winner', `rank 1: ${top.map((s) => seatName(s.seat_id)).join(', ')}`);
 }
 
-export function checkRecord(chain: ChainCheck | null, final: AnyMatchAdminView | null): CheckResult {
+export function checkRecord(chain: ChainCheck | null, final: MatchAdminView | null): CheckResult {
 	if (!chain) return fail('record_chain', 'the record could not be downloaded');
 	if (!chain.ok) return fail('record_chain', chain.error ?? 'does not verify');
 	const head = final?.record_head;
@@ -63,34 +63,54 @@ export function checkPage(problems: (PageProblems & { pov: PageProblems | null }
 
 export interface ParsedReplay {
 	header: { messages?: number; tier?: string; duration_ms?: number } | null;
-	messages: AnyFeedMessage[];
+	messages: FeedMessage[];
 }
 
 export function parseReplay(text: string): ParsedReplay {
 	const lines = text.split('\n').filter((l) => l.trim());
 	if (!lines.length) return { header: null, messages: [] };
 	const header = JSON.parse(lines[0]!);
-	return { header, messages: lines.slice(1).map((l) => (JSON.parse(l) as { msg: AnyFeedMessage }).msg) };
+	return { header, messages: lines.slice(1).map((l) => (JSON.parse(l) as { msg: FeedMessage }).msg) };
 }
 
-/** The replay must hold everything the public feed delivered while the harness watched. A
- *  snapshot is per connection, so it is left out of the comparison. */
-export function checkReplay(replay: ParsedReplay | null, publicKept: AnyFeedMessage[]): CheckResult {
+/** JSON with object keys sorted: the replay is stored with sorted keys, the feed is not. */
+export function canonical(value: unknown): string {
+	if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
+	if (value && typeof value === 'object') {
+		const entries = Object.entries(value as Record<string, unknown>).filter(([, v]) => v !== undefined);
+		return `{${entries.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([k, v]) => `${JSON.stringify(k)}:${canonical(v)}`).join(',')}}`;
+	}
+	return JSON.stringify(value);
+}
+
+/** The replay must hold everything the public feed delivered while the harness watched, in the
+ *  same order. `seq` is numbered per connection and the replay is its own stream, so messages are
+ *  compared by content without it; a snapshot is per connection, so it is left out. */
+export function checkReplay(replay: ParsedReplay | null, publicKept: FeedMessage[]): CheckResult {
 	if (!replay) return skip('replay', 'the server has no replay route');
 	if (!replay.header) return fail('replay', 'empty replay');
 	if (typeof replay.header.messages === 'number' && replay.header.messages !== replay.messages.length) {
 		return fail('replay', `header says ${replay.header.messages} messages, the file has ${replay.messages.length}`);
 	}
-	const seqOf = (m: AnyFeedMessage) => ('seq' in m && typeof m.seq === 'number' && m.type !== 'snapshot' ? m.seq : null);
-	const ours = publicKept.map(seqOf).filter((s): s is number => s !== null);
+	const key = (m: FeedMessage): string | null => {
+		if (m.type === 'snapshot') return null;
+		const { seq: _, ...rest } = m as FeedMessage & { seq?: number };
+		return canonical(rest);
+	};
+	const ours = publicKept.map(key).filter((k): k is string => k !== null);
 	if (!ours.length) return fail('replay', 'the public feed delivered nothing to compare');
-	const lo = Math.min(...ours);
-	const hi = Math.max(...ours);
-	const theirs = replay.messages.map(seqOf).filter((s): s is number => s !== null && s >= lo && s <= hi);
-	const set = new Set(theirs);
-	const missing = ours.filter((s) => !set.has(s));
-	if (missing.length || theirs.length !== ours.length) {
-		return fail('replay', `public feed delivered ${ours.length} messages in seq ${lo}..${hi}, the replay has ${theirs.length} there${missing.length ? `; missing seq ${missing.slice(0, 5).join(', ')}` : ''}`);
+	const theirs = replay.messages.map(key).filter((k): k is string => k !== null);
+	// Ours must be a subsequence of theirs: the replay may hold more (it began before we connected).
+	let at = 0;
+	let missing = 0;
+	let firstMissing: string | null = null;
+	for (const k of ours) {
+		const found = theirs.indexOf(k, at);
+		if (found < 0) {
+			missing++;
+			firstMissing ??= k.slice(0, 120);
+		} else at = found + 1;
 	}
-	return pass('replay', `${replay.messages.length} messages; the ${ours.length} the public feed delivered all match`);
+	if (missing) return fail('replay', `${missing} of the ${ours.length} messages the public feed delivered are not in the replay in order; first: ${firstMissing}`);
+	return pass('replay', `${replay.messages.length} messages; the ${ours.length} the public feed delivered are all in it, in order`);
 }

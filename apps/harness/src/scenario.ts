@@ -2,8 +2,8 @@
 // says how to set up a match of its game and what to check; the runner (run.ts) does the rest:
 // the server, the match lifecycle, feeds, the crowd, puppets, recording, common checks, artefacts.
 
-import type { Api, AnyCatalog } from './api.ts';
-import type { AnyGameInfo, AnyMatchAdminView, AnyMatchView, Json, PendingDoc, Settings } from './contract.ts';
+import type { Api } from './api.ts';
+import type { Catalog, Doc, GameInfo, Json, MatchAdminView, MatchView, Settings } from './contract.ts';
 import type { Feed } from './feed.ts';
 import type { Llm } from './llm.ts';
 import type { Log } from './log.ts';
@@ -37,24 +37,28 @@ export interface SimSeat {
 
 export interface Ctx {
 	api: Api;
-	catalog: AnyCatalog;
-	game: AnyGameInfo;
+	catalog: Catalog;
+	game: GameInfo;
 	opts: RunOptions;
 	rng: Rng;
 	llm: Llm | null;
 	log: Log;
 	matchId: string;
+	/** The match settings the scenario asked for. */
+	settings: Settings;
 	joinCode: string | null;
 	seats: SimSeat[];
 	/** The public feed the runner records. */
 	feed: Feed;
 	/** The latest organizer view. */
-	admin(): Promise<AnyMatchAdminView>;
+	admin(): Promise<MatchAdminView>;
+	/** The downloaded match record, one entry per frame; filled in before `checks` runs. */
+	record: { seq: number; kind: string; visibility: string; body: Json }[];
 	/** Scenario-specific numbers and notes that go into summary.json under `scenario`. */
 	notes: Record<string, Json>;
 	sleep(ms: number): Promise<void>;
 	/** Resolves when the match reaches one of these phases; rejects after the timeout. */
-	untilPhase(phases: string[], timeoutMs: number): Promise<AnyMatchAdminView>;
+	untilPhase(phases: string[], timeoutMs: number): Promise<MatchAdminView>;
 	/** True once the match is finished or cancelled, or the run is stopping. */
 	done(): boolean;
 }
@@ -63,8 +67,8 @@ export interface Ctx {
 export interface SpectatorView {
 	spectator_id: string;
 	name: string;
-	match: AnyMatchView | null;
-	doc: PendingDoc | null;
+	match: MatchView | null;
+	doc: Doc | null;
 	/** The spectator's own part of the doc (its balance, its stakes). */
 	mine: Json | null;
 	rng: Rng;
@@ -99,7 +103,7 @@ export interface PuppetCtx {
 
 /** A moment worth a still: the runner asks on every public feed message and phase change. */
 export type MomentEvent =
-	| { kind: 'phase'; phase: string; stage: number; match: AnyMatchView }
+	| { kind: 'phase'; phase: string; stage: number; match: MatchView }
 	| { kind: 'feed'; msg: { type: string; [k: string]: unknown } };
 
 export interface CheckResult {
@@ -115,7 +119,7 @@ export interface Scenario {
 	defaultSeats: number;
 	defaultCrowd: number;
 	/** The match settings for a preset. */
-	settings(opts: RunOptions, catalog: AnyCatalog, game: AnyGameInfo): Settings;
+	settings(opts: RunOptions, catalog: Catalog, game: GameInfo): Settings;
 	/** Fills the seats and writes the first stage's entries. Registration is open. */
 	setup(ctx: Ctx): Promise<void>;
 	/** Runs in intermission after each stage, before the runner locks the next one. */
@@ -129,7 +133,7 @@ export interface Scenario {
 	/** When to take the poster after the middle stage starts. */
 	posterDelayMs?(settings: Settings): number;
 	/** Extra checks, run after the match ends with everything the run collected. */
-	checks?(ctx: Ctx, final: AnyMatchAdminView): Promise<CheckResult[]>;
+	checks?(ctx: Ctx, final: MatchAdminView): Promise<CheckResult[]>;
 	/** A one-line headline for the gallery, from the final match. */
-	headline?(final: AnyMatchAdminView): string;
+	headline?(final: MatchAdminView): string;
 }

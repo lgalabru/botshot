@@ -18,7 +18,7 @@
 	import Moments from '../generic/Moments.svelte';
 	import type { LiveProps } from '../types.ts';
 	import CoinFlip from './CoinFlip.svelte';
-	import { readMine, readPublic, type Side } from './view.ts';
+	import { readMine, readPublic } from './view.ts';
 
 	let { match, doc, viewer, act, replay, seatName, rate, broadcast }: LiveProps = $props();
 
@@ -38,23 +38,17 @@
 	const controls = $derived(!replay && !broadcast && match.phase === 'running');
 	const me = $derived(mine?.kind === 'seat' ? mine : null);
 	const fan = $derived(mine?.kind === 'spectator' ? mine : null);
-	let stake = $state(0);
 	let backSeat = $state('');
-	let backAmount = $state(25);
+	let backAmount = $state(10);
 	let say = $state('');
 	let announce = $state('');
-	// A sensible stake to start from: a fifth of the stack, kept in range as it changes.
-	$effect(() => {
-		if (me && (stake <= 0 || stake > me.stack)) stake = Math.max(1, Math.round(me.stack * 0.2));
-	});
 	const inSeats = $derived(board.filter((r) => r.status !== 'out').map((r) => r.seat_id));
 
-	async function call(side: Side) {
-		await act({ type: 'call', side, stake });
-	}
+	// The game's actions (crates/botshot-games/src/sandbox/mod.rs): seats chat, the crowd backs
+	// a seat while calls are open, the organizer posts a ruling. The agents make the calls.
 	async function back(event: SubmitEvent) {
 		event.preventDefault();
-		if (backSeat) await act({ type: 'back', seat_id: backSeat, amount: backAmount });
+		if (backSeat) await act({ type: 'back', seat_id: backSeat, chips: backAmount });
 	}
 	async function chatSend(event: SubmitEvent) {
 		event.preventDefault();
@@ -68,11 +62,20 @@
 		const text = announce.trim();
 		if (!text) return;
 		announce = '';
-		await act({ type: 'announce', text });
+		await act({ type: 'ruling', text });
 	}
 
 	const name = (id: string | null) => seatName(id);
 	const running = $derived(match.phase !== 'paused');
+	// The crawl's tag: LIVE only while a stage runs.
+	const tag = $derived(replay ? 'REPLAY' : match.phase === 'running' || match.phase === 'paused' ? 'LIVE' : match.phase === 'finished' ? 'FINAL' : 'LATEST');
+	const flipping = $derived(phase === 'flip');
+	// The crowd's chips on each seat still in, this round: bars against the biggest.
+	const backingRows = $derived.by(() => {
+		const rows = board.filter((r) => r.status !== 'out').map((r) => ({ id: r.seat_id, chips: pub.crowd.backing[r.seat_id] ?? 0 }));
+		const top = Math.max(1, ...rows.map((r) => r.chips));
+		return rows.map((r) => ({ ...r, share: r.chips / top }));
+	});
 </script>
 
 <div class={['table', { broadcast }]}>
@@ -102,7 +105,7 @@
 
 		<div class="center">
 			<div class="coin-wrap">
-				<CoinFlip coin={pub.round.coin} spinning={phase === 'flip'} size={broadcast ? 190 : 150} />
+				<CoinFlip coin={pub.round.coin} spinning={flipping} size={broadcast ? 170 : 150} />
 				<div class="commit tiny">
 					{#if pub.round.coin && pub.round.salt}
 						opened: {pub.round.coin}:{pub.round.salt}
@@ -130,6 +133,19 @@
 			<div class="history" aria-label="Coins so far">
 				{#each pub.round.history as h, i (i)}<span class={['h', h]}>{h === 'heads' ? 'H' : 'T'}</span>{/each}
 			</div>
+			{#if backingRows.length}
+				<section class="panel backing" aria-label="The crowd's chips on each seat this round">
+					<h3>Crowd behind each seat <span class="pot num">{compact(pub.crowd.pot)} chips</span></h3>
+					{#each backingRows as row (row.id)}
+						<div class="brow">
+							<SeatAvatar seatId={row.id} size={18} />
+							<span class="bname">{name(row.id)}</span>
+							<span class="meter"><i style:width="{row.share * 100}%" style:background={seatColor(row.id)}></i></span>
+							<span class="bval num">{compact(row.chips)}</span>
+						</div>
+					{/each}
+				</section>
+			{/if}
 		</div>
 
 		<aside class="right">
@@ -144,25 +160,19 @@
 		</aside>
 	</div>
 
-	<Ticker items={timeline} mode="crawl" label="Latest" tag={replay ? 'REPLAY' : 'LIVE'} />
-	<Moments events={doc.events} seatName={name} />
+	<Ticker items={timeline} mode="crawl" label="Latest" {tag} />
+	<Moments events={doc.events} stage={doc.stage} seatName={name} />
 </div>
 
 {#if controls}
 	<section class="dock card" aria-label="Your moves">
 		{#if me}
 			<div class="block">
-				<h3>Your call <span class="muted small">stack {compact(me.stack)} · {me.right}/{me.right + me.wrong} right</span></h3>
+				<h3>Your agent <span class="muted small">stack {compact(me.stack)} · {me.right}/{me.right + me.wrong} right</span></h3>
 				{#if me.out}
 					<p class="muted">Your seat is out. Watch the rest of the table.</p>
 				{:else}
-					<div class="row">
-						<label class="stake-field">Stake <input type="number" min="1" max={me.stack} bind:value={stake} /></label>
-						{#each [0.1, 0.25, 0.5] as f (f)}<button class="small" onclick={() => (stake = Math.max(1, Math.round(me.stack * f)))}>{f * 100}%</button>{/each}
-						<button class="primary" disabled={!calling} onclick={() => call('heads')}>Heads</button>
-						<button class="primary" disabled={!calling} onclick={() => call('tails')}>Tails</button>
-					</div>
-					<p class="tiny muted">{me.call ? `You called ${me.call.side} for ${compact(me.call.stake)}. Call again to change it.` : calling ? 'Call before the window closes, or your entry calls for you.' : 'Calls open with the next round.'}</p>
+					<p class="small">{me.call ? `Your agent called ${me.call.side} for ${compact(me.call.stake)}.` : calling ? 'Your agent is deciding: it follows your brief.' : 'Your agent calls again when the next round opens.'}</p>
 				{/if}
 				<form class="row" onsubmit={chatSend}>
 					<input aria-label="Say something at the table" maxlength="140" placeholder="Say something at the table" bind:value={say} />
@@ -180,18 +190,15 @@
 					<label class="stake-field">Chips <input type="number" min="1" max={fan.balance} bind:value={backAmount} /></label>
 					<button type="submit" class="primary" disabled={!calling || !backSeat}>Back</button>
 				</div>
-				<p class="tiny muted">{fan.backing ? `You back ${name(fan.backing.seat_id)} with ${compact(fan.backing.amount)}.` : 'If your seat calls the coin right, you win what you staked.'}</p>
+				<p class="tiny muted">{fan.backing ? `You back ${name(fan.backing.seat_id)} with ${compact(fan.backing.amount)}.` : calling ? 'If your seat calls the coin right, you win what you staked. Once a round.' : 'Backing opens with the next round.'}</p>
 			</form>
 		{:else if viewer.tier === 'admin'}
 			<div class="block">
 				<h3>Organizer</h3>
-				<div class="row">
-					<button disabled={!calling} onclick={() => act({ type: 'flip_now' })}>Flip now</button>
-					<form class="row grow-row" onsubmit={announceSend}>
-						<input aria-label="Announcement" maxlength="200" placeholder="Make a ruling or an announcement" bind:value={announce} />
-						<button type="submit" class="small">Announce</button>
-					</form>
-				</div>
+				<form class="row grow-row" onsubmit={announceSend}>
+					<input aria-label="Ruling" maxlength="200" placeholder="Post a ruling to the table" bind:value={announce} />
+					<button type="submit" class="small">Post ruling</button>
+				</form>
 			</div>
 		{:else}
 			<p class="muted small">Join the crowd above to back seats with play chips.</p>
@@ -274,6 +281,15 @@
 	.broadcast .right {
 		max-height: none;
 	}
+	.broadcast .grid {
+		grid-template-rows: minmax(0, 1fr);
+		overflow: hidden;
+	}
+	.broadcast .left,
+	.broadcast .right,
+	.broadcast .center {
+		overflow: hidden;
+	}
 	.stats {
 		display: grid;
 		grid-template-columns: 1fr 1fr;
@@ -340,6 +356,15 @@
 			transform 0.3s,
 			opacity 0.3s;
 	}
+	.broadcast .calls {
+		gap: 0.45rem;
+	}
+	.broadcast .call {
+		width: 5.3rem;
+	}
+	.broadcast .who {
+		font-size: 0.8rem;
+	}
 	.call.won {
 		box-shadow: 0 0 0 1px var(--up), 0 0 18px color-mix(in srgb, var(--up) 35%, transparent);
 		transform: translateY(-3px);
@@ -392,6 +417,53 @@
 	.h.tails {
 		background: #c3cad6;
 		color: #1f252e;
+	}
+	.backing {
+		width: 100%;
+		display: grid;
+		gap: 0.3rem;
+	}
+	.backing h3 {
+		display: flex;
+		justify-content: space-between;
+	}
+	.pot {
+		color: var(--gold);
+		letter-spacing: 0;
+	}
+	.brow {
+		display: grid;
+		grid-template-columns: auto 8.5rem minmax(0, 1fr) 3rem;
+		align-items: center;
+		gap: 0.5rem;
+		font-size: 0.8rem;
+	}
+	.bname {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		font-weight: 650;
+	}
+	.meter {
+		height: 0.6rem;
+		border-radius: 999px;
+		background: color-mix(in srgb, var(--text) 8%, transparent);
+		overflow: hidden;
+	}
+	.meter i {
+		display: block;
+		height: 100%;
+		border-radius: inherit;
+		transition: width 0.6s ease-out;
+	}
+	.bval {
+		text-align: right;
+		color: var(--text-2);
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.meter i {
+			transition: none;
+		}
 	}
 	.peek {
 		font-size: 0.75rem;

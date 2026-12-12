@@ -189,7 +189,7 @@ mod tests {
             system: "s".into(),
             messages: Vec::new(),
             schema: Some(
-                json!({"type": "object", "required": ["n"], "properties": {"n": {"type": "integer", "minimum": 0, "maximum": 9}}}),
+                json!({"type": "object", "additionalProperties": false, "required": ["n"], "properties": {"n": {"type": "integer", "minimum": 0, "maximum": 9}}}),
             ),
             schema_name: "n".into(),
             max_tokens: 10,

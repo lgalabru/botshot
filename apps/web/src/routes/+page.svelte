@@ -128,6 +128,9 @@
 		{#if status}
 			Server {status.version}{status.revision ? ` (${status.revision.slice(0, 8)})` : ''} · {status.stage} · up {clock(status.uptime_seconds)}
 			· {status.runs_matches ? 'runs matches' : 'does not run matches'} · MTX {revision(status.mtx_revision)}
+			{#if status.models?.length}
+				· models{#each status.models as m, i (m.id)}{i ? ', ' : ' '}<span class={['model', { down: !m.available }]} title={m.note ?? (m.input_price != null ? `$${m.input_price} in / $${m.output_price} out per million tokens` : m.label)}>{m.id}{m.default ? ' (default)' : ''}</span>{/each}
+			{/if}
 			{#if status.admin_auth === 'open'}· <span class="open">organizer access open to anyone</span>{/if}
 		{:else if statusError}
 			Server status unavailable: {statusError}
@@ -326,5 +329,12 @@
 	}
 	.open {
 		color: var(--warn);
+	}
+	.model {
+		font-family: var(--mono, ui-monospace, monospace);
+	}
+	.model.down {
+		text-decoration: line-through;
+		opacity: 0.7;
 	}
 </style>

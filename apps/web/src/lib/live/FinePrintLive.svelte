@@ -15,6 +15,7 @@
 		slotColor,
 		turnProgress
 	} from './model.ts';
+	import { seatColor } from '../show/seats.ts';
 
 	let {
 		live,
@@ -22,7 +23,8 @@
 		match,
 		version,
 		epoch,
-		mySeatId = null
+		mySeatId = null,
+		broadcast = false
 	}: {
 		live: Live;
 		events: LiveEvent[];
@@ -30,9 +32,13 @@
 		version: number;
 		epoch: number;
 		mySeatId?: SeatId | null;
+		/** The 16:9 show layout: the frame around it already carries the standings and the ticker. */
+		broadcast?: boolean;
 	} = $props();
 
 	const MAX_ON_CHART = 4;
+	// On the broadcast the lines take the seat's own colour, the one the standings beside them use.
+	const lineColor = (id: SeatId, slot: number) => (broadcast ? seatColor(id) : slotColor(slot));
 	const uid = $props.id();
 
 	const seatKind = (id: SeatId) => match.seats.find((s) => s.id === id)?.kind;
@@ -88,7 +94,7 @@
 			const slot = slots.get(id);
 			if (slot == null) continue;
 			for (const a of arenasBySeat.get(id) ?? []) {
-				out.push({ label: `${seatName(match, id)} run ${a.run}`, color: slotColor(slot), dash: runDash(a.run), width: 2 });
+				out.push({ label: `${seatName(match, id)} run ${a.run}`, color: lineColor(id, slot), dash: runDash(a.run), width: 2 });
 			}
 		}
 		for (const row of baselines) {
@@ -130,7 +136,7 @@
 	}
 </script>
 
-<div class="fp">
+<div class={['fp', { broadcast }]}>
 	<div class="clock card" aria-label="Turn clock">
 		<div class="clock-main">
 			<span class="label">{live.segment_label}</span>
@@ -145,6 +151,7 @@
 	</div>
 
 	<div class="grid">
+		{#if !broadcast}
 		<section class="card board" aria-labelledby="{uid}-lb">
 			<h3 id="{uid}-lb">Leaderboard</h3>
 			<p class="tiny muted">Mean return across each seat’s runs; spread is best run minus worst. Baselines are for reference and not ranked.</p>
@@ -197,27 +204,37 @@
 			</div>
 			{#if board.length === 0}<p class="muted small">Waiting for the first step.</p>{/if}
 		</section>
+		{/if}
 
 		<section class="card equity" aria-labelledby="{uid}-eq">
 			<div class="spread">
 				<h3 id="{uid}-eq">Account value</h3>
+				{#if broadcast}
+					<span class="small seat-key">
+						{#each chosen as id (id)}
+							{@const slot = slots.get(id)}
+							{#if slot != null}<span class="run-key"><span class="swatch" style:background={lineColor(id, slot)} aria-hidden="true"></span>{seatName(match, id)}</span>{/if}
+						{/each}
+					</span>
+				{:else}
 				<span class="tiny muted runs-key">
 					{#each Array.from({ length: Math.min(runs, 4) }, (_, i) => i + 1) as r (r)}
 						<span class="run-key"><svg width="22" height="6" aria-hidden="true"><line x1="0" y1="3" x2="22" y2="3" stroke="currentColor" stroke-width="2" stroke-dasharray={runDash(r)?.join(' ') ?? ''} /></svg> run {r}</span>
 					{/each}
 					<span class="run-key"><svg width="22" height="6" aria-hidden="true"><line x1="0" y1="3" x2="22" y2="3" stroke="var(--reference)" stroke-width="1.5" stroke-dasharray="6 4" /></svg> baseline</span>
 				</span>
+				{/if}
 			</div>
-			<p class="tiny muted">Pick up to {MAX_ON_CHART} seats in the leaderboard. Colour is the seat; the line style is the run.</p>
+			{#if !broadcast}<p class="tiny muted">Pick up to {MAX_ON_CHART} seats in the leaderboard. Colour is the seat; the line style is the run.</p>{/if}
 			{#key epoch}
-				<Chart label="Account value of the chosen seats, every run, by step" series={equitySeries} getData={equityData} {version} height={240} yFormat={dollars} />
+				<Chart label="Account value of the chosen seats, every run, by step" series={equitySeries} getData={equityData} {version} height={broadcast ? 300 : 240} yFormat={dollars} legend={!broadcast} />
 			{/key}
 		</section>
 	</div>
 
 	<section class="card" aria-labelledby="{uid}-px">
-		<h3 id="{uid}-px">Price, one chart per run group</h3>
-		<p class="tiny muted">Every seat’s run {groups.length > 1 ? 'N' : '1'} trades the same market draw, so one price chart serves the whole group.</p>
+		<h3 id="{uid}-px">{broadcast ? 'Price' : 'Price, one chart per run group'}</h3>
+		{#if !broadcast}<p class="tiny muted">Every seat’s run {groups.length > 1 ? 'N' : '1'} trades the same market draw, so one price chart serves the whole group.</p>{/if}
 		<div class="prices">
 			{#each groups as [group, arenas] (group)}
 				{@const lead = arenas[0]}
@@ -229,7 +246,7 @@
 							series={[{ label: 'Mark', color: 'var(--text-2)', width: 1.5 }]}
 							getData={() => [lead.series.step, lead.series.mark]}
 							{version}
-							height={130}
+							height={broadcast ? 80 : 130}
 							yFormat={(v) => v.toFixed(2)}
 							legend={false}
 						/>
@@ -239,6 +256,7 @@
 		</div>
 	</section>
 
+	{#if !broadcast}
 	<div class="grid">
 		<section class="card" aria-labelledby="{uid}-sd">
 			{#if detailSeat}
@@ -286,6 +304,7 @@
 			<EventStream {events} {match} />
 		</section>
 	</div>
+	{/if}
 </div>
 
 <style>
@@ -297,6 +316,20 @@
 		display: grid;
 		grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
 		gap: 1rem;
+	}
+	.broadcast {
+		gap: 0.6rem;
+	}
+	.broadcast .grid {
+		grid-template-columns: minmax(0, 1fr);
+	}
+	.broadcast .card {
+		margin-top: 0;
+		padding: 0.6rem 0.9rem;
+	}
+	.broadcast .prices {
+		grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+		gap: 0.6rem;
 	}
 	.grid > .card + .card {
 		margin-top: 0;
@@ -376,6 +409,12 @@
 		display: flex;
 		flex-wrap: wrap;
 		gap: 0.7rem;
+	}
+	.seat-key {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.9rem;
+		font-weight: 600;
 	}
 	.run-key {
 		display: inline-flex;

@@ -38,14 +38,19 @@ bun run harness index                      # rebuild runs/index.html
 To use a model locally, load the variables in the same command:
 `set -a; . ~/.config/botshot/llm.env; set +a; bun run harness fine_print`. The key is sent only in
 the `Authorization` header, is passed to the server through its environment, and is scrubbed from
-every log line; it never reaches a file.
+every log line; it never reaches a file. The endpoint's URL and host are scrubbed the same way.
+Fine Print on a real model: `BOTSHOT_LLM_MODEL=deepseek/deepseek-v4-flash@none bun run harness
+fine_print --model configured` (in the same command as the variables). Without `@none` a model
+that reasons by default spends the 256-token output limit thinking and answers nothing.
 
 The started server gets a free port, a fresh data directory in the run folder and a random
 organizer key, and is stopped at the end (also on Ctrl-C).
 
-Chromium needs a font to fall back to and crashes without one. The harness depends on
-`dejavu-fonts-ttf` and points Chromium's fontconfig at it, so recording works on machines with no
-system fonts and looks the same everywhere. Set `FONTCONFIG_FILE` to use your own.
+Chromium needs a font to fall back to and crashes without one. The harness and the web app's
+Playwright tests share one answer, `apps/web/e2e/fonts.ts`: both packages depend on
+`dejavu-fonts-ttf`, and Chromium is pointed at a fontconfig file that knows only DejaVu, so
+recording works on machines with no system fonts and looks the same everywhere. Set
+`FONTCONFIG_FILE` to use your own.
 
 ## What a run does
 
@@ -68,7 +73,7 @@ system fonts and looks the same everywhere. Set `FONTCONFIG_FILE` to use your ow
 
 | File | What |
 | --- | --- |
-| `summary.json` | Game, preset, options, settings, seats with persona and every entry text, standings, per-stage results, model usage (the writer's calls, tokens and cost; the match's model calls, outcomes and latency from the record), crowd numbers, every feed's message count and gaps, every check, durations, the server's revision and binary hash |
+| `summary.json` | Game, preset, options, settings, seats with persona and every entry text, standings, per-stage results, model usage (the writer's calls, tokens and cost; the match's model calls, tokens, cost, outcomes and latency from the record's `model_call` frames), crowd numbers, every feed's message count and gaps, every check, durations, the server's revision and binary hash |
 | `video.webm`, `video-pov.webm` | The spectator page (and the `--pov` page), start to finish |
 | `poster.png` | The spectator page in the middle of the middle stage |
 | `shots/*.png` | Stills at the moments the scenario marks, numbered in order |
@@ -92,7 +97,7 @@ for something the server under test does not have yet.
 | `record_chain` | The downloaded record verifies frame by frame (numbering, `prev` links, `body_digest = SHA-256(salt ‖ body)`, `hash = SHA-256(prev ‖ header ‖ body_digest)`; `src/record.ts` re-implements `botshot_record::verify`) and ends at or after the match's `record_head` |
 | `feed_seq` | No connection at any tier (public, organizer, every seat, every spectator, every puppet) saw a `seq` gap or repeat |
 | `browser` | No console error, page error, failed request or 4xx/5xx response on the recorded page(s) |
-| `replay` | The replay's header count matches its lines, and every public feed message the harness received is in it (skipped when the server has no replay route) |
+| `replay` | The replay's header count matches its lines, and every public feed message the harness received is in it, in order, compared by content (`seq` is numbered per connection; snapshots are per connection and left out). Skipped when the server has no replay route |
 | `run` | Nothing threw: a refused lock, a stage that overran its timeout, a server that would not start |
 
 Each scenario adds its own (Fine Print: every heat ranks every team, rewrites are what played,
@@ -116,8 +121,11 @@ Write `src/games/<game_id>.ts` exporting a `Scenario` (`src/scenario.ts`) and ad
 | `stageTimeoutMs`, `posterDelayMs` | How long a stage may take; when to take the poster after the middle stage starts |
 | `checks(ctx, final)`, `headline(final)` | Game-specific checks and the gallery's one-line result |
 
-`src/games/sandbox.ts` (Coin Toss, the reference module game) shows a crowd, seat puppets and
-doc-based checks. Its action names are collected at the top of the file.
+`src/games/sandbox.ts` (Coin Toss, the reference module game) uses every part: joined seats with
+text, an option and a file, built-in seats, a crowd, seat chat, an organizer ruling, pause and
+resume, a rewrite in the intermission, and checks read from the record. Its action names are
+collected at the top of the file. Scenarios get the downloaded record as `ctx.record` before
+`checks` runs.
 
 ## Layout
 

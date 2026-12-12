@@ -2,7 +2,7 @@
 // every message when asked (the public recorder does; crowd connections do not, so hundreds stay
 // cheap) and keeps the latest match and, for module games, the live document.
 
-import type { AnyFeedMessage, AnyMatchView, Json, PendingDoc, PendingDocMessage } from './contract.ts';
+import type { FeedMessage, MatchView, Json, Doc, DocMessage } from './contract.ts';
 import { SeqTracker } from './seq.ts';
 
 export interface FeedOptions {
@@ -12,21 +12,21 @@ export interface FeedOptions {
 	label: string;
 	/** Keep every message with its arrival time. */
 	keep?: boolean;
-	onMessage?: (msg: AnyFeedMessage, feed: Feed) => void;
+	onMessage?: (msg: FeedMessage, feed: Feed) => void;
 }
 
 export interface KeptMessage {
 	/** Milliseconds since the connection opened. */
 	t: number;
-	msg: AnyFeedMessage;
+	msg: FeedMessage;
 }
 
 export class Feed {
 	readonly seq = new SeqTracker();
 	readonly kept: KeptMessage[] = [];
 	readonly errors: string[] = [];
-	match: AnyMatchView | null = null;
-	doc: PendingDoc | null = null;
+	match: MatchView | null = null;
+	doc: Doc | null = null;
 	tier: string | null = null;
 	messages = 0;
 	closedByUs = false;
@@ -60,7 +60,7 @@ export class Feed {
 			}, 10_000);
 			ws.onopen = () => ws.send(JSON.stringify({ type: 'hello', token: this.options.token ?? null }));
 			ws.onmessage = (event) => {
-				let msg: AnyFeedMessage;
+				let msg: FeedMessage;
 				try {
 					msg = JSON.parse(String(event.data));
 				} catch {
@@ -88,7 +88,7 @@ export class Feed {
 		});
 	}
 
-	private handle(msg: AnyFeedMessage): void {
+	private handle(msg: FeedMessage): void {
 		this.messages++;
 		const t = Math.round(performance.now() - this.openedAt);
 		this.seq.push('seq' in msg ? msg.seq : null, t);
@@ -96,11 +96,12 @@ export class Feed {
 		switch (msg.type) {
 			case 'snapshot':
 				this.tier = msg.tier;
-				this.match = msg.match as AnyMatchView;
-				this.doc = ('doc' in msg ? (msg.doc as PendingDoc | null | undefined) : null) ?? null;
+				this.match = msg.match as MatchView;
+				// A copy: later `doc` messages are applied to it, and the kept snapshot must stay as sent.
+				this.doc = structuredClone(('doc' in msg ? (msg.doc as Doc | null | undefined) : null) ?? null);
 				break;
 			case 'match':
-				this.match = msg.match as AnyMatchView;
+				this.match = msg.match as MatchView;
 				break;
 			case 'doc':
 				this.applyDoc(msg);
@@ -112,8 +113,8 @@ export class Feed {
 		this.options.onMessage?.(msg, this);
 	}
 
-	private applyDoc(msg: PendingDocMessage): void {
-		const doc: PendingDoc = this.doc && this.doc.stage === msg.stage
+	private applyDoc(msg: DocMessage): void {
+		const doc: Doc = this.doc && this.doc.stage === msg.stage
 			? this.doc
 			: { stage: msg.stage, clock_ms: 0, public: null, mine: null, admin: null, series: {}, events: [] };
 		doc.clock_ms = msg.clock_ms;

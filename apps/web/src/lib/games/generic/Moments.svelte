@@ -6,16 +6,24 @@
 	import Confetti from '../../show/Confetti.svelte';
 	import { docMoment, freshMoments, type Moment } from '../../show/moments.ts';
 
-	let { events, seatName, confetti = true }: { events: DocEvent[]; seatName: (id: string | null) => string; confetti?: boolean } = $props();
+	let { events, stage = null, seatName, confetti = true }: { events: DocEvent[]; stage?: number | null; seatName: (id: string | null) => string; confetti?: boolean } = $props();
 
 	let banner: ReturnType<typeof Banner> | undefined = $state();
 	let fire = $state(0);
 	// History is not replayed: only events that arrive after the view opens become moments.
 	let seen: number | null = null;
+	let seenStage: number | null = null;
 
 	$effect(() => {
 		const list = events;
 		const last = list.length ? list[list.length - 1].id : 0;
+		// Event ids restart with each stage: a new stage seen live starts from its first event,
+		// so its start banner shows.
+		if (seen != null && stage != null && seenStage != null && stage !== seenStage) {
+			banner?.clear();
+			seen = 0;
+		}
+		seenStage = stage;
 		if (seen == null || last < seen) {
 			// First render, or a replay seek backwards: start from here.
 			if (seen != null) banner?.clear();

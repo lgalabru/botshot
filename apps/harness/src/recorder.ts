@@ -4,31 +4,16 @@
 // organizer's point of view.
 
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
-import { mkdirSync, renameSync, existsSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { mkdirSync, renameSync, existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { fontconfigFile as sharedFontconfig } from '../../web/e2e/fonts.ts';
 import type { Log } from './log.ts';
 
 export const SIZE = { width: 1600, height: 900 };
 
-/** Chromium needs at least one font it can fall back to, and crashes on its first line of text
- *  without one. Machines without system fonts are common (containers, CI), so the harness ships
- *  DejaVu as a dependency and points Chromium's fontconfig at it, which also makes the videos look
- *  the same on every machine. FONTCONFIG_FILE in the environment overrides this. */
-export function fontconfigFile(): string {
-	if (process.env.FONTCONFIG_FILE) return process.env.FONTCONFIG_FILE;
-	const fonts = join(dirname(require.resolve('dejavu-fonts-ttf/package.json')), 'ttf');
-	const cache = join(import.meta.dir, '../node_modules/.cache/harness-fonts');
-	mkdirSync(cache, { recursive: true });
-	const file = join(cache, 'fonts.conf');
-	const alias = (generic: string, family: string) => `  <alias><family>${generic}</family><prefer><family>${family}</family></prefer></alias>`;
-	writeFileSync(
-		file,
-		`<?xml version="1.0"?>\n<!DOCTYPE fontconfig SYSTEM "fonts.dtd">\n<fontconfig>\n  <dir>${fonts}</dir>\n  <cachedir>${cache}</cachedir>\n` +
-			[alias('serif', 'DejaVu Serif'), alias('sans-serif', 'DejaVu Sans'), alias('monospace', 'DejaVu Sans Mono'), alias('system-ui', 'DejaVu Sans')].join('\n') +
-			'\n</fontconfig>\n'
-	);
-	return file;
-}
+/** Chromium's fonts: DejaVu from this package's dependencies, shared with the web app's own
+ *  Playwright tests (apps/web/e2e/fonts.ts). FONTCONFIG_FILE in the environment overrides it. */
+export const fontconfigFile = () => sharedFontconfig(join(import.meta.dir, '..'));
 
 export interface PageProblems {
 	console_errors: string[];

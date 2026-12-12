@@ -18,21 +18,26 @@ are posted, and a copy of another team's prompt earns nothing. Between heats a t
 
 /** Harness presets. `demo` finishes in 3 to 5 minutes; `quick_test` is the server's own. */
 function demo(model: string): Settings {
+	const test = model === 'test';
 	return {
 		heats: 3,
 		max_seats: 16,
 		prompt_cap_bytes: 700,
 		baselines: true,
 		model,
-		// The deadline sits inside the think window (think_steps × step_ms).
-		model_deadline_ms: model === 'test' ? 1500 : 3000,
+		// The deadline sits inside the think window (think_steps × step_ms). A real model gets a
+		// wider window: through a router it answers in 2 to 6 s, and at 3 s two answers in three
+		// were late. Eight turns of 1.5 s steps keep the heat about as long. A model that reasons
+		// by default needs `BOTSHOT_LLM_MODEL=<model>@none`, or it spends Fine Print's 256-token
+		// output limit thinking, answers nothing, and voids the turn for every seat in that run.
+		model_deadline_ms: test ? 1500 : 7000,
 		market: 'practice',
 		scenarios: ['trend', 'range', 'shock'],
 		runs: 2,
-		turns: 10,
+		turns: test ? 10 : 8,
 		steps_per_turn: 6,
-		step_ms: 800,
-		think_steps: 4,
+		step_ms: test ? 800 : 1500,
+		think_steps: test ? 4 : 5,
 		stagger_steps: 1
 	};
 }

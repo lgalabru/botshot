@@ -2,7 +2,12 @@
 // and it reports MTX and a configured model as unavailable, which is what a development machine
 // without either looks like.
 
-import type { Catalog, Choice, GameInfo, ScenarioInfo, SettingField } from '../src/lib/api/types.ts';
+import type { Catalog, Choice, GameInfo, GatewayModel, ScenarioInfo, SettingField } from '../src/lib/api/types.ts';
+
+/** The model gateway's menu as a server with no endpoint has it: only the test model. */
+export const gatewayModels: GatewayModel[] = [
+	{ id: 'test', label: 'Test model', available: true, note: null, default: true, input_price: null, output_price: null }
+];
 
 const practiceScenarios: ScenarioInfo[] = [
 	{ id: 'trend', label: 'Trend', description: 'A steady drift with ordinary noise.', max_steps: null, fixed_steps: false, has_margin: false },
@@ -225,6 +230,7 @@ export const catalog: Catalog = {
 		{ id: 'configured', label: 'Configured model', description: 'The model endpoint the server was started with.', available: false, note: 'No model endpoint is configured on this server.' },
 		{ id: 'test', label: 'Test model', description: 'Random valid answers; ignores the prompt.', available: true, note: null }
 	],
+	gateway_models: gatewayModels,
 	house_traders: [
 		{ id: 'steady', label: 'Steady', description: 'Holds the starting position and never trades.' },
 		{ id: 'nervous', label: 'Nervous', description: 'Cuts its position in half when margin gets tight.' },

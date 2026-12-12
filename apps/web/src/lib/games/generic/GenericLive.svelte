@@ -77,7 +77,7 @@
 	</div>
 
 	<Ticker items={timeline} mode="crawl" label="Latest" tag={replay ? 'REPLAY' : 'LIVE'} />
-	<Moments events={doc.events} seatName={name} />
+	<Moments events={doc.events} stage={doc.stage} seatName={name} />
 </div>
 
 {#if !broadcast}

@@ -4,7 +4,7 @@ import { existsSync, statSync } from 'node:fs';
 import { join, normalize, resolve } from 'node:path';
 import type { Status } from '../src/lib/api/types.ts';
 import type { GameAction } from '../src/lib/api/types.ts';
-import { catalog } from './catalog.ts';
+import { catalog, gatewayModels } from './catalog.ts';
 import { replayFile } from './feed.ts';
 import * as store from './store.ts';
 import { fail, MockError } from './util.ts';
@@ -85,6 +85,7 @@ route('GET', '/api/status', (_req, _p, config) =>
 		uptime_seconds: Math.floor(Date.now() / 1000) - startedAt,
 		runs_matches: true,
 		admin_auth: config.adminKey == null ? 'open' : 'required',
+		models: gatewayModels,
 		runtime: { cloud_run_service: null, cloud_run_revision: null, memory_limit_bytes: null }
 	} satisfies Status)
 );

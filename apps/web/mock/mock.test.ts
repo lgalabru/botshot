@@ -188,7 +188,7 @@ describe('Coin Toss (the sandbox module game)', () => {
 
 		const crowd = (await call<{ spectator_id: string; token: string }>('POST', `/api/matches/${m.id}/crowd`, { name: 'Ana' }, null)).data;
 		expect(crowd.token).toBeTruthy();
-		expect((await call('POST', `/api/matches/${m.id}/act`, { action: { type: 'back', seat_id: joined.seat_id, amount: 10 } }, crowd.token)).status).toBe(409);
+		expect((await call('POST', `/api/matches/${m.id}/act`, { action: { type: 'back', seat_id: joined.seat_id, chips: 10 } }, crowd.token)).status).toBe(409);
 
 		await call('POST', `/api/admin/matches/${m.id}/actions`, { action: 'lock' });
 		await call('POST', `/api/admin/matches/${m.id}/actions`, { action: 'start' });
@@ -196,7 +196,7 @@ describe('Coin Toss (the sandbox module game)', () => {
 		const seen = await watch(m.id, { type: 'hello', token: crowd.token }, (msg) => {
 			if (!acted && msg.type === 'doc' && (msg.public as { clock?: { phase?: string } })?.clock?.phase === 'calling') {
 				acted = true;
-				void call('POST', `/api/matches/${m.id}/act`, { action: { type: 'back', seat_id: joined.seat_id, amount: 25 } }, crowd.token);
+				void call('POST', `/api/matches/${m.id}/act`, { action: { type: 'back', seat_id: joined.seat_id, chips: 25 } }, crowd.token);
 				void call('POST', `/api/matches/${m.id}/act`, { action: { type: 'call', side: 'tails', stake: 5 } }, token);
 			}
 			return msg.type === 'snapshot' && msg.match.phase === 'intermission';

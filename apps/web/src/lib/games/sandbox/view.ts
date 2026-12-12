@@ -1,5 +1,6 @@
-// Coin Toss's document, typed. A game's folder starts here: read the doc the Rust module (or the
-// mock, for the sandbox) publishes into typed shapes with safe defaults, so the components never
+// Coin Toss's document, typed (the shape is documented at the top of
+// crates/botshot-games/src/sandbox/mod.rs). A game's folder starts here: read the doc the Rust
+// module (or the mock, for the sandbox) publishes into typed shapes with safe defaults, so the components never
 // have to guard against a missing field. The shared conventions (`clock`, `board`) are read by
 // the generic helpers; only this game's own fields are read here.
 
@@ -88,9 +89,11 @@ export function readMine(mine: Json | null): SeatMine | SpectatorMine | null {
 			out: m.out === true
 		};
 	}
-	if (typeof m.balance === 'number') {
+	// The game sends `chips` (and `backing.chips`); the mock calls them `balance` and `amount`.
+	const balance = typeof m.chips === 'number' ? m.chips : m.balance;
+	if (typeof balance === 'number') {
 		const b = obj(m.backing);
-		return { kind: 'spectator', balance: m.balance, backing: typeof b.seat_id === 'string' ? { seat_id: b.seat_id, amount: num(b.amount) } : null, won: num(m.won) };
+		return { kind: 'spectator', balance, backing: typeof b.seat_id === 'string' ? { seat_id: b.seat_id, amount: num(b.chips ?? b.amount) } : null, won: num(m.won) };
 	}
 	return null;
 }

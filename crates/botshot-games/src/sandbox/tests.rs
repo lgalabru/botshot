@@ -64,6 +64,21 @@ fn a_whole_match_runs_two_stages_and_carries_stacks_over() {
         );
     }
     assert!(run.stages[0].records_of("ledgers")[0]["stacks_ok"] == true);
+    // The last stage ends with the winner, the first shows its eliminated seat `out`.
+    let last = run.stages[1].events(&Viewer::Public);
+    let winner = last.iter().find(|e| e.kind == "winner").unwrap();
+    assert_eq!(
+        winner.seat_id.as_deref(),
+        Some(run.standings[0].seat_id.as_str())
+    );
+    let board = run.stages[0].view(&Viewer::Public).public["board"].clone();
+    assert!(
+        board
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["seat_id"] == json!(out[0].id) && row["status"] == "out")
+    );
 }
 
 #[test]
@@ -207,4 +222,47 @@ fn settings_that_cannot_work_are_refused() {
         .setting("model_deadline_ms", json!(900));
     let refused = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| game.settings()));
     assert!(refused.is_err());
+}
+
+#[test]
+fn the_round_shows_calls_only_once_the_coin_lands() {
+    // quick_test: 1000 ms rounds, the last 250 ms of each is the toss.
+    let run = three_seats()
+        .act(
+            0,
+            900,
+            Actor::Spectator("c1".into()),
+            json!({"type": "back", "seat_id": "s2", "chips": 5}),
+        )
+        .run();
+    let stage = &run.stages[0];
+    assert_eq!(
+        stage.reply(0).as_ref().unwrap_err().0,
+        ErrorCode::Conflict,
+        "backing is closed while the coin is tossed"
+    );
+    let public = stage.view(&Viewer::Public).public;
+    let round = &public["round"];
+    assert_eq!(
+        (round["n"].as_u64(), round["of"].as_u64()),
+        (Some(3), Some(3))
+    );
+    assert_eq!(round["history"].as_array().unwrap().len(), 3);
+    assert_eq!(round["calls"].as_array().unwrap().len(), 3);
+    assert!(
+        round["calls"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|call| call["side"].is_string())
+    );
+    assert_eq!(public["crowd"]["members"], 1);
+    assert_eq!(public["stage"]["of"], 2);
+    assert!(
+        stage
+            .view(&Viewer::Public)
+            .series
+            .keys()
+            .any(|key| key.starts_with("stack."))
+    );
 }

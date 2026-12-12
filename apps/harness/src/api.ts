@@ -3,15 +3,17 @@
 
 import type {
 	AdminAction,
-	AnyGameInfo,
-	AnyMatchAdminView,
-	AnyMatchView,
+	GameInfo,
+	MatchAdminView,
+	MatchView,
 	Catalog,
+	CrowdJoinResponse,
 	EntryRequest,
 	Json,
 	JoinResponse,
-	PendingCrowdJoin,
-	PendingMediaInfo,
+	MediaInfo,
+	ModuleEntry,
+	ModuleEntryRequest,
 	Settings,
 	Status
 } from './contract.ts';
@@ -36,12 +38,6 @@ export interface CallOptions {
 	headers?: Record<string, string>;
 	timeoutMs?: number;
 }
-
-/** A catalog whose games may carry the module-game fields. */
-export type AnyCatalog = Omit<Catalog, 'games' | 'models'> & {
-	games: AnyGameInfo[];
-	models: { id: string; label: string; available: boolean; note: string | null }[];
-};
 
 export class Api {
 	/** Requests made, by outcome, for the summary. */
@@ -102,18 +98,23 @@ export class Api {
 	// --- Public ---
 	health = async () => (await this.send('/health', { timeoutMs: 2000 })).text();
 	status = () => this.json<Status>('/api/status');
-	catalog = () => this.json<AnyCatalog>('/api/catalog');
-	match = (id: string) => this.json<AnyMatchView>(`/api/matches/${enc(id)}`);
+	catalog = () => this.json<Catalog>('/api/catalog');
+	match = (id: string) => this.json<MatchView>(`/api/matches/${enc(id)}`);
 	join = (code: string, team: string) => this.json<JoinResponse>('/api/join', { method: 'POST', body: { code, team_name: team } });
 
 	// --- A seat ---
-	me = (token: string) => this.json<{ seat_id: string; match: AnyMatchView }>('/api/me', { token });
+	me = (token: string) => this.json<{ seat_id: string; match: MatchView }>('/api/me', { token });
 	putMyEntry = (token: string, entry: EntryRequest | Record<string, Json>) =>
 		this.json<unknown>('/api/me/entry', { method: 'PUT', token, body: entry });
+	/** A module game's entry: the answer is the `ModuleEntry` with the game's check. */
+	putMyModuleEntry = (token: string, entry: ModuleEntryRequest) =>
+		this.json<ModuleEntry>('/api/me/entry', { method: 'PUT', token, body: entry });
+	putMyEntryFile = (token: string, slot: string, filename: string, bytes: Uint8Array) =>
+		this.json<ModuleEntry>(`/api/me/entry/files/${enc(slot)}?filename=${enc(filename)}`, { method: 'PUT', token, raw: bytes });
 
 	// --- The crowd (section 4) ---
 	joinCrowd = (matchId: string, name: string) =>
-		this.json<PendingCrowdJoin>(`/api/matches/${enc(matchId)}/crowd`, { method: 'POST', body: { name } });
+		this.json<CrowdJoinResponse>(`/api/matches/${enc(matchId)}/crowd`, { method: 'POST', body: { name } });
 
 	// --- Actions (section 5): a seat, spectator or organizer token ---
 	act = (matchId: string, token: string | null, action: { type: string; [k: string]: Json }) =>
@@ -121,13 +122,13 @@ export class Api {
 
 	// --- Organizer ---
 	createMatch = (body: { name: string; game: string; settings: Settings; tags?: string[] }) =>
-		this.admin<AnyMatchAdminView>('/api/admin/matches', { method: 'POST', body });
-	adminMatch = (id: string) => this.admin<AnyMatchAdminView>(`/api/admin/matches/${enc(id)}`);
+		this.admin<MatchAdminView>('/api/admin/matches', { method: 'POST', body });
+	adminMatch = (id: string) => this.admin<MatchAdminView>(`/api/admin/matches/${enc(id)}`);
 	action = (id: string, action: AdminAction) =>
-		this.admin<AnyMatchAdminView>(`/api/admin/matches/${enc(id)}/actions`, { method: 'POST', body: { action } });
+		this.admin<MatchAdminView>(`/api/admin/matches/${enc(id)}/actions`, { method: 'POST', body: { action } });
 	addSeat = (id: string, body: { name: string; kind: 'player' | 'house'; house_id?: string }) =>
-		this.admin<AnyMatchAdminView>(`/api/admin/matches/${enc(id)}/seats`, { method: 'POST', body });
-	putSeatEntry = (id: string, seat: string, entry: EntryRequest | Record<string, Json>) =>
+		this.admin<MatchAdminView>(`/api/admin/matches/${enc(id)}/seats`, { method: 'POST', body });
+	putSeatEntry = (id: string, seat: string, entry: EntryRequest | ModuleEntryRequest | Record<string, Json>) =>
 		this.admin<unknown>(`/api/admin/matches/${enc(id)}/seats/${enc(seat)}/entry`, { method: 'PUT', body: entry });
 	record = async (id: string) =>
 		(await this.send(`/api/admin/matches/${enc(id)}/record`, { token: this.adminKey, headers: { Accept: 'application/x-ndjson' } })).text();
@@ -140,7 +141,7 @@ export class Api {
 				headers: { Accept: 'application/x-ndjson' }
 			})).text()
 		);
-	media = (id: string) => this.optional(() => this.json<PendingMediaInfo[]>(`/api/matches/${enc(id)}/media`));
+	media = (id: string) => this.optional(() => this.json<MediaInfo[]>(`/api/matches/${enc(id)}/media`));
 	putMedia = (id: string, name: string, bytes: Uint8Array, contentType: string) =>
 		this.optional(() =>
 			this.admin<unknown>(`/api/admin/matches/${enc(id)}/media/${enc(name)}`, {

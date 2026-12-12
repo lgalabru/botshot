@@ -7,6 +7,7 @@
 	import EventStream from './EventStream.svelte';
 	import HealthBar from './HealthBar.svelte';
 	import { latestFigures, seatName, secondsLeft } from './model.ts';
+	import { seatColor } from '../show/seats.ts';
 
 	let {
 		live,
@@ -15,7 +16,8 @@
 		version,
 		epoch,
 		now,
-		mySeatId = null
+		mySeatId = null,
+		broadcast = false
 	}: {
 		live: Live;
 		events: LiveEvent[];
@@ -24,6 +26,9 @@
 		epoch: number;
 		now: number;
 		mySeatId?: SeatId | null;
+		/** The 1600×900 recording: the frame around it has the clock, the board and the crawl, so
+		 *  this draws only the pairings, side by side, each side in its seat's colour. */
+		broadcast?: boolean;
 	} = $props();
 
 	const uid = $props.id();
@@ -63,7 +68,8 @@
 	const roundLabel = $derived(match.bracket?.rounds.find((r) => r.stage === live.stage)?.label ?? `${match.stage_label} ${live.stage + 1}`);
 </script>
 
-<div class="sh">
+<div class={['sh', { broadcast, many: pairings.length > 2 }]}>
+	{#if !broadcast}
 	<div class="strip card">
 		<div>
 			<div class="round">{roundLabel}</div>
@@ -83,8 +89,9 @@
 			</div>
 		{/if}
 	</div>
+	{/if}
 
-	{#if recentKnockouts.length}
+	{#if recentKnockouts.length && !broadcast}
 		<div class="ko-banner" role="alert">
 			{#each recentKnockouts as ko (ko.id)}
 				<div><Icon name="bolt" size={20} /> <strong>KNOCKOUT</strong> {ko.text}</div>
@@ -92,6 +99,14 @@
 		</div>
 	{/if}
 
+	{#if broadcast && isBreak}
+		<div class="break card">
+			<span class="muted">Leg 2 starts in</span>
+			<span class="big num">{clock(breakLeft)}</span>
+			<span class="muted small">Seeds swap sides for leg 2.</span>
+		</div>
+	{/if}
+	<div class="pairings">
 	{#each pairings as pairing (pairing.index)}
 		<section class="pairing card" aria-labelledby="{uid}-p{pairing.index}">
 			<h3 id="{uid}-p{pairing.index}">Pairing {pairing.index + 1}</h3>
@@ -101,7 +116,7 @@
 					{@const row = scores.get(arena.seat_id)}
 					{@const mine = arena.seat_id === mySeatId}
 					{@const fig = figures.get(arena.id)}
-					<div class={['half', { out, mine }]}>
+					<div class={['half', { out, mine }]} style:--seat={seatColor(arena.seat_id)}>
 						<div class="who">
 							<span class="side tag">{side === 0 ? 'Left' : 'Right'}</span>
 							<strong class="name">{seatName(match, arena.seat_id)}</strong>
@@ -118,10 +133,10 @@
 							{#key epoch}
 								<Chart
 									label={`Mark price in ${seatName(match, arena.seat_id)}’s world`}
-									series={[{ label: 'Mark', color: side === 0 ? 'var(--series-1)' : 'var(--series-2)', width: 2 }]}
+									series={[{ label: 'Mark', color: broadcast ? seatColor(arena.seat_id) : side === 0 ? 'var(--series-1)' : 'var(--series-2)', width: 2 }]}
 									getData={() => [arena.series.step, arena.series.mark]}
 									{version}
-									height={150}
+									height={broadcast ? (pairings.length > 2 ? 92 : 340) : 150}
 									yFormat={(v) => v.toFixed(2)}
 									legend={false}
 								/>
@@ -140,7 +155,9 @@
 			</div>
 		</section>
 	{/each}
+	</div>
 
+	{#if !broadcast}
 	<div class="lower">
 		{#if match.bracket}
 			<section class="card">
@@ -152,12 +169,75 @@
 			<EventStream {events} {match} />
 		</section>
 	</div>
+	{/if}
 </div>
 
 <style>
 	.sh {
 		display: grid;
 		gap: 1rem;
+	}
+	.pairings {
+		display: grid;
+		gap: 1rem;
+	}
+	/* Broadcast: pairings side by side, compact, each side edged in its seat's colour. */
+	.broadcast {
+		gap: 0.6rem;
+	}
+	.broadcast .pairings {
+		grid-template-columns: repeat(auto-fit, minmax(min(100%, 520px), 1fr));
+		gap: 0.6rem;
+	}
+	.broadcast .pairing {
+		padding: 0.6rem 0.7rem;
+		margin: 0;
+	}
+	.broadcast .pairing h3 {
+		margin: 0 0 0.4rem;
+		font-size: 0.72rem;
+		letter-spacing: 0.14em;
+		text-transform: uppercase;
+		color: var(--text-2);
+	}
+	.broadcast .split {
+		gap: 0.6rem;
+	}
+	.broadcast .half {
+		gap: 0.35rem;
+		padding: 0.5rem 0.6rem;
+		border-left: 4px solid var(--seat);
+	}
+	.broadcast .half .name {
+		color: var(--seat);
+	}
+	/* The standings beside the pairings carry the score; on a busy round keep only the account value. */
+	.broadcast .figures div:nth-child(3),
+	.broadcast.many .figures div:nth-child(2),
+	.broadcast.many .figures div:nth-child(4) {
+		display: none;
+	}
+	.broadcast .figures {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.2rem 1.2rem;
+		font-size: 0.85rem;
+	}
+	.broadcast .figures div {
+		display: block;
+		min-width: 0;
+	}
+	.broadcast .figures dt,
+	.broadcast .figures dd {
+		display: block;
+		white-space: nowrap;
+	}
+	.break {
+		display: flex;
+		align-items: baseline;
+		gap: 1rem;
+		justify-content: center;
+		margin: 0;
 	}
 	.sh .card + .card {
 		margin-top: 0;

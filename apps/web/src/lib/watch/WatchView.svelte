@@ -58,8 +58,10 @@
 		load();
 		spectator = spectatorFor(matchId);
 		connect(spectator?.token ?? null);
-		// Organizers may switch the replay to the admin tier; ask quietly whether this is one.
-		admin.session(getAdminKey()).then(
+		// Organizers may switch the replay to the admin tier; ask quietly whether this is one. Not
+		// in the broadcast view, which has no such switch: a 401 there is noise in a recording.
+		if (!broadcast)
+			admin.session(getAdminKey()).then(
 			() => (organizer = true),
 			() => {}
 		);
@@ -118,7 +120,7 @@
 				<div class="name">{match.name}</div>
 			</div>
 			<div class="right">
-				{#if deep.replay}<span class="tag info">REPLAY</span>{:else if isLivePhase(match.phase)}<span class="onair">LIVE</span>{:else}<PhaseBadge phase={match.phase} />{/if}
+				{#if deep.replay}<span class="tag info">REPLAY</span>{:else if match.phase === 'paused'}<span class="onair held">PAUSED</span>{:else if isLivePhase(match.phase)}<span class="onair">LIVE</span>{:else}<PhaseBadge phase={match.phase} />{/if}
 				<span class="stage">{stageName(match)}</span>
 			</div>
 		</header>
@@ -245,9 +247,16 @@
 		border-radius: 4px;
 		animation: onair 2s ease-in-out infinite;
 	}
+	.onair.held {
+		background: var(--warn);
+		color: #1a1200;
+		animation: none;
+	}
 	.bstage {
 		min-height: 0;
 		display: grid;
+		grid-template-rows: minmax(0, 1fr);
+		overflow: hidden;
 	}
 	@keyframes onair {
 		50% {

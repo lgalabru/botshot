@@ -311,6 +311,9 @@ against a schema the game supplies.
   `required`, `additionalProperties` as a boolean, `enum`, `const`, the numeric bounds,
   `minLength`/`maxLength`, `items`, `minItems`/`maxItems`, `anyOf`, `oneOf`, and the
   annotations); a schema using anything else makes the call `failed` at once, offline too.
+  The gateway asks the endpoint for strict output (`"strict": true`), which OpenAI-style
+  endpoints accept only when every object lists all its properties in `required` and sets
+  `"additionalProperties": false`: write game schemas that way.
 - **A call ends one way:** `ok` with JSON that satisfied the schema, `invalid`, `late` (the
   deadline passed and the connection was dropped), or `failed` (the endpoint's fault). There is
   one retry on a 429 or 5xx while the deadline allows it, a parameter the endpoint refuses

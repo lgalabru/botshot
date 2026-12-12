@@ -941,4 +941,15 @@ async fn a_restart_while_a_module_stage_is_live_voids_it_and_keeps_what_came_bef
     assert_eq!(results[2]["voided"], false);
     assert_eq!(done["standings"].as_array().unwrap().len(), 3);
     botshot_record::verify(&path).unwrap();
+
+    // A restart after the match is over leaves its replay as it was: it still ends on the last
+    // board, not on an empty snapshot taken at the restart.
+    let (_, replay_done) = restarted
+        .replay(&format!("/api/matches/{id}/replay"), None)
+        .await;
+    let again = Server::start_with(restarted.dir, None, auth()).await;
+    let (_, replay_again) = again
+        .replay(&format!("/api/matches/{id}/replay"), None)
+        .await;
+    assert_eq!(replay_again, replay_done);
 }

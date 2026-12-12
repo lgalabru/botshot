@@ -15,6 +15,7 @@
 	import { stageName } from '../phase.ts';
 	import type { Doc } from '../api/types.ts';
 	import { assignSeats } from '../show/seats.ts';
+	import BroadcastResult from './BroadcastResult.svelte';
 
 	let {
 		feed,
@@ -81,6 +82,11 @@
 		{/key}
 	{:else if !arena && preStage}
 		<ui.Lobby {match} {game} {viewer} />
+	{:else if arena && !preStage && match.standings.length && (match.phase === 'finished' || (broadcast && match.phase !== 'cancelled'))}
+		<!-- Between rounds and at the end, a recording shows the standings, not an empty page. -->
+		{#key roster}
+			<BroadcastResult {match} {seatName} framed={!broadcast} />
+		{/key}
 	{:else}
 		<Empty title="Nothing is live right now">
 			{#if match.phase === 'draft' || match.phase === 'registration'}
@@ -105,14 +111,20 @@
 		display: grid;
 		gap: 0.75rem;
 	}
+	/* The broadcast view is exactly the space it is given: every level is a one-track grid of
+	   minmax(0, 1fr), so a long chat or event list scrolls inside its panel instead of growing the
+	   stage past 900 px (which also pushed the banners, centred on the stage, out of frame). */
 	.broadcast {
 		height: 100%;
+		min-height: 0;
 		gap: 0;
+		grid-template-rows: minmax(0, 1fr);
 	}
 	.broadcast .stage-wrap {
 		height: 100%;
 		min-height: 0;
 		display: grid;
+		grid-template-rows: minmax(0, 1fr);
 	}
 	.status-row {
 		justify-content: flex-start;
