@@ -15,6 +15,7 @@ import { gameMeta } from './meta.ts';
 import { resolveUi, type Parts, type Resolved } from './resolve.ts';
 import sandbox from './sandbox/index.ts';
 import tableStakes from './table_stakes/index.ts';
+import theDesk from './the_desk/index.ts';
 import thePit from './the_pit/index.ts';
 import type { GameUi } from './types.ts';
 
@@ -26,6 +27,7 @@ export const REGISTRY: Partial<Record<GameId, GameUi>> = {
 	sandbox,
 	burn_rate: burnRate,
 	table_stakes: tableStakes,
+	the_desk: theDesk,
 	the_pit: thePit
 };
 
