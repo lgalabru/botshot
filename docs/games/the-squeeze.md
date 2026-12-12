@@ -307,7 +307,7 @@ interface SqPublic {
   board: { seat_id: string; rank: number; value: number; label: string; delta?: number;
            status: 'in' | 'out' | 'winner' }[];            // value = score; delta = last 60 steps
   ring: number; rings: 7; step: number; steps_per_ring: number; caps: number[];   // bytes, ring 1..7
-  cap: { bytes: number; next_bytes: number | null }; cut: { count: number; survivors: number; line: number | null; band: number };   // count = k
+  cap: { bytes: number; next_bytes: number | null }; cut: { count: number; survivors: number; line: number | null; band: number };   // count = k, by phase (below)
   drop: { open: boolean; closes_in_ms: number | null; mult: number };             // mult as 1.5
   market: { mark: number; fair: number; bid: number | null; ask: number | null; volume: number;
             last_event: { kind: 'drift' | 'echo' | 'whisper'; at_ms: number; text: string } | null };
@@ -342,14 +342,18 @@ Credits are numbers shown with two decimals; crowd chips are integers; `seats` k
 `zone`: `danger` below rank `s − k`; `line` for a safe seat with `margin < line_band`; `safe`
 otherwise and whenever `k = 0`. **Series:** `scores` `[at_ms, ring, score_0, …, score_n]` in `seats`
 order (`null` once cut), every 10 steps and at each phase change; `mark` `[at_ms, mark, fair]`,
-every step; `cap` `[at_ms, ring, bytes]`, each swap; `pool` `[at_ms, ring, pool]`, each change.
+every step; `cap` `[at_ms, ring, bytes]`, each swap; `pool` `[at_ms, ring, pool]`, each change;
+`trades` `[at_ms, seat_id, side, price, size]`, every seat trade (the `tape` is only the last 30).
+**`cut` by phase:** in `warmup` the first ring's count; in `ring` this ring's, with its line; in
+`cut` the cut just made (`count` the seats cut, `survivors` everyone still live, `line` the line it
+was made at); in `swap` the next ring's count, no line. Zones are `safe` outside `ring`.
 
 | Event kind | `data` | Example `text` |
 | --- | --- | --- |
 | `stage_started` | `{ seats, start_equity, caps }` | Eight ladders, 10,000 credits each. Cap 128 KiB. |
 | `ring_started` | `{ ring, cap, cuts }` | Ring 3: cap 32 KiB. One will be cut. |
 | `rung_swapped` | `{ ring, seat_id, from_rung, to_rung, bytes, digest, fallback }` | Scalper now runs 14.6 KiB. |
-| `dropped` | `{ seat_id, ring, from_rung, to_rung, at_step, by, score, margin }` | Early dropper drops to 14.6 KiB: ×1.5 from here. |
+| `dropped` | `{ seat_id, ring, from_rung, to_rung, from_bytes, bytes, at_step, by, score, margin }` | Early dropper drops to 14.6 KiB: ×1.5 from here. |
 | `market` | `{ kind, sign, size_pct, decoy }` | Whisper: someone was buying quietly. +2.1 %. |
 | `model_fault` | `{ seat_id, rung, status, detail }` | Echo fader's ring 5 model failed to load: running ring 6's. |
 | `bets_closed` | `{ ring, pool, stakes }` | Bets closed: 640 on who goes in ring 3. |

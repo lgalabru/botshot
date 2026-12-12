@@ -28,6 +28,7 @@
 		markPoints,
 		marketFlags,
 		mergeTape,
+		tradePoints,
 		poolRows,
 		race,
 		readAdmin,
@@ -81,12 +82,17 @@
 			}
 		}
 		for (const e of events) {
-			if (e.kind !== 'rung_swapped') continue;
-			const d = (e.data ?? {}) as { seat_id?: string; to_rung?: number | null; bytes?: number };
-			const k = `${d.seat_id}:${d.to_rung}`;
-			if (d.seat_id && d.to_rung && d.bytes && next[k] !== d.bytes) {
-				next[k] = d.bytes;
-				changed = true;
+			if (e.kind !== 'rung_swapped' && e.kind !== 'dropped') continue;
+			const d = (e.data ?? {}) as { seat_id?: string; from_rung?: number | null; to_rung?: number | null; from_bytes?: number; bytes?: number };
+			for (const [rung, bytes] of [
+				[d.to_rung, d.bytes],
+				[d.from_rung, d.from_bytes]
+			]) {
+				const k = `${d.seat_id}:${rung}`;
+				if (d.seat_id && rung && bytes && next[k] !== bytes) {
+					next[k] = bytes;
+					changed = true;
+				}
 			}
 		}
 		if (changed) known = next;
@@ -97,9 +103,12 @@
 		return known[`${seatId}:${rung}`] ?? null;
 	};
 
-	// The tape holds the last 30 trades; the chart's dots keep every trade seen since the page
-	// opened. A seek backwards or a new stage starts them again.
-	let trades = $state<TapeRow[]>([]);
+	// The chart's dots come from the `trades` series, which keeps every trade. A match recorded
+	// before that series has only the tape, the last 30: for it the page keeps every trade seen
+	// since it opened, and a seek backwards or a new stage starts them again.
+	const allTrades = $derived(tradePoints(doc.series));
+	let seenTrades = $state<TapeRow[]>([]);
+	const trades = $derived(allTrades.length ? allTrades : seenTrades);
 	let seenAt = -1;
 	let seenStage = -1;
 	$effect(() => {
@@ -107,10 +116,10 @@
 		const stage = doc.stage;
 		const tape = pub.tape;
 		untrack(() => {
-			const base = stage !== seenStage || t < seenAt ? [] : trades;
+			const base = stage !== seenStage || t < seenAt ? [] : seenTrades;
 			seenStage = stage;
 			seenAt = t;
-			trades = mergeTape(base, tape);
+			seenTrades = mergeTape(base, tape);
 		});
 	});
 

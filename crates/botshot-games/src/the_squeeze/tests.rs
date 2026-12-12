@@ -788,6 +788,21 @@ fn drops_by_seat_rule_and_organizer_and_their_errors() {
         drops.iter().any(|d| d["by"] == "rule"),
         "the scalper always drops"
     );
+    // A drop's event names both sizes, so a screen can say what a seat dropped from and to.
+    let dropped: Vec<_> = stage
+        .events(&Viewer::Public)
+        .into_iter()
+        .filter(|e| e.kind == "dropped")
+        .collect();
+    assert_eq!(dropped.len(), drops.len());
+    for event in &dropped {
+        let (from, to) = (
+            event.data["from_bytes"].as_u64().unwrap(),
+            event.data["bytes"].as_u64().unwrap(),
+        );
+        assert!(to > 0 && to <= from, "{}", event.data);
+        assert!(to <= cap(event.data["to_rung"].as_u64().unwrap() as usize));
+    }
     // The ring score is pre plus the multiplied post, exactly.
     for ring in stage.records_of("sq.ring") {
         let (e0, e1) = (units(ring, "E0"), units(ring, "E1"));
@@ -1171,11 +1186,80 @@ fn the_documents_carry_what_the_page_lists() {
     assert!(stage.view(&Viewer::Seat("s2".into())).mine["ladder"].is_array());
     let doc = stage.view(&Viewer::Public);
     let series: BTreeSet<&str> = doc.series.keys().map(String::as_str).collect();
-    for name in ["scores", "mark", "cap", "pool"] {
+    for name in ["scores", "mark", "cap", "pool", "trades"] {
         assert!(series.contains(name), "no {name} series: {series:?}");
     }
     let scores = &doc.series["scores"];
     assert_eq!(scores.last().unwrap().as_array().unwrap().len(), 2 + 8);
+    // The tape is the last few trades; the series keeps every one, the tape's among them.
+    let trades = &doc.series["trades"];
+    assert!(trades.len() > public["tape"].as_array().unwrap().len());
+    for row in public["tape"].as_array().unwrap() {
+        let point = json!([
+            row["at_ms"],
+            row["seat_id"],
+            row["side"],
+            row["price"],
+            row["size"]
+        ]);
+        assert!(trades.contains(&point), "the tape's {row} is not in trades");
+    }
+}
+
+/// What the document says of the cut follows the phase: this ring's while it runs, the one just
+/// made during the cut (with everyone still live a survivor), the next ring's during the swap.
+#[test]
+fn the_cut_the_document_speaks_of_follows_the_phase() {
+    let run = field("quick_test", 12).run();
+    let stage = &run.stages[0];
+    let mut seen = BTreeSet::new();
+    for patch in &stage.patches {
+        let Some(public) = patch.public.as_ref() else {
+            continue;
+        };
+        let phase = public["clock"]["phase"].as_str().unwrap();
+        let ring = public["ring"].as_u64().unwrap() as usize;
+        let live = public["seats"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|s| s["cut_ring"].is_null())
+            .count();
+        let count = public["cut"]["count"].as_u64().unwrap() as usize;
+        let survivors = public["cut"]["survivors"].as_u64().unwrap() as usize;
+        match phase {
+            "warmup" => assert_eq!((count, survivors), (score::cuts(live, 1), live - count)),
+            "ring" => assert_eq!((count, survivors), (score::cuts(live, ring), live - count)),
+            "cut" => {
+                let cut = &public["last_cut"];
+                assert_eq!(cut["ring"], json!(ring));
+                assert_eq!(count, cut["seat_ids"].as_array().unwrap().len());
+                assert_eq!(survivors, live);
+                assert_eq!(public["cut"]["line"], cut["line"]);
+            }
+            "swap" => {
+                assert_eq!(
+                    (count, survivors),
+                    (score::cuts(live, ring + 1), live - count)
+                );
+                assert!(public["cut"]["line"].is_null());
+            }
+            _ => {}
+        }
+        if phase != "ring" {
+            // Between rings nobody is in danger or on the line.
+            for seat in public["seats"].as_array().unwrap() {
+                assert!(
+                    !matches!(seat["zone"].as_str(), Some("danger" | "line")),
+                    "{phase}: {seat}"
+                );
+            }
+        }
+        seen.insert(phase.to_string());
+    }
+    for phase in ["warmup", "ring", "cut", "swap"] {
+        assert!(seen.contains(phase), "no document in {phase}");
+    }
 }
 
 /// Twenty `demo` matches of the harness's field, printed as a table: who wins, who goes

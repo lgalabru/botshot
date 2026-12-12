@@ -589,6 +589,17 @@ export function stackFlags(flags: MarketFlag[], gap: number, rows = 3): MarketFl
 	});
 }
 
+/** Every seat trade of the stage, from the `trades` series: `[at_ms, seat_id, side, price, size]`.
+ *  Empty for a match recorded before the series existed; the page then falls back to the tape. */
+export function tradePoints(series: Record<string, Json[]>): TapeRow[] {
+	const out: TapeRow[] = [];
+	for (const p of series.trades ?? []) {
+		if (!Array.isArray(p) || typeof p[1] !== 'string') continue;
+		out.push({ at_ms: num(p[0]), seat_id: p[1], side: p[2] === 'sell' ? 'sell' : 'buy', price: num(p[3]), size: num(p[4]) });
+	}
+	return out;
+}
+
 /** The trades seen so far, without repeats: the tape is the last 30 and is resent whole. */
 export function mergeTape(seen: TapeRow[], tape: TapeRow[], max = 4000): TapeRow[] {
 	const key = (t: TapeRow) => `${t.at_ms}|${t.seat_id}|${t.side}|${t.price}|${t.size}`;
@@ -773,8 +784,9 @@ export function sqMoment(e: DocEvent, ctx: MomentCtx): Moment | null {
 		}
 		case 'dropped': {
 			const seat = str(d.seat_id, e.seat_id ?? '');
-			const from = sizeOf(ctx, seat, num(d.from_rung));
-			const to = sizeOf(ctx, seat, num(d.to_rung));
+			// The event names both sizes; one recorded before it did falls back to what the page has seen.
+			const from = num(d.from_bytes) > 0 ? kib(num(d.from_bytes)) : sizeOf(ctx, seat, num(d.from_rung));
+			const to = num(d.bytes) > 0 ? kib(num(d.bytes)) : sizeOf(ctx, seat, num(d.to_rung));
 			const margin = numOrNull(d.margin);
 			const where = margin == null ? 'nobody is cut this ring' : margin >= 0 ? `${credits(margin)} above the line` : `${credits(-margin)} below the line`;
 			const how = d.by === 'rule' ? ' · by its rule' : d.by === 'organizer' ? ' · by the organizer' : '';

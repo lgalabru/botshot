@@ -240,6 +240,9 @@ pub(super) struct Stage {
     pub trade_seq: u64,
     pub ring_fills: Vec<Value>,
     pub tape: VecDeque<Value>,
+    /// Seat trades read since the document was last written: `refresh` moves them into the
+    /// `trades` series, which keeps every one where the tape keeps the last few.
+    pub fresh_trades: Vec<Value>,
     pub last_event: Option<Value>,
     pub last_cut: Option<Value>,
     pub swap: Option<Value>,
@@ -393,6 +396,7 @@ impl Stage {
             trade_seq: 0,
             ring_fills: Vec::new(),
             tape: VecDeque::new(),
+            fresh_trades: Vec::new(),
             last_event: None,
             last_cut: None,
             swap: None,
@@ -471,6 +475,33 @@ impl Stage {
 
     pub fn line_now(&self) -> Option<i128> {
         score::line(&self.worst_first(), self.k_now())
+    }
+
+    /// The cut the document speaks of in this phase, as how many go and how many stay: the first
+    /// ring's during the warm-up, this ring's while it runs, the one just made during the cut,
+    /// the next ring's during the swap. `k_now` alone would count this ring a second time once
+    /// its cut has thinned the seats.
+    pub fn cut_shown(&self) -> (usize, usize) {
+        let live = self.live_count();
+        let count = match self.phase {
+            Phase::Warmup => score::cuts(live, 1),
+            Phase::Ring => self.k_now(),
+            Phase::Cut => self
+                .last_cut
+                .as_ref()
+                .filter(|cut| cut["ring"] == json!(self.ring))
+                .and_then(|cut| cut["seat_ids"].as_array().map(Vec::len))
+                .unwrap_or(0),
+            Phase::Swap if self.ring < RINGS => score::cuts(live, self.ring + 1),
+            Phase::Swap | Phase::Over => 0,
+        };
+        // During the cut the seats cut are already out, so everyone still live has survived.
+        let survivors = if self.phase == Phase::Cut {
+            live
+        } else {
+            live.saturating_sub(count)
+        };
+        (count, survivors)
     }
 
     /// Every seat best first: live seats by score (the tie order reversed), then cut seats,
@@ -865,11 +896,17 @@ impl Stage {
                 if self.seats[seat].closing {
                     self.seats[seat].close_fills.push(fill.clone());
                 }
+                let side = if seat_side == Side::Buy {
+                    "buy"
+                } else {
+                    "sell"
+                };
                 self.tape.push_back(json!({
-                    "at_ms": self.now_ms, "seat_id": name,
-                    "side": if seat_side == Side::Buy { "buy" } else { "sell" },
+                    "at_ms": self.now_ms, "seat_id": name, "side": side,
                     "price": trade.price, "size": trade.size,
                 }));
+                self.fresh_trades
+                    .push(json!([self.now_ms, name, side, trade.price, trade.size]));
                 if self.tape.len() > TAPE {
                     self.tape.pop_front();
                 }
@@ -1003,6 +1040,7 @@ impl Stage {
             to,
         });
         s.drops.push((ring, by, 0));
+        let from_bytes = s.rungs[from].file.as_ref().map_or(0, RungFile::size);
         let bytes = s.running_bytes();
         let digest = s.running_digest();
         let margin = line.map(|l| score - l);
@@ -1024,6 +1062,7 @@ impl Stage {
         ctx.doc()
             .event(DocEventDraft::new("dropped", text).seat(&id).data(json!({
                 "seat_id": id, "ring": ring, "from_rung": from + 1, "to_rung": to + 1,
+                "from_bytes": from_bytes, "bytes": bytes,
                 "at_step": step, "by": by.as_str(), "score": credits(score),
                 "margin": margin.map(credits),
             })));

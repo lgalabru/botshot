@@ -15,6 +15,7 @@ import {
 	kib,
 	matchLengthMs,
 	mergeTape,
+	tradePoints,
 	poolRows,
 	race,
 	readMine,
@@ -242,6 +243,15 @@ describe('series', () => {
 		expect(mergeTape(once, pub.tape)).toBe(once);
 	});
 
+	test('the trades series gives every trade, and is empty for a match without it', () => {
+		const rows = tradePoints({ trades: [[1000, 'a', 'buy', 100.5, 3], [1500, 'b', 'sell', 100.25, 2], 'junk'] as Json[] });
+		expect(rows).toEqual([
+			{ at_ms: 1000, seat_id: 'a', side: 'buy', price: 100.5, size: 3 },
+			{ at_ms: 1500, seat_id: 'b', side: 'sell', price: 100.25, size: 2 }
+		]);
+		expect(tradePoints({})).toEqual([]);
+	});
+
 	test('flags close together stack', () => {
 		const f = stackFlags(
 			[0, 5, 8, 40].map((x) => ({ x, t: x, kind: 'echo', text: '' }) as never),
@@ -305,6 +315,11 @@ describe('moments', () => {
 		const m = sqMoment(ev(1, 'dropped', { seat_id: 'b', from_rung: 3, to_rung: 4, margin: 600, by: 'rule' }), ctx);
 		expect(m?.title).toBe('Drop · 29 KiB → ≤ 16 KiB');
 		expect(m?.subtitle).toBe('Bravo · ×1.5 from here · 600 above the line · by its rule');
+	});
+
+	test('a drop that carries its sizes uses them', () => {
+		const m = sqMoment(ev(1, 'dropped', { seat_id: 'b', from_rung: 3, to_rung: 4, from_bytes: 29489, bytes: 14718 }), ctx);
+		expect(m?.title).toBe('Drop · 29 KiB → 14 KiB');
 	});
 
 	test('the winner is told with the size of the model that won', () => {

@@ -66,8 +66,16 @@ impl Stage {
 
     fn public_json(&self) -> Value {
         let worst = self.worst_first();
-        let k = self.k_now();
-        let line = self.line_now();
+        // Zones and the line belong to a running ring; between rings nobody is in danger.
+        let running = self.phase == Phase::Ring;
+        let k = if running { self.k_now() } else { 0 };
+        let line = if running { self.line_now() } else { None };
+        let (cut_count, cut_survivors) = self.cut_shown();
+        // During the cut the line shown is the one the cut was made at.
+        let cut_line = match (&self.phase, &self.last_cut) {
+            (Phase::Cut, Some(cut)) if cut["ring"] == json!(self.ring) => cut["line"].clone(),
+            _ => json!(line.map(credits)),
+        };
         let ranking = self.ranking();
         let rank_of = |seat: usize| ranking.iter().position(|&s| s == seat).unwrap_or(0) + 1;
         let board: Vec<Value> = ranking
@@ -134,7 +142,7 @@ impl Stage {
             "ring": self.ring, "rings": RINGS, "step": self.step,
             "steps_per_ring": self.rules.steps_per_ring, "caps": caps,
             "cap": {"bytes": cap(self.ring.max(1)), "next_bytes": next_bytes},
-            "cut": {"count": k, "survivors": self.live_count() - k, "line": line.map(credits),
+            "cut": {"count": cut_count, "survivors": cut_survivors, "line": cut_line,
                     "band": self.rules.line_band},
             "drop": {"open": drop_open, "closes_in_ms": drop_closes, "mult": self.rules.mult()},
             "market": {
@@ -228,6 +236,9 @@ impl Stage {
     /// with their own bets and payouts, so those are written by [`Stage::refresh_spectator`].
     pub(super) fn refresh(&mut self, ctx: &mut StageCtx) {
         self.now_ms = ctx.clock_ms();
+        for trade in std::mem::take(&mut self.fresh_trades) {
+            ctx.doc().append("trades", trade);
+        }
         let public = self.public_json();
         ctx.doc().set_public(public);
         for seat in 0..self.seats.len() {
