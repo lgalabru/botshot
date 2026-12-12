@@ -60,6 +60,7 @@ impl Game for TheDesk {
             entry: Some(entry::spec()),
             crowd: None,
             house: entry::house_options(),
+            retired: false,
         }
     }
 

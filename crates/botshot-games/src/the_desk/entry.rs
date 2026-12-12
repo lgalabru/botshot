@@ -162,6 +162,7 @@ pub(crate) fn spec() -> EntrySpec {
             help: "How your house desk head runs the desk when nobody is at the console.".into(),
             max_bytes: BRIEF_BYTES as u32,
             placeholder: "Run few agents with big capital…".into(),
+            house_text: None,
         }),
         options: options_form(),
         files: Vec::new(),
