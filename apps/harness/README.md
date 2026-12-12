@@ -118,7 +118,24 @@ opened number; the bust pool, replayed from the crowd's frames, pays each pool s
 on the seats that bust; crowd balances, pool and crowd house equal the crowd's total in every
 organizer document; at least one bust and one blind rise; one winner in the end event, results,
 standings and board; a pause during trading holds the clock, writes nothing, and the round is
-dropped and asked again; a heckler's deliberate mistakes get the errors it expects).
+dropped and asked again; a heckler's deliberate mistakes get the errors it expects; Last Call:
+stacks, pool and carry sum to what was minted after every hand, recomputed from the seats,
+stakes, payouts and voids in the record and matched against the game's own ledger frames; every
+payout is the pool rule (floors, then remainders by largest fraction, larger stake, pid) on its
+hand's closing stakes and opened answer, a pool nobody called rolls over and the last hand gives it
+back; every hand opens to its commitment and equals the bank hand of its id, the deck opens to its
+commitment over the bank file's digest and nothing repeats, and every deal showed the bank's
+chart; sealed stakes: no public document in deal or betting, in the replay or on any simulated
+spectator's feed, shows a pool, an answer or an agent's stake, each spectator's own part shows only
+a stake it sent, and every accepted stake precedes its close; nobody out stakes or is dealt in
+again; every stake within its limits (the stack for people, the risk share for agents and a
+quarter in the opening third) and every dead stake exactly the floor; a bust, a blind rise and one
+winner everywhere, with the largest recomputed stack; a second short match of two survivors and a
+crowd that all stakes one way rolls a pool over and carries it into the next hand's payout; a
+pause in hand 3's betting holds the clock and the time left, writes no game frame, and the stakes
+made before it stand; a heckler's sixteen bad actions each get the error expected; sixty sit
+before hand 1, ten during it and three are refused once seating has closed; every hand dealt one
+hand's length of show clock after the last; the agents' calls answered).
 
 Burn Rate's `--model test` puts every tier on the test model; otherwise the scenario uses the menu
 ids `small`, `medium` and `large` when the server offers them. With a model configured, run it with
@@ -129,6 +146,11 @@ Table Stakes plays the menu id `fast` when the server offers it and `--model` na
 `--model test` plays the offline heuristic. With a model configured:
 `BOTSHOT_LLM_MENU='fast=deepseek/deepseek-v4-flash@none' bun run harness table_stakes --no-video`, in
 the same command as the variables.
+
+Last Call plays the menu's `fast` model in the same way; its summary's `scenario` section reports,
+per seat, the hands right against always staking the bank's most common answer, the busts by hand,
+the rollovers, the largest public document and the deal gaps. With `--crowd 300` the crowd's
+seventy-three-spectator pattern repeats four times.
 
 ## Adding a game
 

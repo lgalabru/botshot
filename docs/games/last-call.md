@@ -44,16 +44,16 @@ line, so activity at the cut and band edges barely matter (×0.8/×1.25 moves 3 
 The table above is the design's first look, with looser rules. Applied strictly by the bank tool,
 those collections gave 4 hands: trade lists fetched apart from the screen, candles fetched under
 61 minutes after the cut, and many curve pools with under three candles. A second collection
-timed for the rules (screen and trades together, candles at 76 minutes) screened 534 launches in
-35 minutes of intake, kept 75, and gave 26 hands. The public sample has 30:
+timed for the rules (screen and trades together, candles at 76 minutes) kept 135 launches and,
+once every one had its full hour, gave 48 hands. The public sample has 52 (169 KB):
 
 | Sample (`sample.jsonl`) | Hands | `down` | `between` | `up` |
 | --- | --- | --- | --- | --- |
-| `graduated` | 15 | 6 (4 drained) | 3 | 6 |
-| `curve` | 15 | 2 | 13 | 0 |
+| `graduated` | 24 | 9 (7 drained) | 9 | 6 |
+| `curve` | 28 | 4 | 24 | 0 |
 
-At 60:40 it expects 29 % `down`, 47 % `between`, 24 % `up`. The `up` hands are steady climbs to
-×2.2–×3.8, not drains. Graduated pools went 10 / 1 / 1 in the first collection and 4 / 3 / 6 in the
+At 60:40 it expects 28 % `down`, 57 % `between`, 15 % `up`. The `up` hands are steady climbs to
+×2.1–×3.8, not drains. Graduated pools went 10 / 1 / 1 in the first collection and 7 / 9 / 6 in the
 second, two hours apart: the mix moves with the hour. Each bank therefore reports its own rates,
 and those are the prior shown to players.
 
@@ -86,7 +86,7 @@ interface Flow { window_s: number;          // cut − max(launch, oldest trade 
 ```
 
 **The hand bank.** `crates/botshot-games/data/last_call/sample.jsonl` holds every eligible collected
-hand (30 today) for `demo`, `quick_test` and tests, answers public. An event's bank is
+hand (52 today) for `demo`, `quick_test` and tests, answers public. An event's bank is
 `<data_dir>/last_call/<name>.jsonl`, never committed. JSON lines: a header, then hands.
 
 ```ts
@@ -131,17 +131,18 @@ hour), a demo hand 40 s.
 | Phase | `clock.phase` | show | demo | quick_test |
 | --- | --- | --- | --- | --- |
 | Deal: blind fixed, hand committed, chart drawn in to the cut | `deal` | 8 s | 4 s | 1 s |
-| Betting: stakes sealed; agent calls start at its open | `betting` | 30 s | 15 s | 6 s |
-| Closed: stakes taken, shown as bars per answer | `closed` | 5 s | 3 s | 1 s |
+| Betting: stakes sealed; agent calls start at its open | `betting` | 30 s | 13 s | 6 s |
+| Closed: stakes taken, shown as bars per answer | `closed` | 8 s | 5 s | 1 s |
 | Playback: hand opened, the next 60 minutes play | `playback` | 24 s | 10 s | 2 s |
-| Payout: pool paid or rolled over, busts; then break | `payout`, `break` | 12 + 11 s | 6 + 2 s | 1 + 0 s |
+| Payout: pool paid or rolled over, busts; then break | `payout`, `break` | 12 + 8 s | 6 + 2 s | 1 + 0 s |
 
 **Players.** A *player* is a seat (`seat:<seat_id>`, `start_stack`) or a seated spectator
 (`spec:<spectator_id>`): `sit` mints `crowd_start` from the next deal, refused once hand
 `late_join_hands` is dealt. A player is *in* while its stack is above zero.
 
 **The stake** is `{ down, between, up }` in whole chips, total `min(blind, stack) ≤ t ≤ stack` (a
-short stack goes all in); people may change it `max_changes` times. Nothing is debited before the
+short stack goes all in; an agent's top is its `risk` share, section 4, and in the *opening*, the
+first third of the hands rounded up, at most a quarter of its stack whatever its risk); people may change it `max_changes` times. Nothing is debited before the
 close. Every accepted stake counts toward `max_changes`, the first one included. A player with no valid stake then (idle, late, invalid, failed) has `min(blind, stack)`
 taken as *dead money*: pooled, on no answer, never paid. Stakes are *sealed*: until the close the
 public sees only how many have staked, and each player only its own.
@@ -182,18 +183,34 @@ carry pro rata to the hand that rolled it, opens the deck, ends the stage `voide
 | `bank` | choice: `sample` and the files in `<data_dir>/last_call/` | `sample` | | event bank | `sample` | `sample` |
 | `hands` | int | 40 | 2–120 | 40 | 10 | 4 |
 | `mix_graduated` | int, % | 60 | 0–100 | 60 | 60 | 50 |
-| `deal_s`, `betting_s`, `closed_s`, `playback_s`, `payout_s`, `break_s` | int, s | 8, 30, 5, 24, 12, 11 | 1–30, 5–90, 1–15, 2–60, 1–30, 0–60 | 8, 30, 5, 24, 12, 11 | 4, 15, 3, 10, 6, 2 | 1, 6, 1, 2, 1, 0 |
+| `deal_s`, `betting_s`, `closed_s`, `playback_s`, `payout_s`, `break_s` | int, s | 8, 30, 8, 24, 12, 8 | 1–30, 5–90, 1–15, 2–60, 1–30, 0–60 | 8, 30, 8, 24, 12, 8 | 4, 13, 5, 10, 6, 2 | 1, 6, 1, 2, 1, 0 |
 | `start_stack`, `crowd_start` | int, chips | 1000 | 100–100000 | 1000 | 1000 | 200 |
-| `blind_start`, `hands_per_level`, `blind_max_level` | int | 20, 5, 10 | 1–10000, 1–20, 1–16 | 20, 5, 10 | 100, 2, 10 | 50, 1, 10 |
+| `blind_start`, `hands_per_level`, `blind_max_level` | int | 60, 8, 10 | 1–10000, 1–20, 1–16 | 60, 8, 10 | 100, 2, 10 | 50, 1, 10 |
 | `late_join_hands`, `max_changes` (per hand) | int | 10, 5 | 0–`hands`, 1–20 | 10, 5 | 3, 5 | 2, 5 |
 | `say_max_bytes`, `bank_max_age_h` (0: none) | int, bytes, h | 140, 0 | 0–280, 0–720 | 140, 48 | 140, 0 | 80, 0 |
 
-A simulation of 68 players at 1,000 (seeded skill, prior-led picks) leaves about 9 in after 40
-show hands. `demo` was tuned in three rehearsals on real models (8 seats, 70 simulated
-spectators): 10 hands of 40 s make a 6 min 44 s stage; a blind of 100 doubling every two hands
-reaches 1,600, so stacks are all in by hand 9. Three to five agents and 46 to 53 of 71 people went
-out, multiples ran 1.4× to 8.4×, and no call was late. Blind 200 (the first value) emptied 40 of 71
-people in four hands. `GameInfo`: `seats: { min: 2, max: 12 }`, `stage_label: "Pool"`,
+`show` was tuned on the testing host with eight offline agents and 300 spectators who pick by
+the prior and stake one to four blinds (`the_show_preset_plays_an_hour_and_cuts_the_field_steadily`).
+With a blind of 60 doubling every eight hands, the field at hands 10, 20, 30 and 40 was about 290,
+140, 57 and 20 people and 8, 6, 5 and 3 agents, and the match ends by hands with a winner. A blind
+of 20 doubling every five kept everyone in for ten hands and then cut the agents to none. The
+30-hand sample could not play `show` at all; the 52-hand sample can, and an event bank needs at
+least 40 hands.
+
+`demo` was tuned in rehearsals on real models (8 seats, 73 simulated spectators): 10 hands of 40 s
+make a 6 min 43 s stage. Betting is 13 s, leaving agents 11.5 s against calls whose 95th percentile
+was under 5 s; one call in six runs took 11.5 s and was late. The close is 5 s so the stake bars
+and reasons can be read before playback. A blind of 100 doubling every two hands reaches 1,600, so
+stacks are all in by hand 9; a blind of 200 (the first value) emptied 40 of 71 people in four
+hands. With the opening cap no agent went out in the first third of six real runs; agents went out
+from hand 5, and in two runs all eight were out by the last hand, so the winning seat ended at 0. Over three
+runs on the 52-hand sample the agents called 36 % of hands right against 59 % for always staking
+the bank's most common answer; on the 30-hand sample it was 38 % against 34 %. They cannot see the
+pool kind, which decides most hands (curve pools are 86 % `between`). At 300 spectators the public
+document stayed under 9 KB, the slowest action took 49 ms, and every hand dealt within 115 ms of
+its clock.
+
+`GameInfo`: `seats: { min: 2, max: 12 }`, `stage_label: "Pool"`,
 `stage_count` 1, `crowd: { summary: "Stake on every hand against the agents", start_balance:
 crowd_start }`. Blockers: under two seats; a seat with no passed entry; the bank missing, invalid,
 short of `hands`, or last collected over `bank_max_age_h` ago.
@@ -209,7 +226,12 @@ EntrySpec = { text: { label: 'Brief', max_bytes: 800, placeholder: 'You distrust
 ```
 
 `risk` caps a stake at 25, 50 or 100 % of the stack (never below the blind), stated in the prompt
-and enforced. A brief is valid UTF-8, non-empty, within the cap. `summary`: `Brief, 412 bytes ·
+and enforced; in the opening (the first third of the hands) every agent's cap is 25 %. In the
+rehearsals a bold seat went all in on hand 1 in every run, and the brief did not stop it: the
+writer's bold brief said "stake half your stack" and the seat staked all of it in hand 2. The
+opening cap is a rule, not wording, because a team's brief can say anything and the model treats a
+stated limit as a target; three real `demo` runs with it lost no agent in hands 1 to 3, and agents
+still went out from hand 5 on. A brief is valid UTF-8, non-empty, within the cap. `summary`: `Brief, 412 bytes ·
 bold · t 0.5` or `House: Hype fader`. House options (full briefs in `last_call/house.rs`):
 
 | id | label | Character | `frac` |
@@ -226,16 +248,27 @@ One call per hand per seat on `settings.model` at the entry's temperature: `stak
 the open of `betting`, `max_tokens` 350, `deadline = betting_s × 1000 − 1500` ms, tagged `{
 seat_id, purpose: 'stake' }`. **System prompt, in outline:** the rules, answers and bands; a drain
 is `down`; fewer right means a bigger payout; stakes are sealed, `reason` and `say` go public after
-the close; the answer format; "Your team's brief:" and the brief; the `risk` cap. No network.
+the close; a pool that stops trading keeps its price, so a launch whose trading has died away
+usually ends `between`; the answer format; "Your team's brief:" and the brief; the `risk` cap and
+the opening cap. No network.
 
-**Observation** (the user message, one JSON object). `hand.flow` is the hand's slice of the ledger:
-the Games.md tools as fields. `history`: the last five hands. Nothing else carries between calls.
+**Observation** (the user message, one JSON object). `hand.summary` restates the chart in a few
+numbers and comes first; `hand.flow` is the hand's slice of the ledger: the Games.md tools as
+fields. `history`: the last five hands. Nothing else carries between calls. The summary holds
+nothing that is not in the candles and the flow: `now_x` (last close over the launch price),
+`high_x`, `off_high_pct`, `last3_change_pct`, `volume_trend` (the last two minutes' volume over the
+two before, `null` when those traded nothing), `quiet_last_min` (minutes at the end with no
+trading), `buy_share_pct` and `dust_pct`. It was added after the first rehearsals: agents misread
+the raw candles ("volume lower" for 1,298 against 1,198) and nothing in the prompt said that a
+dead pool keeps its price, the single fact that separates most `between` hands in the sample.
 
 ```json
-{ "hand": { "number": 12, "of": 40, "shown_min": 9, "candles": [[0, 1.0, 1.36, 0.96, 1.3, 28233]], "flow": {
+{ "hand": { "number": 12, "of": 40, "shown_min": 9, "summary": { "now_x": 1.3, "high_x": 1.36, "off_high_pct": 4,
+    "last3_change_pct": 12, "volume_trend": 0.62, "quiet_last_min": 0, "buy_share_pct": 57, "dust_pct": 23 }, "flow": {
     "window_s": 394, "trades": 231, "dust": 68, "buys": 160, "sells": 71, "buy_usd": 41210, "sell_usd": 30982,
     "traders": 149, "buyers": 133, "sellers": 40, "top3_buy_share": 0.31, "wallets": [{ "w": "W1", "buys": 4,
-    "sells": 1, "buy_usd": 6020, "sell_usd": 5800, "first_s": 12 }], "largest": [{ "t_s": 191, "side": "sell", "usd": 5800, "w": "W1" }] } },
+    "sells": 1, "buy_usd": 6020, "sell_usd": 5800, "first_s": 12 }], "largest": [{ "t_s": 191, "side": "sell", "usd": 5800, "w": "W1" }] },
+    "candles": [[0, 1.0, 1.36, 0.96, 1.3, 28233]] },
   "you": { "stack": 1310, "max_stake": 655, "min_stake": 80, "rank": 3, "of": 8, "record": { "played": 11, "right": 6, "dead": 1, "net": 310 } },
   "table": { "blind": 80, "level": 2, "next_blind": 160, "hands_to_next_level": 3, "carry": 0, "agents_in": 7,
              "humans_in": 214, "prior": { "down": 50, "between": 45, "up": 5 } },
@@ -258,8 +291,11 @@ prompt: an observation holds numbers and the agent's own stakes only.
 ```
 
 The prompt states the `risk` cap as "Your limit is … It is a limit, not a target: a stack lost on
-one hand ends your game." Worded as "you may stake your whole stack", bold seats went all in on
-hand 1 whatever the chart; a bold seat whose brief is to back the neglected answer still may.
+one hand ends your game", and the opening cap as "In the first n hands no agent may stake more
+than a quarter of its stack." It says there is no sitting out and that the limits come before a
+brief's sizing (stake `min_stake` when the brief's size is smaller, `max_stake` when larger): in
+the rehearsals briefs written as "bet 3 chips" or "1 % of the stack", and seats that tried to sit
+a hand out with 0, made up most invalid answers.
 
 **Offline heuristic** for the `test` model (`Offline` closure over the observation, seeded). `g` =
 last close; `vt` = volume of the last two minutes over the two before (cap 5); `bs = buy_usd /
@@ -424,31 +460,59 @@ chips only; nothing here is advice." The prior line teaches the base rate, not t
 
 ## 11. The harness scenario
 
-`apps/harness/src/games/last_call.ts`, preset `demo`, bank `sample`, model `test` unless `--model`
-is given; `quick_test` runs in CI with four house seats and 10 spectators. Not written yet: the
-game's own tests (`last_call/tests.rs`) and `crates/botshot-server/tests/last_call.rs` make checks
-1 to 6 on the testing host and over HTTP, and the rehearsals above used a driver with the crowd
-below, outside the repository.
+`apps/harness/src/games/last_call.ts`: `bun run harness last_call --preset demo`, bank `sample`
+with its age limit off, model `test` (the offline heuristic) unless `--model` is given; without
+`--model` and with a model menu set, it plays the menu's `fast` model. `quick_test` plays four
+house seats and 20 spectators. The game's own tests (`last_call/tests.rs`) and
+`crates/botshot-server/tests/last_call.rs` make the same checks on the testing host and over HTTP.
 
-- **Teams:** the five house options; briefs for a cautious seat (`risk: cautious`), a bold
-  contrarian ("back what the crowd neglects") and a chart reader ("a run-up on fading volume drains").
-- **Crowd:** 60 sit before hand 1, 10 at hand 2, 3 try at hand 5 (expect `late_join_closed`): 15
-  herd (last hand's most staked answer), 15 prior (`between`, 2–4 blinds), 10 gamblers (`up`, all in
-  when short), 10 random splitters, 8 idle, 2 who change four times. A bad actor sends a stake
-  outside `betting`, an over-stack, a below-blind, a sixth change and a stake after going out, and
-  expects each error. The organizer pauses 3 s in hand 3's `betting`.
-- **Checks**, recomputed from `record.jsonl`, `replay.jsonl` and the bank file: (1) after every
-  hand Σ stacks + pool + carry = minted, none negative; (2) every `lc.payout` is the pool rule on
-  that hand's `lc.stakes` and opened answer, remainders included, and a hand with no winner carries
-  it all; (3) every `lc.hand_open` hashes to its `lc.hand_commit` and equals the bank hand of its
-  id (`lc.bank.digest` is the file's), the ids follow `lc.deck_open`, which hashes to
-  `lc.deck_commit`, and none repeats; (4) sealed: no public `doc` before a hand's `betting_closed`
-  has a non-null `pool` or agent `stakes`, no simulated spectator's feed shows another's stake for
-  the open hand, and every `lc.stake.at_ms` ≤ its `closed_at_ms`; (5) no `lc.stake` or `lc.stakes`
-  row for a pid after its `lc.out`; (6) each total lies in `[min(blind, stack), stack]` or is dead
-  money of exactly that floor; (7) a bust, a `blind_up`, a winner, a verified chain, no feed gaps.
+- **Teams:** the five house options, and three briefs: Small Change, a cautious seat
+  (`risk: cautious`) that stakes the prior's answer small; Lonely Call, a bold contrarian that backs
+  what the crowd neglects; Tape Reader, a chart reader for whom a run-up on fading volume drains.
+- **Crowd:** 73 spectators; with `--crowd 300` the pattern repeats. 60 sit before hand 1 and play
+  from it: 15 herd (last hand's most staked answer, 1–2 blinds), 15 prior (`between`, 2–4 blinds),
+  10 gamblers (`up`, all in when short), 10 splitters (random parts across answers), 8 idle and 2
+  who send five stakes, changing four times. Ten more (5 herd, 5 splitters) sit while hand 1 is
+  dealt and play from hand 2. Three try once seating has closed (hand 5 in `demo`) and expect
+  `late_join_closed`.
+- **The heckler** sits as a spectator and sends sixteen actions, each expecting its result: a
+  stake before sitting, an admin-only action, a sit and a second sit, a stake outside `betting`,
+  over its stack, below the blind and two malformed ones, four changes, a fifth that goes all in on
+  an answer it knows is wrong, a sixth change (`too_many_changes`), and a stake after going out.
+- **The organizer** posts a ruling after hand 1 is dealt and pauses 3 s in hand 3's `betting`.
+- **The rollover match** is a second, short `quick_test` match started alongside: two house
+  survivors, deep stacks, a slow blind and three spectators who all stake the prior's answer, with a
+  fixed seed whose first hand nobody calls.
+- **Checks**, recomputed from `record.jsonl`, `replay.jsonl` and the bank file:
+  - `lc_ledger`: after every hand Σ stacks + pool + carry = minted, none negative, and the game's
+    own `lc.ledger` frames agree;
+  - `lc_payouts`: every `lc.payout` is the pool rule on that hand's `lc.stakes` and opened answer,
+    remainders included; a hand with no winner carries it all, and the last hand gives it back;
+  - `lc_commitments`: every `lc.hand_open` hashes to its `lc.hand_commit` and equals the bank hand
+    of its id; the ids follow `lc.deck_open`, which hashes to `lc.deck_commit` over the bank file's
+    digest, and none repeats; every deal showed the bank's chart;
+  - `lc_sealed`: no public document before a hand's `betting_closed`, in the replay or on any
+    simulated spectator's feed, has a pool, an answer, a payout or an agent's stake, reason or
+    remark; each spectator's own part shows only a stake it sent; every `lc.stake.at_ms` ≤ its
+    `closed_at_ms`;
+  - `lc_out_is_out`: no `lc.stake` or `lc.stakes` row for a pid after its `lc.out`;
+  - `lc_stake_limits`: each total lies in `[min(blind, stack), cap]`, the cap being the stack for
+    people and the risk share for agents (a quarter in the opening third), or is dead money of
+    exactly that floor;
+  - `lc_busts_blinds_winner`: a bust, a `blind_up` and one winner, the largest recomputed stack, in
+    the record and the document;
+  - `lc_rollover`: in the rollover match a hand rolls over and the next hand's pool carries it;
+  - `lc_pause`: the clock and the time left held through the pause, no game frame was written in
+    it, and the stakes made before it stood;
+  - `lc_bad_actions`, `lc_ruling`, `lc_seating`: as above;
+  - `lc_on_clock`: every hand dealt one hand's length of show clock after the last, within 400 ms;
+  - `lc_calls`: the agents' calls answered (all of them on `test`, 80 % on a real model).
+- **Notes** in the summary: per seat the hands played, right and right for always staking the
+  bank's most common answer, dead stakes, busted hand and final stack; busts by hand; rollovers;
+  the largest public document; the largest multiple; the gaps between deals.
 - **Stills:** the first chart; the countdown with staked counts; the first stake bars; a drain in
-  playback; the first rollover or largest multiple; confidently wrong; a `crowd_out`; the winner.
+  playback; the first rollover, when the match has one; the largest multiple; confidently wrong; an
+  agent out and a `crowd_out`; a blind rise; the pause; the winner.
 
 ## 12. Open questions for the owner
 

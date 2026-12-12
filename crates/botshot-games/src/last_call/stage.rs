@@ -35,6 +35,16 @@ pub(crate) const HISTORY_SHOWN: usize = 10;
 const RECALL_MIN_MS: u64 = 5000;
 /// The break before hand 1, so the crowd can sit down.
 const OPENING_MS: u64 = 3000;
+/// In the opening hands no agent stakes more than this share of its stack, whatever its risk:
+/// a seat gone in the first hand is a seat wasted for the rest of the show, and the rehearsals
+/// saw models stake their whole limit on hand 1 whatever their brief said.
+pub(crate) const OPENING_PERCENT: i64 = 25;
+
+/// The opening: the first third of the hands, rounded up.
+pub(crate) fn opening_hands(hands: usize) -> u32 {
+    hands.div_ceil(3) as u32
+}
+
 /// A losing stake this big a share of the stack before it is "confidently wrong".
 const WRONG_SHARE: f64 = 0.25;
 pub(crate) const WRONG_SHOWN: usize = 3;
@@ -342,6 +352,7 @@ impl Stage {
         let house_rules = agent::house_rules(
             rules.say_max_bytes,
             rules.call_deadline_ms() as f64 / 1000.0,
+            opening_hands(deck.len()),
         );
         let mut ledger = Ledger::new();
         let mut players = Vec::new();
@@ -491,7 +502,12 @@ impl Stage {
         let min = blind.min(stack);
         let max = match self.players[player].who {
             Who::Agent(a) => {
-                let cap = stack * self.agents[a].knobs.risk.percent() / 100;
+                let mut percent = self.agents[a].knobs.risk.percent();
+                let number = self.hand.as_ref().map_or(self.dealt + 1, |h| h.number);
+                if number <= opening_hands(self.deck.len()) {
+                    percent = percent.min(OPENING_PERCENT);
+                }
+                let cap = stack * percent / 100;
                 cap.max(min).min(stack)
             }
             Who::Human(_) => stack,
@@ -862,13 +878,13 @@ impl Stage {
             .collect();
         let next_level = (hand.level + 1).min(self.blind.top());
         Some(Obs {
-            hand: HandObs {
-                number: hand.number,
-                of: self.deck.len() as u32,
-                shown_min: bank_hand.shown_min,
-                candles: bank_hand.candles.clone(),
-                flow: bank_hand.flow.clone(),
-            },
+            hand: HandObs::new(
+                hand.number,
+                self.deck.len() as u32,
+                bank_hand.shown_min,
+                bank_hand.candles.clone(),
+                bank_hand.flow.clone(),
+            ),
             you: YouObs {
                 stack: self.stack(p),
                 max_stake,

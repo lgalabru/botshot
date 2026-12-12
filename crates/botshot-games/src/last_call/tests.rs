@@ -542,7 +542,7 @@ fn a_crowd_of_three_hundred_stakes_in_every_window_without_slowing_the_clock() {
     }
     // The demo clock: an opening break, then 40-second hands.
     let opening = 3000u64;
-    let hand_ms = 4000 + 15_000 + 3000 + 10_000 + 6000 + 2000;
+    let hand_ms = 4000 + 13_000 + 5000 + 10_000 + 6000 + 2000;
     for i in 0..300u64 {
         let id = format!("c{}", i + 1);
         m = m.spectator(&format!("P{i}")).act(
@@ -1056,6 +1056,65 @@ fn a_pause_too_late_in_betting_leaves_the_seats_dead() {
 // ---- Late seating --------------------------------------------------------------------------
 
 #[test]
+fn in_the_opening_third_no_agent_stakes_more_than_a_quarter() {
+    // Every agent stakes its whole limit on the same answer, so stacks barely move.
+    let models = OfflineModels::with_answers(|spec: &CallSpec| {
+        let obs: Value = serde_json::from_str(&spec.messages[0].content).ok()?;
+        let max = obs["you"]["max_stake"].as_i64()?;
+        Some(json!({"reason": "All of it.", "say": null, "down": 0, "between": max, "up": 0}))
+    });
+    let run = TestMatch::new(game())
+        .preset("quick_test")
+        .setting("hands", json!(6))
+        .setting("start_stack", json!(1000))
+        .setting("blind_start", json!(10))
+        .setting("hands_per_level", json!(10))
+        .seat(
+            "Bold",
+            EntryDraft::text("All in.").option("risk", json!("bold")),
+        )
+        .seat(
+            "Normal",
+            EntryDraft::text("Half.").option("risk", json!("normal")),
+        )
+        .models(Arc::new(models))
+        .run();
+    let stage = stage0(&run);
+    audit(stage);
+    let mut seen = 0;
+    for close in stage.records_of("lc.stakes") {
+        let hand = close["hand"].as_u64().unwrap();
+        for row in close["rows"].as_array().unwrap() {
+            let total: i64 = ["down", "between", "up"]
+                .iter()
+                .map(|a| row["stakes"][a].as_i64().unwrap_or(0))
+                .sum();
+            let before = row["stack_before"].as_i64().unwrap();
+            let bold = run
+                .seats
+                .iter()
+                .any(|s| s.name == "Bold" && row["pid"] == json!(format!("seat:{}", s.id)));
+            // Six hands: the opening is the first two.
+            let percent = match (hand <= 2, bold) {
+                (true, _) => 25,
+                (false, true) => 100,
+                (false, false) => 50,
+            };
+            assert_eq!(total, before * percent / 100, "hand {hand}: {row}");
+            seen += 1;
+        }
+    }
+    assert_eq!(seen, 12);
+    let prompt = &stage.model_calls()[0]["request"];
+    assert!(
+        prompt
+            .to_string()
+            .contains("In the first 2 hands no agent may stake more than a quarter"),
+        "{prompt}"
+    );
+}
+
+#[test]
 fn a_late_seat_plays_from_the_next_hand_with_a_full_stack() {
     let run = quick()
         .join_at(0, 5000, "Late")
@@ -1130,4 +1189,175 @@ fn every_house_character_plays_offline() {
     audit(stage);
     let calls = stage.model_calls();
     assert!(calls.iter().all(|c| c["status"] == "ok"), "{calls:?}");
+}
+
+/// The show preset as an hour of play: eight seats on the offline model and 300 spectators
+/// who sit before hand 1 and stake every hand in a few fixed styles. A short stack's larger
+/// stake is refused and its smaller one stands; one under the blind goes out as dead money.
+fn show_run(hands: usize, seed: u64) -> StageRun {
+    let mut m = TestMatch::new(game())
+        .preset("show")
+        .seed(seed)
+        .setting("model", json!("test"))
+        .setting("bank", json!("sample"))
+        .setting("bank_max_age_h", json!(0))
+        .setting("hands", json!(hands));
+    for (name, house) in [
+        ("Fader", "hype_fader"),
+        ("Follower", "volume_follower"),
+        ("Reader", "wallet_reader"),
+        ("Survivor", "survivor"),
+        ("Long shot", "long_shot"),
+    ] {
+        m = m.house(name, house);
+    }
+    for (name, risk) in [
+        ("Small", "cautious"),
+        ("Lonely", "bold"),
+        ("Tape", "normal"),
+    ] {
+        m = m.seat(
+            name,
+            EntryDraft::text("Read the chart.").option("risk", json!(risk)),
+        );
+    }
+    let s = m.settings();
+    let secs = |k: &str| s[k].as_u64().unwrap() * 1000;
+    let opening = secs("break_s").max(3000);
+    let hand_ms: u64 = [
+        "deal_s",
+        "betting_s",
+        "closed_s",
+        "playback_s",
+        "payout_s",
+        "break_s",
+    ]
+    .iter()
+    .map(|k| secs(k))
+    .sum();
+    let (start, per_level) = (
+        s["blind_start"].as_i64().unwrap(),
+        s["hands_per_level"].as_u64().unwrap(),
+    );
+    // Each spectator picks by the sample's prior (28 / 57 / 15) and stakes one to four blinds,
+    // seeded; one in ten never stakes and blinds off.
+    let mut rng = Rng::new(seed, "show crowd");
+    for i in 0..300u64 {
+        let who = Actor::Spectator(format!("c{}", i + 1));
+        m = m
+            .spectator(&format!("P{i}"))
+            .act(0, 100 + i * 5, who.clone(), json!({"type": "sit"}));
+        if i % 10 == 9 {
+            continue;
+        }
+        for k in 0..hands as u64 {
+            let blind = start << (k / per_level).min(s["blind_max_level"].as_u64().unwrap() - 1);
+            let at = opening + k * hand_ms + secs("deal_s") + 1000 + (i % 100) * 100;
+            let roll = rng.below(100);
+            let pick = if roll < 28 {
+                "down"
+            } else if roll < 85 {
+                "between"
+            } else {
+                "up"
+            };
+            let mult = 1 + rng.below(4) as i64;
+            // The blind first, then the larger stake: if the stack cannot cover the larger one,
+            // the blind stands.
+            m = m.act(0, at, who.clone(), json!({"type": "stake", pick: blind}));
+            if mult > 1 {
+                m = m.act(
+                    0,
+                    at + 50,
+                    who.clone(),
+                    json!({"type": "stake", pick: blind * mult}),
+                );
+            }
+        }
+    }
+    let mut run = m.run();
+    run.stages.remove(0)
+}
+
+/// Players in (agents, people) after each hand, from the `counts` series.
+fn field_by_hand(stage: &StageRun) -> Vec<(u64, i64, i64)> {
+    let mut out: Vec<(u64, i64, i64)> = Vec::new();
+    for p in stage
+        .view(&Viewer::Public)
+        .series
+        .get("counts")
+        .cloned()
+        .unwrap_or_default()
+    {
+        let p: Vec<i64> = p
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|x| x.as_i64().unwrap())
+            .collect();
+        // The last point of a hand wins: sitting down appends points too.
+        match out.last_mut() {
+            Some(last) if last.0 == p[0] as u64 => *last = (p[0] as u64, p[1], p[2]),
+            _ => out.push((p[0] as u64, p[1], p[2])),
+        }
+    }
+    out
+}
+
+#[test]
+fn the_show_preset_plays_an_hour_and_cuts_the_field_steadily() {
+    // The show deals 40 hands; the sample has fewer, so it plays all of the sample's. An event
+    // bank must hold at least 40 (the blocker says so).
+    let hands = sample_len().min(40);
+    for seed in [1, 2] {
+        let stage = show_run(hands, seed);
+        audit(&stage);
+        let summary = &stage.end.as_ref().unwrap().summary;
+        assert_eq!(summary["by"], "hands", "seed {seed}: {summary}");
+        assert_eq!(summary["hands"], hands, "seed {seed}");
+        let ended = stage
+            .events(&Viewer::Public)
+            .into_iter()
+            .find(|e| e.kind == "stage_ended")
+            .unwrap();
+        assert!(ended.data["winner"].is_string(), "{:?}", ended.data);
+        let field = field_by_hand(&stage);
+        let total = |h: u64| {
+            field
+                .iter()
+                .rev()
+                .find(|f| f.0 <= h)
+                .map_or(0, |f| f.1 + f.2)
+        };
+        let all = total(0);
+        assert_eq!(all, 308);
+        // Someone is out within the first quarter of the hour.
+        assert!(total(10) < all, "seed {seed}: nobody out by hand 10");
+        // No five hands take more than half of those still in.
+        for h in (5..=hands as u64).step_by(5) {
+            let (before, after) = (total(h - 5), total(h));
+            assert!(
+                after * 2 >= before,
+                "seed {seed}: {before} in after hand {} but {after} after hand {h}",
+                h - 5
+            );
+        }
+        // An agent is still in at three quarters, and the field ends well cut.
+        let three_quarters = (hands as u64 * 3).div_ceil(4);
+        let agents_then = field
+            .iter()
+            .rev()
+            .find(|f| f.0 <= three_quarters)
+            .unwrap()
+            .1;
+        assert!(
+            agents_then >= 1,
+            "seed {seed}: no agent in after hand {three_quarters}"
+        );
+        assert!(
+            total(hands as u64) * 3 <= all,
+            "seed {seed}: {} of {all} still in",
+            total(hands as u64)
+        );
+    }
 }

@@ -3,7 +3,7 @@
 // the server, the match lifecycle, feeds, the crowd, puppets, recording, common checks, artefacts.
 
 import type { Api } from './api.ts';
-import type { Catalog, Doc, GameInfo, Json, MatchAdminView, MatchView, Settings } from './contract.ts';
+import type { Catalog, Doc, FeedMessage, GameInfo, Json, MatchAdminView, MatchView, Settings } from './contract.ts';
 import type { Feed } from './feed.ts';
 import type { Llm } from './llm.ts';
 import type { Log } from './log.ts';
@@ -81,6 +81,10 @@ export interface CrowdBehaviour {
 	everyMs: number;
 	/** Zero or more actions to send now. */
 	act(view: SpectatorView): ActionBody[];
+	/** Optional: every message a spectator's feed receives, with the document after it. */
+	watch?(seen: { spectator_id: string; name: string; msg: FeedMessage; doc: Doc | null }): void;
+	/** Optional: how each action the crowd sent was answered (`error` holds the message). */
+	settled?(outcome: { spectator_id: string; name: string; action: ActionBody; ok: boolean; result: Json; error: string | null }): void;
 }
 
 /** A live role: a seat's human or the organizer acting during stages. */

@@ -122,7 +122,7 @@ pub(crate) fn fields(env: &Env) -> Vec<SettingField> {
             "Clock",
             "The stakes shown as bars, before the chart plays on.",
         )
-        .int(1, 15, 5, Some("s")),
+        .int(1, 15, 8, Some("s")),
         field(
             "playback_s",
             "Playback",
@@ -132,7 +132,7 @@ pub(crate) fn fields(env: &Env) -> Vec<SettingField> {
         .int(2, 60, 24, Some("s")),
         field("payout_s", "Payout", "Clock", "The pool paid or rolled over.")
             .int(1, 30, 12, Some("s")),
-        field("break_s", "Break", "Clock", "A pause between hands.").int(0, 60, 11, Some("s")),
+        field("break_s", "Break", "Clock", "A pause between hands.").int(0, 60, 8, Some("s")),
         field(
             "start_stack",
             "Agent stack",
@@ -148,14 +148,14 @@ pub(crate) fn fields(env: &Env) -> Vec<SettingField> {
         )
         .int(100, 100_000, 1000, Some("chips")),
         field("blind_start", "Starting blind", "Blind", "The least stake at level 1.")
-            .int(1, 10_000, 20, Some("chips")),
+            .int(1, 10_000, 60, Some("chips")),
         field(
             "hands_per_level",
             "Hands per level",
             "Blind",
             "The blind doubles this often.",
         )
-        .int(1, 20, 5, Some("hands")),
+        .int(1, 20, 8, Some("hands")),
         field(
             "blind_max_level",
             "Top level",
@@ -271,11 +271,11 @@ pub(crate) fn presets() -> Vec<Preset> {
         preset(
             "show",
             "Show",
-            "An hour: 40 hands of 90 seconds, the blind doubling every five. Choose the event's bank, collected the day before.",
+            "An hour: 40 hands of 90 seconds, the blind doubling every eight. Needs an event bank of at least 40 hands, collected the day before.",
             json!({"hands": 40, "mix_graduated": 60, "deal_s": 8, "betting_s": 30,
-                   "closed_s": 5, "playback_s": 24, "payout_s": 12, "break_s": 11,
-                   "start_stack": 1000, "crowd_start": 1000, "blind_start": 20,
-                   "hands_per_level": 5, "blind_max_level": 10, "late_join_hands": 10,
+                   "closed_s": 8, "playback_s": 24, "payout_s": 12, "break_s": 8,
+                   "start_stack": 1000, "crowd_start": 1000, "blind_start": 60,
+                   "hands_per_level": 8, "blind_max_level": 10, "late_join_hands": 10,
                    "max_changes": 5, "say_max_bytes": 140, "bank_max_age_h": 48}),
         ),
         preset(
@@ -283,7 +283,7 @@ pub(crate) fn presets() -> Vec<Preset> {
             "Demo",
             "Seven minutes on the sample bank: 10 hands of 40 seconds, the blind doubling every two.",
             json!({"bank": "sample", "hands": 10, "mix_graduated": 60, "deal_s": 4,
-                   "betting_s": 15, "closed_s": 3, "playback_s": 10, "payout_s": 6,
+                   "betting_s": 13, "closed_s": 5, "playback_s": 10, "payout_s": 6,
                    "break_s": 2, "start_stack": 1000, "crowd_start": 1000, "blind_start": 100,
                    "hands_per_level": 2, "blind_max_level": 10, "late_join_hands": 3,
                    "max_changes": 5, "say_max_bytes": 140, "bank_max_age_h": 0}),
