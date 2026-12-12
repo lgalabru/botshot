@@ -688,7 +688,8 @@ impl Stage {
         self.step = 0;
         self.end_ring = false;
         self.bets_closed_sent = false;
-        self.ring_fills.clear();
+        // Fills since the last ring's frame (a cut seat's first close, at the cut) stay: they
+        // go in this ring's frame, so every fill with a seat's account is on the record.
         for seat in 0..self.seats.len() {
             let e0 = self.equity(seat);
             let fees = self.fees_paid(seat);

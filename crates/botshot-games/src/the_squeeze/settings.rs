@@ -22,7 +22,7 @@ pub(crate) struct Rules {
     pub min_exposure: f64,
     pub idle_fee: i64,
     pub taker_fee_bps: i64,
-    /// In tenths: 15 is ×1.5.
+    /// In tenths: 13 is ×1.3.
     pub drop_mult: i64,
     pub drop_close: f64,
     pub bets_close: f64,
@@ -84,7 +84,7 @@ impl Rules {
         i128::from(self.line_band) * UNITS
     }
 
-    /// The multiplier as the document shows it: 1.5.
+    /// The multiplier as the document shows it: 1.3.
     pub fn mult(&self) -> f64 {
         self.drop_mult as f64 / 10.0
     }
@@ -164,9 +164,9 @@ pub(crate) fn fields() -> Vec<SettingField> {
             "drop_mult",
             "Drop multiplier",
             "Drops",
-            "What a seat makes after dropping counts this many tenths: 15 is ×1.5.",
+            "What a seat makes after dropping counts this many tenths: 13 is ×1.3.",
         )
-        .int(10, 40, 15, Some("tenths")),
+        .int(10, 40, 13, Some("tenths")),
         field(
             "drop_close",
             "Drops close",

@@ -142,6 +142,16 @@ fn game(preset: &str, seed: u64) -> TestMatch {
         .loader(Runner::steady())
 }
 
+/// The slow tuning tools below take settings from `SQ_SET="drop_mult=13,idle_fee=600"`.
+fn tuned(mut g: TestMatch) -> TestMatch {
+    for pair in std::env::var("SQ_SET").unwrap_or_default().split(',') {
+        if let Some((key, value)) = pair.split_once('=') {
+            g = g.setting(key, serde_json::from_str(value).unwrap_or(json!(value)));
+        }
+    }
+    g
+}
+
 /// The harness's field: the six house seats and two uploaded ladders.
 fn field(preset: &str, seed: u64) -> TestMatch {
     HOUSES
@@ -226,18 +236,18 @@ fn the_cut_table_is_the_pages() {
 }
 
 #[test]
-fn the_worked_example_scores_330_and_30() {
+fn the_worked_example_scores_306_and_46() {
     let c = |x: i128| x * UNITS;
     assert_eq!(
-        score::ring_score(c(10_900), Some(c(11_050)), c(11_170), 15),
-        (c(150), c(120), c(330))
+        score::ring_score(c(10_900), Some(c(11_050)), c(11_170), 13),
+        (c(150), c(120), c(306))
     );
     assert_eq!(
-        score::ring_score(c(10_900), Some(c(11_050)), c(10_970), 15),
-        (c(150), c(-80), c(30))
+        score::ring_score(c(10_900), Some(c(11_050)), c(10_970), 13),
+        (c(150), c(-80), c(46))
     );
     assert_eq!(
-        score::ring_score(c(10_900), None, c(11_170), 15),
+        score::ring_score(c(10_900), None, c(11_170), 13),
         (c(270), 0, c(270)),
         "no drop: all of it is pre and the multiplier never applies"
     );
@@ -618,6 +628,63 @@ fn quick_test_plays_seven_rings_to_one_winner() {
     assert_eq!(run.standings[0].rank, Some(1));
 }
 
+/// The seventy-minute preset the screens are built for: one winner, several seats dropping,
+/// and the bigger rungs out-earning the small ones.
+#[test]
+fn the_show_preset_squeezes_to_one_winner() {
+    let run = field("show", 3).run();
+    assert_sound(&run);
+    let stage = &run.stages[0];
+    let end = stage.end.as_ref().unwrap();
+    assert_eq!(end.summary["cuts_per_ring"], json!([1, 1, 1, 1, 1, 1, 1]));
+    assert_eq!(run.standings[0].rank, Some(1));
+    assert_eq!(run.standings[1].rank, Some(2));
+    let rings = stage.records_of("sq.ring");
+    let droppers: BTreeSet<&str> = rings
+        .iter()
+        .filter(|r| r["Ed"].is_string())
+        .map(|r| r["seat_id"].as_str().unwrap())
+        .collect();
+    assert!(droppers.len() >= 3, "drops by {droppers:?}");
+    let mean = |ring: u64| {
+        let scores: Vec<i128> = rings
+            .iter()
+            .filter(|r| r["ring"] == ring)
+            .map(|r| units(r, "ring_score"))
+            .collect();
+        scores.iter().sum::<i128>() / scores.len() as i128
+    };
+    assert!(
+        mean(1) > mean(7),
+        "ring 1 {} and ring 7 {}",
+        mean(1),
+        mean(7)
+    );
+    assert!(mean(1) > 0);
+}
+
+/// A full table: sixteen seats cut two a ring and three in the last, as the page's table says.
+#[test]
+fn sixteen_seats_cut_by_the_table() {
+    let run = HOUSES
+        .iter()
+        .fold(field("demo", 16), |g, (name, id)| {
+            g.house(&format!("{name} 2"), id)
+        })
+        .seat(
+            "Uploaded whisper",
+            uploaded("whisper", &[1, 2, 3, 4, 5, 6, 7]),
+        )
+        .seat("Uploaded echo", uploaded("echo", &[2, 4, 7]))
+        .run();
+    assert_sound(&run);
+    let end = run.stages[0].end.as_ref().unwrap();
+    assert_eq!(end.rows.len(), 16);
+    assert_eq!(end.summary["cuts_per_ring"], json!([2, 2, 2, 2, 2, 2, 3]));
+    let ranks: Vec<Option<u32>> = run.standings.iter().map(|s| s.rank).collect();
+    assert_eq!(ranks, (1..=16).map(Some).collect::<Vec<_>>());
+}
+
 #[test]
 fn a_flat_seat_pays_the_idle_fee_exactly() {
     let run = game("quick_test", 3)
@@ -773,7 +840,7 @@ fn drops_by_seat_rule_and_organizer_and_their_errors() {
         answer(stage, script[0].0, &s1, &script[0].2)
             .as_ref()
             .unwrap(),
-        &json!({"ring": 1, "from_rung": 1, "to_rung": 2, "at_step": 9, "mult": 1.5})
+        &json!({"ring": 1, "from_rung": 1, "to_rung": 2, "at_step": 9, "mult": 1.3})
     );
     let drops = stage.records_of("sq.drop");
     let s1_drop = drops.iter().find(|d| d["seat_id"] == "s1").unwrap();
@@ -808,7 +875,7 @@ fn drops_by_seat_rule_and_organizer_and_their_errors() {
         let (e0, e1) = (units(ring, "E0"), units(ring, "E1"));
         let ed = ring["Ed"].as_str().map(|e| e.parse::<i128>().unwrap());
         let mult = ring["mult"].as_i64().unwrap();
-        assert_eq!(mult, if ed.is_some() { 15 } else { 10 });
+        assert_eq!(mult, if ed.is_some() { 13 } else { 10 });
         assert_eq!(
             score::ring_score(e0, ed, e1, mult).2,
             units(ring, "ring_score"),
@@ -855,6 +922,106 @@ fn nobody_drops_in_ring_seven_and_a_cut_seat_cannot_drop() {
         )
         .run();
     assert!(refused_with(run.stages[0].reply(0), "seat_out"));
+}
+
+#[test]
+fn a_ring_that_cuts_nobody_takes_no_bets() {
+    // Four seats: rings 1 to 4 cut nobody, ring 5 cuts the first.
+    let rules = rules_of("quick_test");
+    let at = |ring, step| ring_step_ms(&rules, ring, step);
+    let bet = json!({"type": "bet_cut", "seat_id": "s1", "stake": 10});
+    let c1 = Actor::Spectator("c1".into());
+    let run = game("quick_test", 4)
+        .house("A", "full_stack")
+        .house("B", "trend_rider")
+        .house("C", "echo_fader")
+        .house("D", "whisper_reader")
+        .spectator("Ann")
+        .act(0, at(4, 2), c1.clone(), bet.clone())
+        .act(0, at(5, 2), c1.clone(), bet.clone())
+        .run();
+    let stage = &run.stages[0];
+    assert!(refused_with(stage.reply(0), "no_cut_this_ring"));
+    assert!(stage.reply(1).is_ok(), "{:?}", stage.reply(1));
+    let settled: Vec<u64> = stage
+        .records_of("sq.crowd")
+        .iter()
+        .filter(|f| f["kind"] != "bet")
+        .filter_map(|f| f["ring"].as_u64())
+        .collect();
+    assert!(settled.iter().all(|r| *r >= 5), "{settled:?}");
+}
+
+/// What betting the obvious seat is worth: one spectator backs the lowest score at the start of
+/// every ring, one backs the seat the ring really cuts, and six back one of the two lowest at
+/// random. Prints each one's net over the seeds.
+#[test]
+#[ignore = "slow: forty demo matches"]
+fn what_the_obvious_bet_is_worth() {
+    let rules = rules_of("demo");
+    let at = |ring, step| ring_step_ms(&rules, ring, step);
+    let count: u64 = std::env::var("SQ_SEEDS").map_or(20, |s| s.parse().unwrap());
+    let names = ["Obvious", "Right", "R1", "R2", "R3", "R4", "R5", "R6"];
+    let mut nets = [0i64; 8];
+    let mut carried = 0;
+    for seed in 1..=count {
+        // Bets do not move the market, so a match without them gives the scores at each ring's
+        // start and the seat each ring cuts.
+        let dry = field("demo", seed).run();
+        let stage = &dry.stages[0];
+        let mut score: BTreeMap<String, i128> = BTreeMap::new();
+        let mut bets: Vec<(usize, usize, String)> = Vec::new();
+        let mut rng = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1;
+        for (k, cut) in stage.records_of("sq.cut").iter().enumerate() {
+            let ring = k + 1;
+            let mut order: Vec<String> = stage
+                .records_of("sq.ring")
+                .iter()
+                .filter(|r| r["ring"] == ring as u64)
+                .map(|r| r["seat_id"].as_str().unwrap().to_string())
+                .collect();
+            order.sort_by_key(|s| (score.get(s).copied().unwrap_or(0), s.clone()));
+            bets.push((ring, 0, order[0].clone()));
+            bets.push((ring, 1, cut["cut"][0].as_str().unwrap().to_string()));
+            for c in 2..8 {
+                rng ^= rng << 13;
+                rng ^= rng >> 7;
+                rng ^= rng << 17;
+                bets.push((ring, c, order[(rng % 2) as usize].clone()));
+            }
+            for r in stage.records_of("sq.ring") {
+                if r["ring"] == ring as u64 {
+                    score.insert(r["seat_id"].as_str().unwrap().into(), units(r, "score"));
+                }
+            }
+        }
+        let g = names
+            .iter()
+            .fold(field("demo", seed), |g, n| g.spectator(n));
+        let g = bets.into_iter().fold(g, |g, (ring, c, seat)| {
+            g.act(
+                0,
+                at(ring, 2),
+                Actor::Spectator(format!("c{}", c + 1)),
+                json!({"type": "bet_cut", "seat_id": seat, "stake": 50}),
+            )
+        });
+        let run = g.run();
+        let stage = &run.stages[0];
+        for (c, net) in nets.iter_mut().enumerate() {
+            let mine = stage.view(&Viewer::Spectator(format!("c{}", c + 1))).mine;
+            *net += mine["balance"].as_i64().unwrap() - 1000;
+        }
+        carried += stage
+            .records_of("sq.crowd")
+            .iter()
+            .filter(|f| f["kind"] == "carry")
+            .count();
+    }
+    for (name, net) in names.iter().zip(nets) {
+        println!("{name}: {net:+} chips over {count} matches");
+    }
+    println!("rings carried: {carried}");
 }
 
 #[test]
@@ -1281,8 +1448,11 @@ fn twenty_demo_matches() {
     let mut by_seat: BTreeMap<String, [(i128, i128); RINGS]> = BTreeMap::new();
     println!("| Seed | Winner | Its rung | Cut in rings 1 to 3 | Drops (paid / cost) |");
     println!("| --- | --- | --- | --- | --- |");
-    for seed in 1..=20 {
-        let run = field("demo", seed).run();
+    let count: u64 = std::env::var("SQ_SEEDS").map_or(20, |s| s.parse().unwrap());
+    let preset = std::env::var("SQ_PRESET").unwrap_or("demo".into());
+    let mut dead_openings = 0;
+    for seed in 1..=count {
+        let run = tuned(field(&preset, seed)).run();
         assert_sound(&run);
         let stage = &run.stages[0];
         let end = stage.end.as_ref().unwrap();
@@ -1295,6 +1465,16 @@ fn twenty_demo_matches() {
             .map(|c| name(c["cut"][0].as_str().unwrap()))
             .collect();
         *first_cut.entry(cuts[0].clone()).or_default() += 1;
+        let mut first: Vec<i128> = stage
+            .records_of("sq.ring")
+            .iter()
+            .filter(|r| r["ring"] == 1)
+            .map(|r| units(r, "ring_score"))
+            .collect();
+        first.sort();
+        if first[first.len() / 2] < 0 {
+            dead_openings += 1;
+        }
         let (mut p, mut c) = (0, 0);
         for ring in stage.records_of("sq.ring") {
             let k = ring["ring"].as_u64().unwrap() as usize - 1;
@@ -1321,7 +1501,9 @@ fn twenty_demo_matches() {
             cuts.join(", ")
         );
     }
-    println!("\nWins: {winners:?}\nFirst cut: {first_cut:?}\nDrops paid {paid}, cost {cost}");
+    println!(
+        "\nWins: {winners:?}\nFirst cut: {first_cut:?}\nDrops paid {paid}, cost {cost}\nRing 1 lost money for most seats in {dead_openings} of {count}"
+    );
     println!("\n| Ring | Cap | Mean ring score | Seat-rings |\n| --- | --- | --- | --- |");
     for (k, (sum, n)) in by_ring.iter().enumerate() {
         let mean = *sum as f64 / *n as f64 / UNITS as f64;
@@ -1346,4 +1528,136 @@ fn twenty_demo_matches() {
         paid > 0 && cost > 0,
         "a drop sometimes pays and sometimes costs"
     );
+}
+
+/// The harness's field on this host, for comparing a match with one the server played: the
+/// match seed from the text of the `seed` setting as the server derives it, and the captain's
+/// drops (`SQ_DROPS="ring:step,..."`) sent at the start of their ring.
+#[test]
+#[ignore = "a tool: SQ_SEED=<seed text> SQ_DROPS=1:45,2:50"]
+fn harness_field_on_the_test_host() {
+    use sha2::{Digest, Sha256};
+    let derive = |parent: u64, label: &str| {
+        let digest = Sha256::new()
+            .chain_update(parent.to_le_bytes())
+            .chain_update(label.as_bytes())
+            .finalize();
+        u64::from_le_bytes(digest[..8].try_into().unwrap())
+    };
+    let text = std::env::var("SQ_SEED").unwrap_or_else(|_| "harness-1".into());
+    let preset = std::env::var("SQ_PRESET").unwrap_or_else(|_| "demo".into());
+    let seed = derive(derive(0, &text), "stage 0");
+    let rules = rules_of(&preset);
+    let mut g = game(&preset, seed)
+        .setting("seed", json!(text))
+        .seat(
+            "Captain",
+            uploaded("full", &[1, 2, 3, 5, 6, 7]).option("auto_drop", json!("never")),
+        )
+        .seat(
+            "Gambler",
+            uploaded("trend", &[1, 2, 3, 4, 5, 6, 7]).option("auto_drop", json!("always")),
+        );
+    for (name, id) in HOUSES {
+        g = g.house(name, id);
+    }
+    for drop in std::env::var("SQ_DROPS").unwrap_or_default().split(',') {
+        let Some((ring, step)) = drop.split_once(':') else {
+            continue;
+        };
+        let ring: usize = ring.parse().unwrap();
+        g = g.act(
+            0,
+            ring_step_ms(&rules, ring, 1) + 1,
+            Actor::Seat("s1".into()),
+            json!({"type": "drop", "at_step": step.parse::<u64>().unwrap()}),
+        );
+    }
+    let run = g.run();
+    let stage = &run.stages[0];
+    let names: Vec<&str> = ["Captain", "Gambler"]
+        .into_iter()
+        .chain(HOUSES.iter().map(|(n, _)| *n))
+        .collect();
+    let name = |id: &str| names[id[1..].parse::<usize>().unwrap() - 1];
+    for ring in stage.records_of("sq.ring") {
+        println!(
+            "ring {} {:<15} score {:>8.0} ring {:>8.0} idle {:>5.0} post {:>7.0}",
+            ring["ring"],
+            name(ring["seat_id"].as_str().unwrap()),
+            units(ring, "score") as f64 / UNITS as f64,
+            units(ring, "ring_score") as f64 / UNITS as f64,
+            units(ring, "idle_paid") as f64 / UNITS as f64,
+            units(ring, "post") as f64 / UNITS as f64,
+        );
+    }
+    for cut in stage.records_of("sq.cut") {
+        println!("cut ring {}: {:?}", cut["ring"], cut["cut"]);
+    }
+    let first = super::market::SETTLE_STEPS + super::market::WARMUP_STEPS;
+    for open in stage.records_of("sq.market_open") {
+        for e in open["opening"]["value"].as_array().into_iter().flatten() {
+            let step = e["step"].as_u64().unwrap();
+            if step <= first + 2 * rules.steps_per_ring {
+                println!("episode {e}");
+            }
+        }
+    }
+}
+
+/// What a blind drop is worth: the harness field's `Uploaded full` (which never drops by rule)
+/// drops at a tenth of ring `r`, and its ring score is set against the same match without the
+/// drop. The rings before are identical, so the difference is the drop's alone. Prints, per ring,
+/// the mean gain, how often it gained and how often its `post` was positive.
+#[test]
+#[ignore = "slow: 140 demo matches"]
+fn what_a_blind_drop_is_worth() {
+    let seeds: Vec<u64> =
+        (1..=std::env::var("SQ_SEEDS").map_or(20, |s| s.parse().unwrap())).collect();
+    let rules = rules_of("demo");
+    let at = (rules.steps_per_ring / 10).max(1) + 1;
+    let ring_score = |run: &MatchRun, ring: u64| {
+        run.stages[0]
+            .records_of("sq.ring")
+            .iter()
+            .find(|r| r["ring"] == ring && r["seat_id"] == "s7")
+            .map(|r| (units(r, "ring_score"), units(r, "post")))
+    };
+    let base: Vec<MatchRun> = seeds
+        .iter()
+        .map(|&s| tuned(field("demo", s)).run())
+        .collect();
+    println!("| Ring | Drops | Mean gain | Gained | post > 0 |\n| --- | --- | --- | --- | --- |");
+    let (mut all_n, mut all_gain, mut all_pos) = (0, 0, 0);
+    for ring in 1..RINGS as u64 {
+        let (mut n, mut sum, mut gained, mut positive) = (0, 0i128, 0, 0);
+        for (i, &seed) in seeds.iter().enumerate() {
+            let Some((plain, _)) = ring_score(&base[i], ring) else {
+                continue;
+            };
+            let run = tuned(field("demo", seed))
+                .act(
+                    0,
+                    ring_step_ms(&rules, ring as usize, 1) + 1,
+                    Actor::Seat("s7".into()),
+                    json!({"type": "drop", "at_step": at}),
+                )
+                .run();
+            let Some((dropped, post)) = ring_score(&run, ring) else {
+                continue;
+            };
+            n += 1;
+            sum += dropped - plain;
+            gained += usize::from(dropped > plain);
+            positive += usize::from(post > 0);
+        }
+        all_n += n;
+        all_gain += gained;
+        all_pos += positive;
+        println!(
+            "| {ring} | {n} | {:.0} | {gained} | {positive} |",
+            sum as f64 / n.max(1) as f64 / UNITS as f64
+        );
+    }
+    println!("| all | {all_n} | | {all_gain} | {all_pos} |");
 }
