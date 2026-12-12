@@ -75,6 +75,44 @@ pub const TRADER_OBSERVATION_LAYOUT: [(usize, &str, &str); 9] = [
     ),
 ];
 
+/// The tensor shapes a model file is held to: one observation and a state in, one action and
+/// the next state out, each `[1, n]` float32. A game that calls models of its own publishes a
+/// layout beside its rules; the Trader's is [`Layout::TRADER`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Layout {
+    /// The name recorded with every match and shown in errors, such as `"trader/1"`.
+    pub name: &'static str,
+    pub observation: usize,
+    pub state: usize,
+    pub action: usize,
+}
+
+impl Layout {
+    /// The Stop Hunt Trader: 24 numbers in, `[target, urgency]` out.
+    pub const TRADER: Layout = Layout {
+        name: "trader/1",
+        observation: TRADER_OBSERVATION_LEN,
+        state: TRADER_STATE_LEN,
+        action: 2,
+    };
+
+    /// Whether every length is at least one and small enough to be a contract rather than a
+    /// way to make the runner allocate.
+    pub fn is_valid(&self) -> bool {
+        let fits = |n: usize| (1..=MAX_LAYOUT_LEN).contains(&n);
+        !self.name.is_empty() && fits(self.observation) && fits(self.state) && fits(self.action)
+    }
+}
+
+impl Default for Layout {
+    fn default() -> Self {
+        Self::TRADER
+    }
+}
+
+/// The longest observation, state or action a layout may declare.
+pub const MAX_LAYOUT_LEN: usize = 4096;
+
 /// What a Trader decides each step.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TraderAction {

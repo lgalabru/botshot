@@ -1288,6 +1288,7 @@ name = "botshot-kit"
 version = "0.0.0"
 dependencies = [
  "botshot-kit",
+ "botshot-proto",
  "serde",
  "serde_json",
  "sha2 0.10.9",
