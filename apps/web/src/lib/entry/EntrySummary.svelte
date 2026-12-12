@@ -31,6 +31,11 @@
 		</div>
 		{#if entry.qualification.detail}<div class="tiny muted">{entry.qualification.detail}</div>{/if}
 	</div>
+{:else if entry.kind === 'module'}
+	<div class="entry">
+		<div><strong>{entry.house_id ? `Built-in: ${entry.house_id}` : entry.summary}</strong></div>
+		{#if entry.locked}<span class="tag">locked</span>{/if}
+	</div>
 {:else}
 	<div class="entry">
 		<div><strong>Built-in trader: {entry.label}</strong></div>

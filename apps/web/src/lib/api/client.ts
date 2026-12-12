@@ -3,6 +3,8 @@
 // "not allowed in this phase" without parsing words.
 
 import type {
+	ActRequest,
+	ActResponse,
 	ActionRequest,
 	AddSeatRequest,
 	AdminAction,
@@ -12,6 +14,13 @@ import type {
 	CreateMatchRequest,
 	EntryRequest,
 	ErrorCode,
+	CrowdJoinResponse,
+	CrowdMe,
+	GameAction,
+	Json,
+	MediaInfo,
+	ModuleEntry,
+	ModuleEntryRequest,
 	JoinRequest,
 	JoinResponse,
 	MatchAdminView,
@@ -81,6 +90,8 @@ export interface RequestOptions {
 	token?: string | null;
 	/** A raw body (a model file) instead of JSON. */
 	raw?: Blob;
+	/** The raw body's type; `application/octet-stream` when absent. */
+	rawType?: string;
 	headers?: Record<string, string>;
 	signal?: AbortSignal;
 }
@@ -91,7 +102,7 @@ async function send(path: string, options: RequestOptions = {}): Promise<Respons
 	let body: BodyInit | undefined;
 	if (options.raw) {
 		body = options.raw;
-		headers['Content-Type'] = 'application/octet-stream';
+		headers['Content-Type'] = options.rawType ?? 'application/octet-stream';
 	} else if (options.body !== undefined) {
 		body = JSON.stringify(options.body);
 		headers['Content-Type'] = 'application/json';
@@ -169,10 +180,69 @@ export const admin = {
 			token: key,
 			body: { action } satisfies ActionRequest
 		}),
+	putModuleEntry: (key: string | null, id: string, seat: string, body: ModuleEntryRequest) =>
+		request<ModuleEntry>(`${adminPath(id)}/seats/${enc(seat)}/entry`, { method: 'PUT', token: key, body }),
+	putEntryFile: (key: string | null, id: string, seat: string, slot: string, file: File) =>
+		request<ModuleEntry>(`${adminPath(id)}/seats/${enc(seat)}/entry/files/${enc(slot)}${fileQuery(file)}`, {
+			method: 'PUT',
+			token: key,
+			raw: file
+		}),
+	removeEntryFile: (key: string | null, id: string, seat: string, slot: string) =>
+		request<ModuleEntry>(`${adminPath(id)}/seats/${enc(seat)}/entry/files/${enc(slot)}`, { method: 'DELETE', token: key }),
+	/** The replay at the admin tier. */
+	replay: async (key: string | null, id: string, signal?: AbortSignal): Promise<string> =>
+		(await send(`${adminPath(id)}/replay`, { token: key, signal, headers: { Accept: 'application/x-ndjson' } })).text(),
+	putMedia: (key: string | null, id: string, name: string, file: Blob, contentType?: string) =>
+		request<MediaInfo>(`${adminPath(id)}/media/${enc(name)}`, {
+			method: 'PUT',
+			token: key,
+			raw: file,
+			rawType: contentType ?? (file.type || 'application/octet-stream')
+		}),
 	/** The match record as a file, fetched with the key so it works when a key is required. */
 	record: async (key: string | null, id: string): Promise<Blob> =>
 		(await send(`${adminPath(id)}/record`, { token: key, headers: { Accept: 'application/x-ndjson, application/json' } })).blob()
 };
+
+// --- Module games: entries, the crowd, actions, replay, media (docs/platform.md) ---
+
+const fileQuery = (file: File) => `?filename=${enc(file.name)}`;
+
+/** A seat's own module entry. */
+export const myEntry = {
+	put: (token: string, body: ModuleEntryRequest) =>
+		request<ModuleEntry>('/api/me/entry', { method: 'PUT', token, body }),
+	putFile: (token: string, slot: string, file: File) =>
+		request<ModuleEntry>(`/api/me/entry/files/${enc(slot)}${fileQuery(file)}`, { method: 'PUT', token, raw: file }),
+	removeFile: (token: string, slot: string) =>
+		request<ModuleEntry>(`/api/me/entry/files/${enc(slot)}`, { method: 'DELETE', token })
+};
+
+/** Joins the crowd of one match with a name. */
+export const joinCrowd = (matchId: string, name: string) =>
+	request<CrowdJoinResponse>(`/api/matches/${enc(matchId)}/crowd`, { method: 'POST', body: { name } });
+export const getCrowdMe = (token: string, signal?: AbortSignal) =>
+	request<CrowdMe>('/api/crowd/me', { token, signal });
+
+/** Sends one action to the running stage, as whoever `token` belongs to (a seat, a spectator or
+ *  an organizer key; null for an organizer on an open server or behind a sign-in proxy). */
+export async function act(matchId: string, action: GameAction, token: string | null): Promise<Json> {
+	const response = await request<ActResponse>(`/api/matches/${enc(matchId)}/act`, {
+		method: 'POST',
+		token,
+		body: { action } satisfies ActRequest
+	});
+	return response?.result ?? null;
+}
+
+/** The replay of a match as NDJSON text, at the public tier. */
+export const getReplay = async (matchId: string, signal?: AbortSignal): Promise<string> =>
+	(await send(`/api/matches/${enc(matchId)}/replay`, { signal, headers: { Accept: 'application/x-ndjson' } })).text();
+export const listMedia = (matchId: string, signal?: AbortSignal) =>
+	request<MediaInfo[]>(`/api/matches/${enc(matchId)}/media`, { signal });
+/** Where a stored file is served; usable as a `src` or `href`. */
+export const mediaUrl = (matchId: string, name: string) => `/api/matches/${enc(matchId)}/media/${enc(name)}`;
 
 /** What to say for a failure, in one line. */
 export function describeFailure(error: unknown): string {

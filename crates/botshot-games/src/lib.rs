@@ -1,0 +1,23 @@
+//! The module games (`docs/platform.md`): one module per game, `src/<game_id>/`, each a value
+//! that implements [`botshot_kit::Game`].
+//!
+//! To add a game: write its module, add it to [`games`], and add its id's web components in
+//! `apps/web/src/lib/games/<game_id>/`. `sandbox` is the worked example to copy.
+
+use std::sync::Arc;
+
+use botshot_kit::Game;
+
+#[cfg(feature = "sandbox")]
+pub mod sandbox;
+
+/// Every module game this build has. The server registers exactly these.
+// One line per game, each behind its feature, so a build without any is still valid.
+#[allow(clippy::vec_init_then_push)]
+pub fn games() -> Vec<Arc<dyn Game>> {
+    #[allow(unused_mut)]
+    let mut games: Vec<Arc<dyn Game>> = Vec::new();
+    #[cfg(feature = "sandbox")]
+    games.push(Arc::new(sandbox::CoinToss));
+    games
+}

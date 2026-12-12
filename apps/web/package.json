@@ -21,6 +21,7 @@
 		"@sveltejs/kit": "3.5.2",
 		"@sveltejs/vite-plugin-svelte": "7.3.3",
 		"@types/bun": "1.4.5",
+		"dejavu-fonts-ttf": "2.37.3",
 		"svelte": "5.60.2",
 		"svelte-check": "4.8.0",
 		"typescript": "^6",

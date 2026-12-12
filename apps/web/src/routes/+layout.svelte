@@ -3,16 +3,23 @@
 	import type { Snippet } from 'svelte';
 	import { page } from '$app/state';
 	import ThemeToggle from '#lib/components/ThemeToggle.svelte';
+	import Toasts from '#lib/components/Toasts.svelte';
 
 	let { children }: { children: Snippet } = $props();
+	// `?broadcast=1`: the page is being recorded; no app chrome at all.
+	const broadcast = $derived(page.url.searchParams.get('broadcast') === '1');
 
 	const nav = [
 		{ href: '/', label: 'Watch', match: (p: string) => p === '/' || p.startsWith('/watch') },
+		{ href: '/runs', label: 'Recorded runs', match: (p: string) => p.startsWith('/runs') },
 		{ href: '/play', label: 'Play', match: (p: string) => p.startsWith('/play') || p.startsWith('/join') },
 		{ href: '/admin', label: 'Organize', match: (p: string) => p.startsWith('/admin') }
 	];
 </script>
 
+{#if broadcast}
+	<main id="main" class="broadcast">{@render children()}</main>
+{:else}
 <a class="skip" href="#main">Skip to content</a>
 <header class="top">
 	<div class="inner">
@@ -31,8 +38,15 @@
 <main id="main">
 	{@render children()}
 </main>
+{/if}
+<Toasts />
 
 <style>
+	.broadcast {
+		width: 1600px;
+		height: 900px;
+		overflow: hidden;
+	}
 	.skip {
 		position: absolute;
 		left: -999px;

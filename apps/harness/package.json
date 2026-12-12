@@ -1,0 +1,19 @@
+{
+	"name": "botshot-harness",
+	"private": true,
+	"version": "0.1.0",
+	"type": "module",
+	"scripts": {
+		"harness": "bun src/cli.ts",
+		"test": "bun test ./test",
+		"check": "tsc --noEmit"
+	},
+	"dependencies": {
+		"dejavu-fonts-ttf": "2.37.3",
+		"playwright": "1.66.0"
+	},
+	"devDependencies": {
+		"@types/bun": "1.4.5",
+		"typescript": "^6"
+	}
+}

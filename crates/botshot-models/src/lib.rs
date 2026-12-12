@@ -8,12 +8,16 @@
 //!   by match, seat, heat, run and turn. It exists so the flow can be tried without a model, and
 //!   everything that names it says so.
 //!
+//! Games use [`Gateway`], which implements `botshot_kit::models::Models`: a menu of models,
+//! the seeded test model, and calls that always end by their deadline.
+//!
 //! Every answer is checked again by [`answer::validate`], whatever the model server enforced.
 //! A call reports the exact request and response bytes so the engine can record them. An API key
 //! travels only in the `Authorization` header, which is never part of what is reported.
 
 pub mod answer;
 mod configured;
+pub mod gateway;
 mod test_model;
 
 use std::future::Future;
@@ -23,7 +27,11 @@ use std::time::Duration;
 use serde::Serialize;
 use serde_json::Value;
 
+/// The schema rules every answer is held to; they live in the kit so the offline test model
+/// applies the same ones.
+pub use botshot_kit::schema;
 pub use configured::{ConfiguredModel, LlmAuth, LlmConfig};
+pub use gateway::{Gateway, GatewayConfig};
 pub use test_model::TestModel;
 
 /// Which of the two models this is. Serialized as the catalog's `ModelInfo.id`.
@@ -33,6 +41,10 @@ pub enum ModelKind {
     Configured,
     Test,
 }
+
+/// The user agent on every request either client sends. Some endpoints sit behind filters that
+/// answer HTTP 403 to a request without one.
+pub const USER_AGENT: &str = concat!("botshot/", env!("CARGO_PKG_VERSION"));
 
 /// Sampling settings sent with every request. Fixed so that every seat is asked the same way.
 pub const TEMPERATURE: f64 = 0.7;

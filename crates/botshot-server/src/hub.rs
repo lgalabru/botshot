@@ -12,8 +12,9 @@ use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 use std::time::Duration;
 
 use botshot_engine::api::{
-    Entry, GameId, MatchAdminView, MatchView, Qualification, QualificationStatus, RecordHead,
-    SeatKind, Settings, StageResult,
+    ActResponse, Entry, EntryFile, GameId, MatchAdminView, MatchSummary, MatchView, MediaInfo,
+    ModuleEntry, Phase, Qualification, QualificationStatus, RecordHead, SeatKind, Settings,
+    StageResult,
 };
 use botshot_engine::catalog::Registry;
 use botshot_engine::fine_print::{
@@ -23,15 +24,17 @@ use botshot_engine::segment::{Control, Env, EventDraft, SegmentStart, Sink, Tick
 use botshot_engine::stop_hunt::{self, RoundEnd, RoundPlan, TraderSource};
 use botshot_engine::trader::house_trader;
 use botshot_engine::util::now_iso;
-use botshot_record::{Draft, Kind, Record, Recorder, sha256_hex};
-use serde_json::json;
+use botshot_kit::{ActResult, Actor, Incoming, StageSetup};
+use botshot_record::{Draft, Kind, Record, Recorder, Visibility, sha256_hex};
+use serde_json::{Value, json};
 use subtle::ConstantTimeEq;
 
 use crate::archive::Archive;
 use crate::auth::{AdminAuth, random_code, random_id, token_digest};
 use crate::error::{ApiErr, ApiResult};
-use crate::feed::{Feed, Outgoing, Subscription};
-use crate::state::{MatchState, Rules};
+use crate::feed::{Feed, Outgoing, Replay, Subscription};
+use crate::module_host::{HostMsg, ModulePlan, run_module_stage};
+use crate::state::{MatchState, Rules, check_tags};
 use crate::status::Build;
 use crate::store::{Store, write_atomic};
 
@@ -60,22 +63,35 @@ pub struct Hub {
     runtime: tokio::runtime::Handle,
 }
 
+/// How long the sender of an action waits for the game's answer.
+pub const ACT_WAIT: Duration = Duration::from_secs(2);
+/// How long an entry request waits for its check before answering with `pending`.
+const CHECK_WAIT: Duration = Duration::from_secs(10);
+/// The largest file stored with a match.
+pub const MAX_MEDIA_BYTES: u64 = 300 * 1024 * 1024;
+
+/// The channel to a running stage's thread.
+pub enum StageLink {
+    Arena(std_mpsc::Sender<Control>),
+    Module(std_mpsc::Sender<HostMsg>),
+}
+
 /// One match.
 pub struct Slot {
     pub id: String,
     state: Mutex<MatchState>,
     pub record: Recorder,
-    feed: Mutex<Feed>,
-    control: Mutex<Option<std_mpsc::Sender<Control>>>,
+    pub(crate) feed: Mutex<Feed>,
+    pub(crate) control: Mutex<Option<StageLink>>,
     /// The state's `generation`, readable without its lock: the stage thread's reports are
     /// dropped once it no longer matches.
-    generation: AtomicU64,
+    pub(crate) generation: AtomicU64,
     state_path: PathBuf,
-    registry: Arc<Registry>,
+    pub(crate) registry: Arc<Registry>,
     archive: Option<Arc<Archive>>,
 }
 
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     // A panic while a lock was held leaves the data as it was before the change: every change
     // is made on a copy and swapped in only once it is durable.
     mutex
@@ -84,6 +100,52 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl Slot {
+    fn new(
+        id: &str,
+        mut state: MatchState,
+        record: Record,
+        store: &Store,
+        registry: Arc<Registry>,
+        archive: Option<Arc<Archive>>,
+    ) -> Arc<Self> {
+        state.files_dir = store.files_dir(id);
+        let replay = Replay::open(&store.replay_path(id))
+            .inspect_err(
+                |error| tracing::warn!(match_id = %id, %error, "the replay cannot be written"),
+            )
+            .ok();
+        let slot = Arc::new(Self {
+            id: id.into(),
+            generation: AtomicU64::new(state.generation),
+            state: Mutex::new(state),
+            record: Recorder::new(record),
+            feed: Mutex::new(Feed::with_replay(replay)),
+            control: Mutex::new(None),
+            state_path: store.state_path(id),
+            registry,
+            archive,
+        });
+        // A replay starts from a snapshot, and so does what follows a restart. A finished or
+        // cancelled match's replay is already complete: a snapshot appended at a later restart
+        // (with no document) would stretch it to the restart and end it on an empty screen.
+        {
+            let state = slot.state();
+            if matches!(state.phase, Phase::Finished | Phase::Cancelled) {
+                drop(state);
+                return slot;
+            }
+            let mut feed = lock(&slot.feed);
+            let snapshot = Outgoing::Snapshot {
+                public: Arc::new(slot.view(&state)),
+                admin: Arc::new(slot.admin_view(&state)),
+                live: None,
+                doc: None,
+            };
+            feed.record_only(snapshot);
+        }
+        slot
+    }
+
     pub fn state(&self) -> MutexGuard<'_, MatchState> {
         lock(&self.state)
     }
@@ -101,6 +163,14 @@ impl Slot {
 
     pub fn admin_view(&self, state: &MatchState) -> MatchAdminView {
         state.admin_view(&self.registry, self.head())
+    }
+
+    pub fn seat_view(&self, state: &MatchState, seat_id: &str) -> MatchView {
+        state.seat_view(&self.registry, self.head(), seat_id)
+    }
+
+    pub fn summary(&self, state: &MatchState) -> MatchSummary {
+        state.summary(&self.registry)
     }
 
     fn save(&self, state: &MatchState) -> ApiResult<()> {
@@ -136,18 +206,26 @@ impl Slot {
     }
 
     fn send_control(&self, control: Control) {
-        if let Some(tx) = lock(&self.control).as_ref() {
-            let _ = tx.send(control);
+        match lock(&self.control).as_ref() {
+            Some(StageLink::Arena(tx)) => {
+                let _ = tx.send(control);
+            }
+            Some(StageLink::Module(tx)) => {
+                let _ = tx.send(HostMsg::Control(control));
+            }
+            None => {}
         }
     }
 
     /// Sends a fresh snapshot to every connection. The caller holds the state.
-    fn snapshot_all(&self, state: &MatchState, feed: &mut Feed) {
+    pub(crate) fn snapshot_all(&self, state: &MatchState, feed: &mut Feed) {
         let live = feed.live();
+        let doc = feed.doc();
         feed.broadcast(Outgoing::Snapshot {
             public: Arc::new(self.view(state)),
             admin: Arc::new(self.admin_view(state)),
             live,
+            doc,
         });
     }
 
@@ -160,10 +238,12 @@ impl Slot {
         let mut feed = lock(&self.feed);
         let subscription = feed.subscribe();
         let live = feed.live();
+        let doc = feed.doc();
         feed.send_to_last(Outgoing::Snapshot {
             public,
             admin,
             live,
+            doc,
         });
         subscription
     }
@@ -183,26 +263,56 @@ impl Slot {
         found
     }
 
+    /// The spectator whose token this is, compared in constant time.
+    pub fn spectator_for_token(&self, token: &str) -> Option<String> {
+        let digest = token_digest(token);
+        let state = self.state();
+        let mut found = None;
+        for spectator in &state.spectators {
+            if bool::from(token_digest(&spectator.token).ct_eq(&digest)) {
+                found = Some(spectator.id.clone());
+            }
+        }
+        found
+    }
+
     /// Tells a live stage's thread to stop, if there is one. Called while the state is held, so
     /// a stage started right after cannot have its sender taken by mistake.
     fn cancel_thread(&self) {
-        if let Some(tx) = lock(&self.control).take() {
-            let _ = tx.send(Control::Cancel);
+        match lock(&self.control).take() {
+            Some(StageLink::Arena(tx)) => {
+                let _ = tx.send(Control::Cancel);
+            }
+            Some(StageLink::Module(tx)) => {
+                let _ = tx.send(HostMsg::Control(Control::Cancel));
+            }
+            None => {}
         }
     }
 
-    /// Nothing is live any more: every connection gets a snapshot without a stage.
-    fn clear_live(&self) {
+    /// The stage is over: every connection gets a snapshot without an arena stage. A module
+    /// game's last document stays, for the results screen, until the next stage starts.
+    pub(crate) fn clear_live(&self) {
         let state = self.state();
         let mut feed = lock(&self.feed);
         feed.clear();
+        self.snapshot_all(&state, &mut feed);
+    }
+
+    /// The stage was voided: nothing of it stays live.
+    fn void_live(&self) {
+        let state = self.state();
+        let mut feed = lock(&self.feed);
+        feed.clear();
+        feed.clear_doc();
         self.snapshot_all(&state, &mut feed);
     }
 }
 
 impl Hub {
     pub fn status(&self) -> crate::status::Status {
-        self.build.status(self.auth.is_open())
+        let models = botshot_engine::api::GatewayModel::menu(self.registry.env().models.as_ref());
+        self.build.status(self.auth.is_open(), models)
     }
 
     /// Opens the data directory and loads every match in it. A stage that was live when the
@@ -252,22 +362,22 @@ impl Hub {
         if torn {
             tracing::warn!(match_id = %id, "the record's last line was cut off and was dropped");
         }
-        let slot = Arc::new(Slot {
-            id: id.into(),
-            generation: AtomicU64::new(state.generation),
-            state: Mutex::new(state),
-            record: Recorder::new(record),
-            feed: Mutex::new(Feed::default()),
-            control: Mutex::new(None),
-            state_path,
-            registry: self.registry.clone(),
-            archive: self.archive.clone(),
-        });
+        let slot = Slot::new(
+            id,
+            state,
+            record,
+            &self.store,
+            self.registry.clone(),
+            self.archive.clone(),
+        );
         if slot.state().is_live() {
+            let head = slot.head();
             slot.change(|state| {
                 let frames = state.void_stage(
+                    &self.registry,
                     "restart",
                     "The server restarted while the stage was live; the stage is void",
+                    head,
                 )?;
                 Ok(((), frames))
             })
@@ -317,7 +427,14 @@ impl Hub {
         name: &str,
         game: GameId,
         settings: &Settings,
+        tags: &[String],
     ) -> ApiResult<Arc<Slot>> {
+        let tags = check_tags(tags)?;
+        if !self.registry.has_game(game) {
+            return Err(ApiErr::bad_request(format!(
+                "This server does not run {game}"
+            )));
+        }
         let id = loop {
             let id = random_id();
             if !self.matches().contains_key(&id) {
@@ -334,23 +451,21 @@ impl Hub {
                 break code;
             }
         };
-        let (state, frames) =
+        let (mut state, frames) =
             MatchState::new(&self.registry, id.clone(), name, game, settings, join_code)?;
+        state.tags = tags;
         self.store.create_match_dir(&id).map_err(ApiErr::internal)?;
         let record = Record::create(self.store.record_path(&id)).map_err(ApiErr::internal)?;
-        let slot = Arc::new(Slot {
-            id: id.clone(),
-            generation: AtomicU64::new(state.generation),
-            state: Mutex::new(state.clone()),
-            record: Recorder::new(record),
-            feed: Mutex::new(Feed::default()),
-            control: Mutex::new(None),
-            state_path: self.store.state_path(&id),
-            registry: self.registry.clone(),
-            archive: self.archive.clone(),
-        });
+        let slot = Slot::new(
+            &id,
+            state,
+            record,
+            &self.store,
+            self.registry.clone(),
+            self.archive.clone(),
+        );
         slot.record.append_all(&frames).map_err(ApiErr::internal)?;
-        slot.save(&state)?;
+        slot.save(&slot.state())?;
         self.matches_mut().insert(id, slot.clone());
         Ok(slot)
     }
@@ -372,6 +487,16 @@ impl Hub {
             archive.removed(id);
         }
         Ok(())
+    }
+
+    /// The file to serve for media `name` of match `id`: the data directory's when it is
+    /// there, else the archive's. A match restored from the archive has its media only there.
+    pub fn media_path(&self, id: &str, name: &str) -> PathBuf {
+        let local = self.store.media_dir(id).join(name);
+        match &self.archive {
+            Some(archive) if !local.is_file() => archive.media_path(id, name),
+            _ => local,
+        }
     }
 
     /// Waits, up to `limit`, for the archive to hold every change made so far. True when
@@ -480,12 +605,15 @@ impl Hub {
 
     /// `start`: moves to `running` and starts the stage's thread.
     pub fn start_stage(&self, slot: &Arc<Slot>) -> ApiResult<()> {
+        if slot.state().is_module() {
+            return self.start_module_stage(slot);
+        }
         let (plan, rx, generation) = slot
             .change(|state| {
                 let frames = state.begin_stage(&self.registry)?;
                 let plan = self.plan_stage(state)?;
                 let (tx, rx) = std_mpsc::channel();
-                *lock(&slot.control) = Some(tx);
+                *lock(&slot.control) = Some(StageLink::Arena(tx));
                 Ok(((plan, rx, state.generation), frames))
             })
             .inspect_err(|_| {
@@ -497,6 +625,225 @@ impl Hub {
             .spawn(move || run_stage(slot, plan, rx, generation))
             .map_err(ApiErr::internal)?;
         Ok(())
+    }
+
+    fn start_module_stage(&self, slot: &Arc<Slot>) -> ApiResult<()> {
+        let (plan, rx, generation) = slot
+            .change(|state| {
+                let frames = state.begin_stage(&self.registry)?;
+                let game = state.module_game(&self.registry)?;
+                let stage = state.stage;
+                let seed = *state
+                    .seeds
+                    .get(&stage)
+                    .ok_or_else(|| ApiErr::internal("a locked stage has no seed"))?;
+                let env = self.registry.env();
+                let plan = ModulePlan {
+                    setup: StageSetup {
+                        match_id: state.id.clone(),
+                        stage,
+                        stage_count: state.stage_count(&self.registry),
+                        seed,
+                        settings: state.settings.clone(),
+                        seats: state.briefs(),
+                        match_carry: state.match_carry.clone(),
+                        models: env.models.clone(),
+                        loader: env.loader.clone(),
+                    },
+                    game,
+                };
+                let (tx, rx) = std_mpsc::channel();
+                *lock(&slot.control) = Some(StageLink::Module(tx));
+                Ok(((plan, rx, state.generation), frames))
+            })
+            .inspect_err(|_| {
+                lock(&slot.control).take();
+            })?;
+        let slot = slot.clone();
+        std::thread::Builder::new()
+            .name(format!("stage-{}", slot.id))
+            .spawn(move || run_module_stage(slot, plan, rx, generation))
+            .map_err(ApiErr::internal)?;
+        Ok(())
+    }
+
+    /// Hands an action to the running stage and waits up to [`ACT_WAIT`] for the game's answer.
+    pub async fn act(
+        &self,
+        slot: &Arc<Slot>,
+        actor: Actor,
+        action: Value,
+    ) -> ApiResult<ActResponse> {
+        if !action.get("type").is_some_and(Value::is_string) {
+            return Err(ApiErr::bad_request(
+                "An action is an object with a \"type\": { \"action\": { \"type\": \"…\" } }",
+            ));
+        }
+        let (tx, rx) = std_mpsc::sync_channel::<ActResult>(1);
+        {
+            let state = slot.state();
+            if !state.is_module() {
+                return Err(ApiErr::conflict("This game takes no actions"));
+            }
+            match state.phase {
+                Phase::Running => {}
+                Phase::Paused => return Err(ApiErr::conflict("The stage is paused")),
+                _ => return Err(ApiErr::conflict("No stage is running")),
+            }
+            let incoming = Incoming::new(actor.clone(), action.clone(), move |result| {
+                let _ = tx.send(result);
+            });
+            match lock(&slot.control).as_ref() {
+                Some(StageLink::Module(link)) => {
+                    if link.send(HostMsg::Action(incoming)).is_err() {
+                        return Err(ApiErr::conflict("No stage is running"));
+                    }
+                }
+                _ => return Err(ApiErr::conflict("No stage is running")),
+            }
+        }
+        let answer = tokio::task::spawn_blocking(move || rx.recv_timeout(ACT_WAIT))
+            .await
+            .map_err(ApiErr::internal)?;
+        let result = match answer {
+            Ok(result) => result,
+            Err(std_mpsc::RecvTimeoutError::Timeout) => {
+                return Err(ApiErr::unavailable(
+                    "The game did not answer within two seconds",
+                ));
+            }
+            Err(std_mpsc::RecvTimeoutError::Disconnected) => {
+                return Err(ApiErr::conflict("The stage ended before the game answered"));
+            }
+        };
+        // Every action and its answer is in the record, for the referee: an action may be a
+        // sealed bid.
+        let stage = slot.state().stage;
+        let body = match &result {
+            Ok(value) => json!({"actor": actor, "action": action, "result": value}),
+            Err((code, message)) => {
+                json!({"actor": actor, "action": action, "refused": {"code": code, "message": message}})
+            }
+        };
+        let draft = Draft::new(Kind::Action, &body)
+            .visibility(Visibility::Referee)
+            .stage(stage);
+        slot.record.append(&draft).map_err(ApiErr::internal)?;
+        match result {
+            Ok(result) => Ok(ActResponse { result }),
+            Err((code, message)) => Err(ApiErr::new(code, message)),
+        }
+    }
+
+    /// Somebody joins a match's crowd.
+    pub fn join_crowd(&self, slot: &Arc<Slot>, name: &str) -> ApiResult<(String, String, String)> {
+        slot.change(|state| {
+            let (id, token, frames) = state.join_crowd(&self.registry, name)?;
+            let name = state
+                .spectator(&id)
+                .map(|s| s.name.clone())
+                .unwrap_or_default();
+            Ok(((id, token, name), frames))
+        })
+    }
+
+    /// The match and spectator a spectator token names.
+    pub fn spectator_for_token(&self, token: &str) -> Option<(Arc<Slot>, String)> {
+        self.slots()
+            .into_iter()
+            .find_map(|slot| slot.spectator_for_token(token).map(|id| (slot, id)))
+    }
+
+    /// Makes a change to a module entry, then checks the entry off the request's thread. Waits
+    /// up to [`CHECK_WAIT`] for the check, so the answer usually carries its result; a check
+    /// that takes longer finishes on its own and arrives on the feed.
+    pub async fn change_module_entry(
+        &self,
+        slot: &Arc<Slot>,
+        seat_id: &str,
+        change: impl FnOnce(&mut MatchState) -> ApiResult<Vec<Draft>>,
+    ) -> ApiResult<Entry> {
+        slot.change(|state| Ok(((), change(state)?)))?;
+        self.check_module_entry(slot, seat_id).await
+    }
+
+    /// Runs the game's check on a seat's module entry and applies the result.
+    pub async fn check_module_entry(&self, slot: &Arc<Slot>, seat_id: &str) -> ApiResult<Entry> {
+        let (game, settings, draft, digest) = {
+            let state = slot.state();
+            let entry = state
+                .module_entry(seat_id)
+                .ok_or_else(|| ApiErr::not_found("The seat has no entry"))?;
+            (
+                state.module_game(&self.registry)?,
+                state.settings.clone(),
+                state.entry_draft(entry),
+                entry.digest.clone(),
+            )
+        };
+        let env = self.registry.env().clone();
+        let task_slot = slot.clone();
+        let seat = seat_id.to_string();
+        let task = tokio::spawn(async move {
+            let check =
+                tokio::task::spawn_blocking(move || game.check_entry(&settings, &draft, &env))
+                    .await;
+            match check {
+                Ok(check) => {
+                    // An entry changed again meanwhile keeps its newer check.
+                    let _ = task_slot
+                        .change(|state| Ok(((), state.set_module_check(&seat, &digest, &check)?)));
+                }
+                Err(error) => tracing::error!(%error, "an entry check stopped on an error"),
+            }
+        });
+        let _ = tokio::time::timeout(CHECK_WAIT, task).await;
+        let state = slot.state();
+        state
+            .module_entry(seat_id)
+            .cloned()
+            .map(Entry::Module)
+            .ok_or_else(|| ApiErr::not_found("The seat has no entry"))
+    }
+
+    /// Stores an entry's file by its digest, beside the match.
+    pub async fn store_entry_file(
+        &self,
+        slot: &Arc<Slot>,
+        bytes: Vec<u8>,
+        slot_name: &str,
+        filename: &str,
+    ) -> ApiResult<EntryFile> {
+        let digest = sha256_hex(&bytes);
+        let path = self.store.files_dir(&slot.id).join(&digest);
+        let size = bytes.len() as u64;
+        tokio::task::spawn_blocking(move || {
+            if let Some(dir) = path.parent() {
+                std::fs::create_dir_all(dir)?;
+            }
+            if path.exists() {
+                return Ok(());
+            }
+            write_atomic(&path, &bytes)
+        })
+        .await
+        .map_err(ApiErr::internal)?
+        .map_err(ApiErr::internal)?;
+        Ok(EntryFile {
+            slot: slot_name.into(),
+            filename: filename.into(),
+            bytes: size,
+            digest,
+        })
+    }
+
+    /// Notes a file the caller has written to the match's media directory.
+    pub fn media_stored(&self, slot: &Arc<Slot>, info: MediaInfo, digest: &str) -> ApiResult<()> {
+        slot.change(|state| Ok(((), state.add_media(info, digest))))
+    }
+
+    pub fn module_entry_of(&self, slot: &Slot, seat_id: &str) -> Option<ModuleEntry> {
+        slot.state().module_entry(seat_id).cloned()
     }
 
     pub fn pause(&self, slot: &Arc<Slot>) -> ApiResult<()> {
@@ -517,6 +864,7 @@ impl Hub {
 
     /// `cancel_stage` and `cancel`: the stage in progress, if any, is void.
     pub fn cancel(&self, slot: &Arc<Slot>, whole_match: bool) -> ApiResult<()> {
+        let head = slot.head();
         let was_live = slot.change(|state| {
             let was_live = state.is_live();
             let mut frames = Vec::new();
@@ -531,7 +879,7 @@ impl Hub {
                 } else {
                     "cancel_stage"
                 };
-                frames.extend(state.void_stage(action, cause)?);
+                frames.extend(state.void_stage(&self.registry, action, cause, head)?);
                 slot.cancel_thread();
             } else if !whole_match {
                 return Err(ApiErr::conflict(
@@ -544,7 +892,7 @@ impl Hub {
             Ok((was_live, frames))
         })?;
         if was_live {
-            slot.clear_live();
+            slot.void_live();
         }
         Ok(())
     }
@@ -552,6 +900,11 @@ impl Hub {
     /// Everything a stage needs, read from the state as it is when the stage starts.
     fn plan_stage(&self, state: &MatchState) -> ApiResult<StagePlan> {
         let rules = state.rules(&self.registry).map_err(ApiErr::conflict)?;
+        if let Rules::Module { .. } = rules {
+            return Err(ApiErr::internal(
+                "a module game's stage is planned on its own",
+            ));
+        }
         let stage = state.stage;
         let seed = *state
             .seeds
@@ -660,7 +1013,7 @@ impl Hub {
                                 loader.load(bytes, deadline)
                             })
                         }
-                        Entry::Prompt(_) => continue,
+                        Entry::Prompt(_) | Entry::Module(_) => continue,
                     };
                     traders.insert(entry.seat_id().to_string(), source);
                 }
@@ -689,6 +1042,7 @@ impl Hub {
                     label: round.label,
                 })
             }
+            Rules::Module { .. } => Err(ApiErr::internal("unreachable")),
         }
     }
 }
@@ -784,28 +1138,39 @@ fn run_stage(slot: Arc<Slot>, plan: StagePlan, rx: Receiver<Control>, generation
     match outcome {
         Ok(Some(outcome)) => finish_stage(&slot, generation, outcome),
         Ok(None) => {}
-        Err(panic) => {
-            let detail = panic
-                .downcast_ref::<&str>()
-                .map(|s| s.to_string())
-                .or_else(|| panic.downcast_ref::<String>().cloned())
-                .unwrap_or_else(|| "unknown".into());
-            tracing::error!(match_id = %slot.id, %detail, "a stage stopped on an internal error");
-            let voided = slot.change(|state| {
-                if state.generation != generation || !state.is_live() {
-                    return Ok(((), Vec::new()));
-                }
-                let frames = state.void_stage(
-                    "internal_error",
-                    "The stage stopped on an internal error in the server; the stage is void",
-                )?;
-                slot.cancel_thread();
-                Ok(((), frames))
-            });
-            if voided.is_ok() {
-                slot.clear_live();
-            }
+        Err(panic) => stage_panicked(&slot, generation, panic),
+    }
+}
+
+/// A stage's thread panicked: the stage is void.
+pub(crate) fn stage_panicked(
+    slot: &Arc<Slot>,
+    generation: u64,
+    panic: Box<dyn std::any::Any + Send>,
+) {
+    let detail = panic
+        .downcast_ref::<&str>()
+        .map(|s| s.to_string())
+        .or_else(|| panic.downcast_ref::<String>().cloned())
+        .unwrap_or_else(|| "unknown".into());
+    tracing::error!(match_id = %slot.id, %detail, "a stage stopped on an internal error");
+    let head = slot.head();
+    let registry = slot.registry.clone();
+    let voided = slot.change(|state| {
+        if state.generation != generation || !state.is_live() {
+            return Ok(((), Vec::new()));
         }
+        let frames = state.void_stage(
+            &registry,
+            "internal_error",
+            "The stage stopped on an internal error in the server; the stage is void",
+            head,
+        )?;
+        slot.cancel_thread();
+        Ok(((), frames))
+    });
+    if voided.is_ok() {
+        slot.void_live();
     }
 }
 

@@ -1,4 +1,9 @@
 import { defineConfig, devices } from '@playwright/test';
+import { fontconfigFile } from './e2e/fonts.ts';
+
+// Chromium crashes on a machine with no system fonts: point it at DejaVu (e2e/fonts.ts). Set here,
+// so the workers and the browsers they launch inherit it.
+process.env.FONTCONFIG_FILE = fontconfigFile(import.meta.dirname);
 
 // Against the mock by default: it is built and started here. Set BOTSHOT_E2E_URL to run the same
 // tests against a running botshot-server instead (and BOTSHOT_E2E_ADMIN_KEY if it needs a key).
@@ -28,7 +33,8 @@ export default defineConfig({
 				env: {
 					BOTSHOT_MOCK_PORT: String(port),
 					BOTSHOT_ADMIN_KEY: 'e2e-organizer-key',
-					BOTSHOT_MOCK_SPEED: '5'
+					BOTSHOT_MOCK_SPEED: '5',
+					BOTSHOT_MOCK_SEED: '0'
 				}
 			}
 });

@@ -2,7 +2,7 @@
 // tests rely on is itself checked.
 
 import { afterAll, describe, expect, test } from 'bun:test';
-import type { FeedMessage, JoinResponse, MatchAdminView, Me } from '../src/lib/api/types.ts';
+import type { FeedMessage, JoinResponse, MatchAdminView, Me, ModuleEntry } from '../src/lib/api/types.ts';
 import { startMock } from './server.ts';
 
 const KEY = 'test-key';
@@ -153,5 +153,90 @@ describe('Stop Hunt', () => {
 		expect(done.phase).toBe('finished');
 		expect(done.bracket!.champion).not.toBeNull();
 		expect(done.standings[0].seat_id).toBe(done.bracket!.champion!);
+	}, 30_000);
+});
+
+describe('Coin Toss (the sandbox module game)', () => {
+	test('entries, the crowd, actions, the doc feed, results, replay and media', async () => {
+		const m = (
+			await call<MatchAdminView>('POST', '/api/admin/matches', {
+				name: 'Unit CT',
+				game: 'sandbox',
+				settings: { rounds: 3, round_seconds: 4, chatty: true },
+				tags: ['harness', 'harness', ' unit ']
+			})
+		).data;
+		expect(m.tags).toEqual(['harness', 'unit']);
+		await call('POST', `/api/admin/matches/${m.id}/seats`, { name: 'House A', kind: 'house', house_id: 'heads_hunter' });
+		await call('POST', `/api/admin/matches/${m.id}/seats`, { name: 'House B', kind: 'house', house_id: 'contrarian' });
+		await call('POST', `/api/admin/matches/${m.id}/actions`, { action: 'open_registration' });
+		const joined = (await call<JoinResponse>('POST', '/api/join', { code: m.join_code, team_name: 'Rook' }, null)).data;
+		const token = joined.token;
+
+		expect((await call('PUT', '/api/me/entry', { kind: 'module', text: 'x'.repeat(281) }, token)).status).toBe(413);
+		const entry = await call<ModuleEntry>('PUT', '/api/me/entry', { kind: 'module', text: 'Heads, always.', options: { risk: 'bold' } }, token);
+		expect(entry.data).toMatchObject({ kind: 'module', check: { status: 'pending' }, options: { risk: 'bold' } });
+		const file = await fetch(`${base}/api/me/entry/files/notes?filename=notes.txt`, { method: 'PUT', headers: { authorization: `Bearer ${token}` }, body: 'scouting' });
+		expect(((await file.json()) as ModuleEntry).files).toMatchObject([{ slot: 'notes', filename: 'notes.txt', bytes: 8 }]);
+		// Before the check passes, the stage cannot lock.
+		expect((await call<MatchAdminView>('GET', `/api/admin/matches/${m.id}`)).data.blockers.join(' ')).toContain('being checked');
+		await new Promise((r) => setTimeout(r, 900));
+		expect((await call<MatchAdminView>('GET', `/api/admin/matches/${m.id}`)).data.blockers).toEqual([]);
+		// The public does not see a private entry's text.
+		const publicView = (await call<{ entries: ModuleEntry[] }>('GET', `/api/matches/${m.id}`, undefined, null)).data;
+		expect(publicView.entries.find((e) => e.seat_id === joined.seat_id)?.text).toBeNull();
+
+		const crowd = (await call<{ spectator_id: string; token: string }>('POST', `/api/matches/${m.id}/crowd`, { name: 'Ana' }, null)).data;
+		expect(crowd.token).toBeTruthy();
+		expect((await call('POST', `/api/matches/${m.id}/act`, { action: { type: 'back', seat_id: joined.seat_id, chips: 10 } }, crowd.token)).status).toBe(409);
+
+		await call('POST', `/api/admin/matches/${m.id}/actions`, { action: 'lock' });
+		await call('POST', `/api/admin/matches/${m.id}/actions`, { action: 'start' });
+		let acted = false;
+		const seen = await watch(m.id, { type: 'hello', token: crowd.token }, (msg) => {
+			if (!acted && msg.type === 'doc' && (msg.public as { clock?: { phase?: string } })?.clock?.phase === 'calling') {
+				acted = true;
+				void call('POST', `/api/matches/${m.id}/act`, { action: { type: 'back', seat_id: joined.seat_id, chips: 25 } }, crowd.token);
+				void call('POST', `/api/matches/${m.id}/act`, { action: { type: 'call', side: 'tails', stake: 5 } }, token);
+			}
+			return msg.type === 'snapshot' && msg.match.phase === 'intermission';
+		});
+		expect(seen[0]).toMatchObject({ type: 'snapshot', tier: 'spectator', spectator_id: crowd.spectator_id });
+		const seqs = seen.filter((x) => x.type !== 'error').map((x) => (x as { seq: number }).seq);
+		for (let i = 1; i < seqs.length; i++) expect(seqs[i]).toBe(seqs[i - 1] + 1);
+		const docs = seen.filter((x) => x.type === 'doc');
+		expect(docs.length).toBeGreaterThan(10);
+		expect(docs.some((d) => d.type === 'doc' && d.mine && (d.mine as { balance?: number }).balance != null)).toBe(true);
+		expect(docs.some((d) => d.type === 'doc' && d.admin !== undefined)).toBe(false);
+		const kinds = new Set(
+			seen.flatMap((d) => (d.type === 'doc' ? (d.events ?? []) : d.type === 'snapshot' ? (d.doc?.events ?? []) : []).map((e) => e.kind))
+		);
+		if (!['stage_started', 'flip', 'eliminated', 'stage_ended', 'backed'].every((k) => kinds.has(k))) console.log([...kinds]);
+		for (const k of ['stage_started', 'flip', 'eliminated', 'stage_ended', 'backed']) expect(kinds.has(k)).toBe(true);
+
+		const mid = (await call<MatchAdminView>('GET', `/api/admin/matches/${m.id}`)).data;
+		expect(mid.module_results.length).toBe(1);
+		expect(mid.seats.filter((s) => s.eliminated).length).toBe(1);
+		await call('POST', `/api/admin/matches/${m.id}/actions`, { action: 'lock' });
+		await call('POST', `/api/admin/matches/${m.id}/actions`, { action: 'start' });
+		await watch(m.id, { type: 'hello', token: KEY }, (msg) => msg.type === 'snapshot' && msg.match.phase === 'finished');
+		const done = (await call<MatchAdminView>('GET', `/api/admin/matches/${m.id}`)).data;
+		expect(done.module_results.length).toBe(2);
+		expect(done.has_replay).toBe(true);
+
+		const replay = (await (await fetch(`${base}/api/matches/${m.id}/replay`)).text()).trim().split('\n').map((l) => JSON.parse(l));
+		expect(replay[0]).toMatchObject({ match_id: m.id, game: 'sandbox', tier: 'public', messages: replay.length - 1 });
+		expect(replay[1].msg.type).toBe('snapshot');
+		for (let i = 2; i < replay.length; i++) expect(replay[i].t).toBeGreaterThanOrEqual(replay[i - 1].t);
+		const adminReplay = await fetch(`${base}/api/admin/matches/${m.id}/replay`, { headers: { authorization: `Bearer ${KEY}` } });
+		expect((await adminReplay.text()).includes('"admin":{')).toBe(true);
+
+		const put = await fetch(`${base}/api/admin/matches/${m.id}/media/poster.png`, { method: 'PUT', headers: { authorization: `Bearer ${KEY}`, 'content-type': 'image/png' }, body: new Uint8Array([1, 2, 3]) });
+		expect(put.status).toBe(200);
+		const media = (await call<{ name: string; bytes: number }[]>('GET', `/api/matches/${m.id}/media`, undefined, null)).data;
+		expect(media).toMatchObject([{ name: 'poster.png', bytes: 3 }]);
+		const ranged = await fetch(`${base}/api/matches/${m.id}/media/poster.png`, { headers: { range: 'bytes=1-' } });
+		expect(ranged.status).toBe(206);
+		expect([...new Uint8Array(await ranged.arrayBuffer())]).toEqual([2, 3]);
 	}, 30_000);
 });

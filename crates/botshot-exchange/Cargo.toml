@@ -1,0 +1,12 @@
+[package]
+name = "botshot-exchange"
+description = "A deterministic, in-process, multi-market, multi-account central limit order book that botshot's games drive."
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }

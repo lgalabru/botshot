@@ -39,6 +39,25 @@ took nine to ten minutes end to end on the 32-CPU build machine. Later builds re
 from a cache stored beside the image, until `Cargo.lock` or a crate manifest changes: those
 deploys took three to four minutes.
 
+The server is built with its `mtx` feature. `SERVER_FEATURES="mtx sandbox"` in `infra/.env`
+adds Coin Toss, the reference game. A test service that shows recorded Coin Toss runs needs it:
+a server built without a game answers "This server does not run sandbox" where a match's page
+needs the game itself. Changing the features recompiles everything once.
+
+## Putting recorded runs on the service
+
+The [harness](../apps/harness/README.md) records whole matches locally. To replay them on the
+deployed service:
+
+```
+infra/publish-runs.sh     # copies every run's match into the service's match bucket
+infra/deploy.sh           # a new instance reads the bucket when it starts
+```
+
+Each run folder holds its match in the layout the server restores from, so nothing is converted.
+The runs then appear on the service's "Recorded runs" page with their replay and their video.
+The model key the harness used is not part of a run and is not on the service.
+
 To try the image without deploying:
 
 ```
@@ -65,7 +84,8 @@ MTX: a much smaller build, with the practice market only.
 A Cloud Run instance's disk is memory, and it is empty every time an instance starts: after a
 deploy, or after about a quarter of an hour with nobody connected. The service therefore copies
 each match to the matches bucket shortly after every change, and a new instance copies them
-back before it serves anything.
+back before it serves anything. Media (a run's video and poster) is not copied back: it would
+fill the instance's memory, so it is read from the bucket when somebody plays it.
 
 - A match that was finished, waiting or between stages comes back as it was.
 - A stage that was live when the instance stopped is void: the match comes back `locked`, ready

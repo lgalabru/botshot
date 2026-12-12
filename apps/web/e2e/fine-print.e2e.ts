@@ -78,9 +78,9 @@ test('Fine Print: create, register, enter, lock, run, results', async ({ browser
 	// A spectator sees the same match without signing in.
 	const spectator = await (await browser.newContext()).newPage();
 	await spectator.goto('/');
-	await expect(spectator.getByRole('link', { name: new RegExp(name) })).toBeVisible();
+	await expect(spectator.getByRole('link', { name: new RegExp(`^${name}`) })).toBeVisible();
 	await shots(spectator, 'home');
-	await spectator.getByRole('link', { name: new RegExp(name) }).click();
+	await spectator.getByRole('link', { name: new RegExp(`^${name}`) }).click();
 	await expect(spectator.getByRole('heading', { level: 1, name })).toBeVisible();
 	await expect(spectator.getByText('Final.')).toBeVisible();
 	await shots(spectator, 'watch-results-fine-print');

@@ -14,7 +14,42 @@ export type SeatId = string;
 export type ArenaId = string;
 export type Digest = string; // lowercase hex SHA-256
 
-export type GameId = 'fine_print' | 'stop_hunt';
+/** The twelve formats of Games.md (docs/platform.md, section 2), plus `sandbox`: a small module
+ *  game that exists to exercise the platform (the mock serves it; a real server may too). */
+export type GameId =
+	| 'the_squeeze'
+	| 'stop_hunt'
+	| 'pick_off'
+	| 'the_pit'
+	| 'secret_ingredient'
+	| 'paper_trail'
+	| 'fine_print'
+	| 'the_desk'
+	| 'burn_rate'
+	| 'earnings_call'
+	| 'table_stakes'
+	| 'last_call'
+	| 'sandbox';
+
+/** Every game id, in Games.md order, then `sandbox`. */
+export const GAME_IDS: readonly GameId[] = [
+	'the_squeeze',
+	'stop_hunt',
+	'pick_off',
+	'the_pit',
+	'secret_ingredient',
+	'paper_trail',
+	'fine_print',
+	'the_desk',
+	'burn_rate',
+	'earnings_call',
+	'table_stakes',
+	'last_call',
+	'sandbox'
+];
+
+/** Arbitrary JSON, as module games publish it. */
+export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 export type MarketKind = 'practice' | 'mtx';
 
 // ---------------------------------------------------------------------------------------------
@@ -52,6 +87,8 @@ export interface Status {
 	runs_matches: boolean;
 	/** `open`: anyone who can reach the server is an organizer (local development). */
 	admin_auth: 'open' | 'required';
+	/** The model gateway's menu for module games, the default first. Never the endpoint or a key. */
+	models: GatewayModel[];
 	runtime: {
 		cloud_run_service: string | null;
 		cloud_run_revision: string | null;
@@ -73,6 +110,9 @@ export interface Catalog {
 	markets: MarketInfo[];
 	/** Language models that can back Fine Print prompts. */
 	models: ModelInfo[];
+	/** The model gateway's menu for module games, the default first; the same list as
+	 *  `Status.models`. A module game that takes a model offers it as its `model` setting. */
+	gateway_models: GatewayModel[];
 	/** Built-in Stop Hunt traders that can fill a seat. */
 	house_traders: HouseTraderInfo[];
 	fine_print: {
@@ -98,10 +138,58 @@ export interface GameInfo {
 	summary: string;
 	/** What one stage is called on screen: Fine Print has heats, Stop Hunt has rounds. */
 	stage_label: string;
-	entry_kind: 'prompt' | 'model';
+	entry_kind: EntryKind;
 	/** The settings form, in display order. */
 	settings: SettingField[];
 	presets: Preset[];
+	/** `arena`: Fine Print and Stop Hunt, drawn from `tick`/`event`. `module`: publishes a `Doc`. */
+	engine: 'arena' | 'module';
+	/** Its number in Games.md, 1 to 12 (0 for `sandbox`). */
+	number: number;
+	/** One line, for cards. */
+	tagline: string;
+	seats: { min: number; max: number };
+	/** Module games; null when a seat brings nothing (The Desk) and for arena games. */
+	entry: EntrySpec | null;
+	/** Null when spectators only watch. */
+	crowd: CrowdSpec | null;
+	/** Built-in entries an organizer can seat. */
+	house: HouseOption[];
+}
+
+/** `prompt` and `model` are the arena games'. */
+export type EntryKind = 'prompt' | 'model' | 'module' | 'none';
+
+/** What a module game's entry is made of (docs/platform.md, section 3). */
+export interface EntrySpec {
+	text: { label: string; help: string; max_bytes: number; placeholder: string } | null;
+	/** Knobs sent with the entry; the same field type as match settings. */
+	options: SettingField[];
+	files: FileSlot[];
+	rewrite_between_stages: boolean;
+	/** True: every posted entry is public at once. False: public when the match ends. */
+	public: boolean;
+}
+
+export interface FileSlot {
+	slot: string;
+	label: string;
+	help: string;
+	max_bytes: number;
+	required: boolean;
+	/** As the `accept` attribute of a file input: ".onnx,.txt" or a media type. */
+	accept: string;
+}
+
+export interface CrowdSpec {
+	summary: string;
+	start_balance: number | null;
+}
+
+export interface HouseOption {
+	id: string;
+	label: string;
+	description: string;
 }
 
 export type SettingValue = number | string | boolean | string[];
@@ -178,6 +266,22 @@ export interface ModelInfo {
 	note: string | null;
 }
 
+/** One model on the model gateway's menu: what a module game's `model` setting names. */
+export interface GatewayModel {
+	/** `test` is always there; the others come from the server's `BOTSHOT_LLM_MENU`
+	 *  (or `configured` for a single `BOTSHOT_LLM_MODEL`). */
+	id: string;
+	label: string;
+	available: boolean;
+	/** Why it is not available, in words. */
+	note: string | null;
+	/** Whether games use it when their settings name none. */
+	default: boolean;
+	/** US dollars per million tokens, when the endpoint publishes prices. */
+	input_price: number | null;
+	output_price: number | null;
+}
+
 export interface HouseTraderInfo {
 	id: string;
 	label: string;
@@ -220,6 +324,19 @@ export interface MatchSummary {
 	seats: number;
 	created_at: Iso;
 	updated_at: Iso;
+	/** Whether `GET /api/matches/:id/replay` has something to play. */
+	has_replay: boolean;
+	media: MediaInfo[];
+	/** Free labels; the harness tags its runs `harness`. */
+	tags: string[];
+}
+
+/** One file stored with a match: a run's video, its poster, its summary. */
+export interface MediaInfo {
+	name: string;
+	bytes: number;
+	content_type: string;
+	uploaded_at: Iso;
 }
 
 /** A match as anyone may see it. */
@@ -244,10 +361,15 @@ export interface MatchView {
 	standings: Standing[];
 	/** Stop Hunt only. */
 	bracket: Bracket | null;
+	/** Module games: finished stages, in order. Empty for arena games. */
+	module_results: ModuleStageResult[];
 	/** The last frame of the match record: its number and chain hash. */
 	record_head: RecordHead | null;
 	created_at: Iso;
 	updated_at: Iso;
+	has_replay: boolean;
+	media: MediaInfo[];
+	tags: string[];
 }
 
 /** A match as an organizer sees it: GET /api/admin/matches/:id and every admin response. */
@@ -269,7 +391,7 @@ export interface RecordHead {
 export type SeatKind =
 	| 'player' // a team; signs in with a seat token
 	| 'baseline' // Fine Print: a fixed rule run for reference; never ranked
-	| 'house'; // Stop Hunt: a built-in trader filling a bracket slot
+	| 'house'; // a built-in entry: a Stop Hunt trader, or one of a module game's `GameInfo.house`
 
 export interface Seat {
 	id: SeatId;
@@ -286,7 +408,7 @@ export interface Seat {
 // Entries
 // ---------------------------------------------------------------------------------------------
 
-export type Entry = PromptEntry | ModelEntry | HouseEntry;
+export type Entry = PromptEntry | ModelEntry | HouseEntry | ModuleEntry;
 
 interface EntryBase {
 	seat_id: SeatId;
@@ -333,6 +455,43 @@ export interface Qualification {
 	detail: string | null;
 }
 
+/** A module game's entry (docs/platform.md, section 3). In views other than the seat's own and the
+ *  organizer's, `text`, `options` and file names are blanked unless the game's entries are public
+ *  or the match is finished. */
+export interface ModuleEntry {
+	kind: 'module';
+	seat_id: SeatId;
+	stage: number;
+	submitted_at: Iso;
+	locked: boolean;
+	/** SHA-256 over text, options and file digests. */
+	digest: Digest;
+	/** One line the game writes: "Brief, 412 bytes · thinks every 3rd step". */
+	summary: string;
+	text: string | null;
+	options: Record<string, SettingValue>;
+	files: EntryFile[];
+	house_id: string | null;
+	check: EntryCheck;
+}
+
+export interface EntryCheck {
+	status: 'pending' | 'passed' | 'failed';
+	detail: string | null;
+}
+
+export interface EntryFile {
+	slot: string;
+	filename: string;
+	bytes: number;
+	digest: Digest;
+}
+
+/** PUT /api/me/entry for a module game: text and options, or a built-in entry. */
+export type ModuleEntryRequest =
+	| { kind: 'module'; text?: string; options?: Record<string, SettingValue> }
+	| { kind: 'house'; house_id: string };
+
 /** PUT /api/me/entry and PUT /api/admin/matches/:id/seats/:seat/entry, as JSON.
  *  A model file is sent instead as the raw request body with
  *  `Content-Type: application/octet-stream` and an `X-Filename` header. */
@@ -348,6 +507,8 @@ export interface CreateMatchRequest {
 	game: GameId;
 	/** Any setting left out takes its default. */
 	settings: Settings;
+	/** Free labels; the harness sends `["harness"]`. */
+	tags?: string[];
 }
 
 /** PATCH /api/admin/matches/:id (draft and registration only) */
@@ -386,6 +547,69 @@ export interface JoinResponse {
 export interface Me {
 	seat_id: SeatId;
 	match: MatchView;
+}
+
+// ---------------------------------------------------------------------------------------------
+// The crowd (docs/platform.md, section 4)
+// ---------------------------------------------------------------------------------------------
+
+/** POST /api/matches/:id/crowd */
+export interface CrowdJoinRequest {
+	name: string;
+}
+
+export interface CrowdJoinResponse {
+	match_id: MatchId;
+	spectator_id: string;
+	/** Used exactly like a seat token: `X-Botshot-Token`, and `token` in the feed hello. */
+	token: string;
+	name: string;
+}
+
+/** GET /api/crowd/me, with a spectator token. */
+export interface CrowdMe {
+	spectator_id: string;
+	name: string;
+	match: MatchView;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Actions while a stage runs (docs/platform.md, section 5)
+// ---------------------------------------------------------------------------------------------
+
+/** One thing a seat, a spectator or an organizer does. Each game lists its own types. */
+export interface GameAction {
+	type: string;
+	[key: string]: Json;
+}
+
+/** POST /api/matches/:id/act */
+export interface ActRequest {
+	action: GameAction;
+}
+
+export interface ActResponse {
+	result: Json;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Replay and media (docs/platform.md, section 8)
+// ---------------------------------------------------------------------------------------------
+
+/** Line 1 of GET /api/matches/:id/replay. */
+export interface ReplayHeader {
+	match_id: MatchId;
+	game: GameId;
+	tier: FeedTier;
+	duration_ms: number;
+	/** How many message lines follow. */
+	messages: number;
+}
+
+/** Every later line: `t` is milliseconds since the first message. */
+export interface ReplayLine {
+	t: number;
+	msg: FeedMessage;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -452,6 +676,26 @@ export interface Standing {
 	/** Fine Print: the sum of the seat's stage returns, used to break ties. */
 	total_return: number;
 	eliminated: boolean;
+}
+
+/** One finished stage of a module game (docs/platform.md, section 7). */
+export interface ModuleStageResult {
+	stage: number;
+	label: string;
+	ended_at: Iso;
+	voided: boolean;
+	rows: ModuleResultRow[];
+	summary: Json;
+	record_head: RecordHead;
+}
+
+export interface ModuleResultRow {
+	seat_id: SeatId;
+	rank: number | null;
+	score: number;
+	headline: string;
+	eliminated: boolean;
+	detail: Json;
 }
 
 // --- Stop Hunt ---
@@ -627,19 +871,102 @@ export type Action =
 /** The first message a client sends on WS /api/matches/:id/feed. */
 export interface FeedHello {
 	type: 'hello';
-	/** A seat token or an organizer key. Null or absent watches as a spectator. When the server
+	/** A seat token, a spectator token (the crowd) or an organizer key. Null or absent watches
+	 *  at the public tier. When the server
 	 *  recognises organizers by identity or is open, an organizer sends `as: 'admin'` instead. */
 	token?: string | null;
 	as?: 'admin' | null;
 }
 
-export type FeedTier = 'public' | 'seat' | 'admin';
+export type FeedTier = 'public' | 'seat' | 'spectator' | 'admin';
+
+// ---------------------------------------------------------------------------------------------
+// The live document of a module game (docs/platform.md, section 6)
+// ---------------------------------------------------------------------------------------------
+
+export interface Doc {
+	stage: number;
+	/** Show clock: milliseconds of stage time, pauses excluded. */
+	clock_ms: number;
+	/** What everyone sees. Small: replaced whole on every change. */
+	public: Json;
+	/** This seat's or spectator's private part. */
+	mine: Json | null;
+	/** Organizers only: everything, including what is hidden. */
+	admin: Json | null;
+	/** Append-only streams, for charts: points are short arrays. */
+	series: Record<string, Json[]>;
+	/** The timeline, oldest first; a snapshot carries the last 500. */
+	events: DocEvent[];
+}
+
+export interface DocEvent {
+	id: number;
+	/** Show clock. */
+	at_ms: number;
+	/** The game's own vocabulary: "fill", "chat", "bust", … Shared treatment for
+	 *  `stage_started`, `stage_ended`, `eliminated`, `chat` (`data: { from, text }`), `ruling`. */
+	kind: string;
+	/** A plain sentence, ready to show. */
+	text: string;
+	seat_id: SeatId | null;
+	data: Json | null;
+	/** True: only this viewer's tier received it. */
+	private: boolean;
+}
+
+/** `public.clock`, by convention. */
+export interface DocClock {
+	phase: string;
+	label: string;
+	ends_in_ms: number | null;
+	stage_ends_in_ms: number | null;
+}
+
+/** One row of `public.board`, by convention, best first. */
+export interface DocBoardRow {
+	seat_id: SeatId;
+	rank: number | null;
+	/** The number ranked on. */
+	value: number;
+	/** `value` as text. */
+	label: string;
+	delta?: number | null;
+	status: 'in' | 'out' | 'winner';
+}
+
+/** A `doc` feed message: each present field replaces (`public`, `mine`, `admin`) or appends
+ *  (`append`, `events`). */
+export interface DocMessage {
+	type: 'doc';
+	seq: number;
+	stage: number;
+	clock_ms: number;
+	public?: Json;
+	mine?: Json;
+	admin?: Json;
+	append?: Record<string, Json[]>;
+	events?: DocEvent[];
+}
 
 /** Everything the server sends on the feed. `seq` increases by one per message on a connection's
  *  match, so a client can tell it missed something and reconnect for a fresh snapshot. */
 export type FeedMessage =
-	| { type: 'snapshot'; seq: number; tier: FeedTier; seat_id: SeatId | null; match: MatchView | MatchAdminView; live: Live | null }
+	| {
+			type: 'snapshot';
+			seq: number;
+			tier: FeedTier;
+			seat_id: SeatId | null;
+			/** Set at the `spectator` tier. */
+			spectator_id: string | null;
+			match: MatchView | MatchAdminView;
+			/** Arena games; null for module games. */
+			live: Live | null;
+			/** Module games; null for arena games. */
+			doc: Doc | null;
+	  }
 	| { type: 'match'; seq: number; match: MatchView | MatchAdminView }
 	| { type: 'tick'; seq: number; stage: number; segment: string; step: number; turn: number | null; ticks: ArenaTick[]; leaderboard: LeaderRow[] }
 	| { type: 'event'; seq: number; event: LiveEvent }
+	| DocMessage
 	| { type: 'error'; code: ErrorCode; message: string };

@@ -8,26 +8,34 @@ use axum::{
     Json, Router,
     body::{Body, Bytes, to_bytes},
     extract::{
-        FromRequestParts, Path, State,
+        FromRequestParts, Path, Query, Request, State,
         ws::{Message, WebSocket, WebSocketUpgrade},
     },
-    http::{HeaderMap, StatusCode, header, request::Parts},
+    http::{HeaderMap, HeaderValue, StatusCode, header, request::Parts},
     response::{Html, IntoResponse, Response},
     routing::{get, post, put},
 };
 use botshot_engine::api::{
-    ActionRequest, AddSeatKind, AddSeatRequest, AdminAction, AdminSession, CreateMatchRequest,
-    EntryRequest, ErrorCode, FeedHello, FeedMessage, HelloAs, JoinRequest, JoinResponse,
-    MatchAdminView, MatchSummary, Me, Phase, UpdateMatchRequest,
+    ActRequest, ActionRequest, AddSeatKind, AddSeatRequest, AdminAction, AdminSession,
+    CreateMatchRequest, CrowdJoinRequest, CrowdJoinResponse, CrowdMe, Entry, EntryRequest,
+    ErrorCode, FeedHello, FeedMessage, FeedTier, HelloAs, JoinRequest, JoinResponse,
+    MatchAdminView, MatchSummary, Me, MediaInfo, Phase, UpdateMatchRequest,
 };
+use botshot_engine::util::now_iso;
+use botshot_kit::Actor;
+use http_body_util::BodyExt;
+use serde::Deserialize;
 use serde::de::DeserializeOwned;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use tokio::io::AsyncWriteExt;
 use tower_http::services::{ServeDir, ServeFile};
 
 use crate::App;
 use crate::auth::bearer;
 use crate::error::{ApiErr, ApiResult};
 use crate::feed::{Outgoing, Viewer};
-use crate::hub::Slot;
+use crate::hub::{MAX_MEDIA_BYTES, Slot};
 use crate::page;
 
 /// The largest JSON body accepted. A prompt is at most 4000 bytes, which JSON escaping can at
@@ -51,8 +59,18 @@ pub fn router(app: App) -> Router {
         .route("/api/matches/{id}/feed", get(feed))
         .route("/api/join", post(join))
         .route("/api/samples/{name}", get(sample))
+        .route("/api/matches/{id}/crowd", post(join_crowd))
+        .route("/api/matches/{id}/act", post(act))
+        .route("/api/matches/{id}/replay", get(public_replay))
+        .route("/api/matches/{id}/media", get(media_list))
+        .route("/api/matches/{id}/media/{name}", get(media_get))
+        .route("/api/crowd/me", get(crowd_me))
         .route("/api/me", get(me))
         .route("/api/me/entry", put(my_entry))
+        .route(
+            "/api/me/entry/files/{slot}",
+            put(my_entry_file).delete(my_entry_file_delete),
+        )
         .route("/api/admin/session", get(admin_session))
         .route("/api/admin/matches", get(admin_matches).post(create_match))
         .route(
@@ -68,8 +86,14 @@ pub fn router(app: App) -> Router {
             "/api/admin/matches/{id}/seats/{seat}/entry",
             put(seat_entry),
         )
+        .route(
+            "/api/admin/matches/{id}/seats/{seat}/entry/files/{slot}",
+            put(seat_entry_file).delete(seat_entry_file_delete),
+        )
         .route("/api/admin/matches/{id}/actions", post(action))
         .route("/api/admin/matches/{id}/record", get(record))
+        .route("/api/admin/matches/{id}/replay", get(admin_replay))
+        .route("/api/admin/matches/{id}/media/{name}", put(media_put))
         .route("/api", get(api_not_found))
         .route("/api/{*rest}", axum::routing::any(api_not_found));
 
@@ -190,7 +214,7 @@ fn summaries(app: &App, include_drafts: bool) -> Vec<MatchSummary> {
         .hub()
         .slots()
         .iter()
-        .map(|slot| slot.state().summary(&app.hub().registry))
+        .map(|slot| slot.summary(&slot.state()))
         .filter(|summary| include_drafts || summary.phase != Phase::Draft)
         .collect();
     // ISO timestamps in UTC sort as text.
@@ -259,25 +283,425 @@ async fn sample(State(app): State<App>, Path(name): Path<String>) -> ApiResult<R
 // --- Player ---------------------------------------------------------------------------------
 
 async fn me(player: Player) -> Response {
-    let view = player.slot.view(&player.slot.state());
+    let view = player.slot.seat_view(&player.slot.state(), &player.seat_id);
     no_store(Json(Me {
         seat_id: player.seat_id,
         match_view: view,
     }))
 }
 
+/// An arena game answers with `Me`; a module game with the seat's `ModuleEntry`.
 async fn my_entry(
     State(app): State<App>,
     player: Player,
     headers: HeaderMap,
     body: Body,
-) -> ApiResult<Json<Me>> {
+) -> ApiResult<Response> {
+    if player.slot.state().is_module() {
+        let entry = write_module_entry(&app, &player.slot, &player.seat_id, body, false).await?;
+        return Ok(Json(entry).into_response());
+    }
     write_entry(&app, &player.slot, &player.seat_id, &headers, body, false).await?;
-    let view = player.slot.view(&player.slot.state());
+    let view = player.slot.seat_view(&player.slot.state(), &player.seat_id);
     Ok(Json(Me {
         seat_id: player.seat_id,
         match_view: view,
+    })
+    .into_response())
+}
+
+/// A module game's entry: `{ kind: "module", text?, options? }` or `{ kind: "house", house_id }`.
+async fn write_module_entry(
+    app: &App,
+    slot: &Arc<Slot>,
+    seat_id: &str,
+    body: Body,
+    by_organizer: bool,
+) -> ApiResult<Entry> {
+    let bytes = read_body(body, JSON_LIMIT).await?;
+    let request: EntryRequest = parse_json(&bytes)?;
+    let registry = app.hub().registry.clone();
+    app.hub()
+        .change_module_entry(slot, seat_id, |state| match &request {
+            EntryRequest::Module { text, options } => state.submit_module(
+                &registry,
+                seat_id,
+                text.as_deref(),
+                options.as_ref(),
+                by_organizer,
+            ),
+            EntryRequest::House { house_id } => {
+                state.submit_module_house(&registry, seat_id, house_id, by_organizer)
+            }
+            EntryRequest::Prompt { .. } => Err(ApiErr::bad_request(
+                "This game's entries are { \"kind\": \"module\" } or { \"kind\": \"house\" }",
+            )),
+        })
+        .await
+}
+
+#[derive(Deserialize)]
+struct FileQuery {
+    #[serde(default)]
+    filename: Option<String>,
+}
+
+/// Stores one file of a module entry, up to its slot's limit.
+async fn write_entry_file(
+    app: &App,
+    slot: &Arc<Slot>,
+    seat_id: &str,
+    slot_name: &str,
+    filename: Option<&str>,
+    body: Body,
+    by_organizer: bool,
+) -> ApiResult<Entry> {
+    let registry = app.hub().registry.clone();
+    let file_slot = slot
+        .state()
+        .file_slot_allowed(&registry, seat_id, slot_name, by_organizer)?;
+    let bytes = read_body(body, file_slot.max_bytes as usize).await?;
+    if bytes.is_empty() {
+        return Err(ApiErr::bad_request("The file is empty"));
+    }
+    let filename = clean_filename(filename.unwrap_or(""), slot_name);
+    let file = app
+        .hub()
+        .store_entry_file(slot, bytes.to_vec(), slot_name, &filename)
+        .await?;
+    app.hub()
+        .change_module_entry(slot, seat_id, |state| {
+            state.set_module_file(&registry, seat_id, slot_name, Some(file), by_organizer)
+        })
+        .await
+}
+
+async fn delete_entry_file(
+    app: &App,
+    slot: &Arc<Slot>,
+    seat_id: &str,
+    slot_name: &str,
+    by_organizer: bool,
+) -> ApiResult<Entry> {
+    let registry = app.hub().registry.clone();
+    app.hub()
+        .change_module_entry(slot, seat_id, |state| {
+            state.set_module_file(&registry, seat_id, slot_name, None, by_organizer)
+        })
+        .await
+}
+
+async fn my_entry_file(
+    State(app): State<App>,
+    player: Player,
+    Path(slot_name): Path<String>,
+    Query(query): Query<FileQuery>,
+    body: Body,
+) -> ApiResult<Json<Entry>> {
+    let entry = write_entry_file(
+        &app,
+        &player.slot,
+        &player.seat_id,
+        &slot_name,
+        query.filename.as_deref(),
+        body,
+        false,
+    )
+    .await?;
+    Ok(Json(entry))
+}
+
+async fn my_entry_file_delete(
+    State(app): State<App>,
+    player: Player,
+    Path(slot_name): Path<String>,
+) -> ApiResult<Json<Entry>> {
+    let entry = delete_entry_file(&app, &player.slot, &player.seat_id, &slot_name, false).await?;
+    Ok(Json(entry))
+}
+
+/// A filename as shown: its last path part, printable, at most 100 bytes.
+fn clean_filename(raw: &str, fallback: &str) -> String {
+    let base = raw.rsplit(['/', '\\']).next().unwrap_or("").trim();
+    let mut name = String::new();
+    for c in base.chars().filter(|c| !c.is_control()) {
+        if name.len() + c.len_utf8() > 100 {
+            break;
+        }
+        name.push(c);
+    }
+    if name.is_empty() {
+        fallback.into()
+    } else {
+        name
+    }
+}
+
+// --- The crowd and actions ------------------------------------------------------------------
+
+async fn join_crowd(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    JsonBody(request): JsonBody<CrowdJoinRequest>,
+) -> ApiResult<Json<CrowdJoinResponse>> {
+    let slot = public_slot(&app, &id)?;
+    let (spectator_id, token, name) = app.hub().join_crowd(&slot, &request.name)?;
+    Ok(Json(CrowdJoinResponse {
+        match_id: slot.id.clone(),
+        spectator_id,
+        token,
+        name,
     }))
+}
+
+async fn crowd_me(State(app): State<App>, headers: HeaderMap) -> ApiResult<Response> {
+    let token =
+        bearer(&headers).ok_or_else(|| ApiErr::unauthorized("This needs a spectator token"))?;
+    let (slot, spectator_id) = app
+        .hub()
+        .spectator_for_token(token)
+        .ok_or_else(|| ApiErr::unauthorized("The spectator token is not valid"))?;
+    let state = slot.state();
+    let name = state
+        .spectator(&spectator_id)
+        .map(|spectator| spectator.name.clone())
+        .unwrap_or_default();
+    Ok(no_store(Json(CrowdMe {
+        spectator_id,
+        name,
+        match_view: slot.view(&state),
+    })))
+}
+
+/// Who sent an action: a seat or a spectator of this match by token, else an organizer.
+///
+/// A token that is neither of this match's seats or spectators nor the organizer key is refused
+/// in every mode, open included: a stale or mistyped token must never act as the organizer. Only
+/// a request with no token at all is checked as an organizer's.
+fn actor_for(app: &App, slot: &Slot, headers: &HeaderMap) -> ApiResult<Actor> {
+    if let Some(token) = bearer(headers) {
+        if let Some(seat) = slot.seat_for_token(token) {
+            return Ok(Actor::Seat(seat));
+        }
+        if let Some(spectator) = slot.spectator_for_token(token) {
+            return Ok(Actor::Spectator(spectator));
+        }
+        if app.hub().auth.is_key(token) {
+            return Ok(Actor::Organizer);
+        }
+        return Err(ApiErr::unauthorized(
+            "The token is not valid for this match",
+        ));
+    }
+    app.hub()
+        .auth
+        .recognise(headers)
+        .map(|_| Actor::Organizer)
+        .ok_or_else(|| {
+            ApiErr::unauthorized("This needs a seat or spectator token, or an organizer")
+        })
+}
+
+async fn act(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    JsonBody(request): JsonBody<ActRequest>,
+) -> ApiResult<Response> {
+    let slot = app.hub().slot(&id)?;
+    let actor = actor_for(&app, &slot, &headers)?;
+    let response = app.hub().act(&slot, actor, request.action).await?;
+    Ok(no_store(Json(response)))
+}
+
+// --- Replay and media -----------------------------------------------------------------------
+
+/// `replay.jsonl` at one tier: a header line, then `{ t, msg }` per message.
+async fn replay(app: &App, slot: &Slot, tier: FeedTier) -> ApiResult<Response> {
+    let path = app.hub().store.replay_path(&slot.id);
+    let text = match tokio::fs::read_to_string(&path).await {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(error) => return Err(ApiErr::internal(error)),
+    };
+    let tier_name = serde_json::to_value(tier).map_err(ApiErr::internal)?;
+    let mut lines: Vec<(u64, Value)> = Vec::new();
+    // A line being written right now may be cut off; it is skipped.
+    for line in text.lines() {
+        let Ok(mut record) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
+        if record["tier"] != tier_name {
+            continue;
+        }
+        let wall = record["wall_ms"].as_u64().unwrap_or(0);
+        lines.push((wall, record["msg"].take()));
+    }
+    let first = lines.first().map_or(0, |(wall, _)| *wall);
+    let last = lines.last().map_or(0, |(wall, _)| *wall);
+    let game = slot.state().game;
+    let mut out = serde_json::to_vec(&json!({
+        "match_id": slot.id, "game": game, "tier": tier,
+        "duration_ms": last.saturating_sub(first), "messages": lines.len(),
+    }))
+    .map_err(ApiErr::internal)?;
+    out.push(b'\n');
+    for (wall, msg) in lines {
+        let line = json!({"t": wall.saturating_sub(first), "msg": msg});
+        out.extend(serde_json::to_vec(&line).map_err(ApiErr::internal)?);
+        out.push(b'\n');
+    }
+    Ok((
+        [
+            (header::CONTENT_TYPE, "application/x-ndjson"),
+            (header::CACHE_CONTROL, "no-store"),
+        ],
+        out,
+    )
+        .into_response())
+}
+
+async fn public_replay(State(app): State<App>, Path(id): Path<String>) -> ApiResult<Response> {
+    let slot = public_slot(&app, &id)?;
+    replay(&app, &slot, FeedTier::Public).await
+}
+
+async fn admin_replay(
+    State(app): State<App>,
+    _: Admin,
+    Path(id): Path<String>,
+) -> ApiResult<Response> {
+    let slot = app.hub().slot(&id)?;
+    replay(&app, &slot, FeedTier::Admin).await
+}
+
+/// The content type a stored file is served with, from its name's extension. Names are
+/// letters, digits, `.`, `_` and `-`, at most 100 bytes, with one of the extensions below.
+fn media_type(name: &str) -> ApiResult<&'static str> {
+    let valid = !name.is_empty()
+        && name.len() <= 100
+        && !name.starts_with('.')
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'));
+    if !valid {
+        return Err(ApiErr::bad_request(
+            "A media name is 1 to 100 letters, digits, '.', '_' or '-', not starting with '.'",
+        ));
+    }
+    let extension = name
+        .rsplit_once('.')
+        .map(|(_, ext)| ext.to_ascii_lowercase());
+    match extension.as_deref() {
+        Some("webm") => Ok("video/webm"),
+        Some("mp4") => Ok("video/mp4"),
+        Some("png") => Ok("image/png"),
+        Some("jpg" | "jpeg") => Ok("image/jpeg"),
+        Some("json") => Ok("application/json"),
+        Some("jsonl" | "ndjson") => Ok("application/x-ndjson"),
+        Some("txt" | "log" | "md") => Ok("text/plain; charset=utf-8"),
+        Some("html") => Ok("text/html; charset=utf-8"),
+        _ => Err(ApiErr::bad_request(
+            "Media must be .webm, .mp4, .png, .jpg, .jpeg, .json, .jsonl, .ndjson, .txt, .log, .md or .html",
+        )),
+    }
+}
+
+async fn media_list(State(app): State<App>, Path(id): Path<String>) -> ApiResult<Response> {
+    let slot = public_slot(&app, &id)?;
+    let media = slot.state().media.clone();
+    Ok(no_store(Json(media)))
+}
+
+async fn media_get(
+    State(app): State<App>,
+    Path((id, name)): Path<(String, String)>,
+    request: Request,
+) -> ApiResult<Response> {
+    let slot = public_slot(&app, &id)?;
+    let info = slot
+        .state()
+        .media
+        .iter()
+        .find(|media| media.name == name)
+        .cloned()
+        .ok_or_else(|| ApiErr::not_found(format!("There is no media {name:?}")))?;
+    let path = app.hub().media_path(&slot.id, &info.name);
+    // ServeFile streams the file and answers range requests, which video players use.
+    let mut response = ServeFile::new(path)
+        .try_call(request)
+        .await
+        .map_err(ApiErr::internal)?
+        .map(Body::new);
+    if response.status().is_success()
+        && let Ok(value) = HeaderValue::from_str(&info.content_type)
+    {
+        response.headers_mut().insert(header::CONTENT_TYPE, value);
+    }
+    Ok(response)
+}
+
+async fn media_put(
+    State(app): State<App>,
+    _: Admin,
+    Path((id, name)): Path<(String, String)>,
+    body: Body,
+) -> ApiResult<Json<MediaInfo>> {
+    let slot = app.hub().slot(&id)?;
+    let content_type = media_type(&name)?;
+    let dir = app.hub().store.media_dir(&slot.id);
+    tokio::fs::create_dir_all(&dir)
+        .await
+        .map_err(ApiErr::internal)?;
+    let temporary = dir.join(format!(".{name}.upload"));
+    let mut file = tokio::fs::File::create(&temporary)
+        .await
+        .map_err(ApiErr::internal)?;
+    // Streamed to disk, so a video never has to fit in memory.
+    let mut body = body;
+    let mut size: u64 = 0;
+    let mut hasher = Sha256::new();
+    let outcome: ApiResult<()> = async {
+        while let Some(frame) = body.frame().await {
+            let frame = frame
+                .map_err(|error| ApiErr::bad_request(format!("The upload failed: {error}")))?;
+            let Ok(data) = frame.into_data() else {
+                continue;
+            };
+            size += data.len() as u64;
+            if size > MAX_MEDIA_BYTES {
+                return Err(ApiErr::too_large(format!(
+                    "A media file is at most {} MB",
+                    MAX_MEDIA_BYTES / (1024 * 1024)
+                )));
+            }
+            hasher.update(&data);
+            file.write_all(&data).await.map_err(ApiErr::internal)?;
+        }
+        file.sync_all().await.map_err(ApiErr::internal)?;
+        Ok(())
+    }
+    .await;
+    if let Err(error) = outcome {
+        let _ = tokio::fs::remove_file(&temporary).await;
+        return Err(error);
+    }
+    if size == 0 {
+        let _ = tokio::fs::remove_file(&temporary).await;
+        return Err(ApiErr::bad_request("The file is empty"));
+    }
+    tokio::fs::rename(&temporary, dir.join(&name))
+        .await
+        .map_err(ApiErr::internal)?;
+    let digest = hex::encode(hasher.finalize());
+    let info = MediaInfo {
+        name,
+        bytes: size,
+        content_type: content_type.into(),
+        uploaded_at: now_iso(),
+    };
+    app.hub().media_stored(&slot, info.clone(), &digest)?;
+    Ok(Json(info))
 }
 
 /// A prompt or built-in trader as JSON, or a model file as the raw body.
@@ -322,6 +746,9 @@ async fn write_entry(
             EntryRequest::House { house_id } => {
                 state.submit_house(&registry, seat_id, house_id, by_organizer)?
             }
+            EntryRequest::Module { .. } => {
+                return Err(ApiErr::bad_request("Module entries are for module games"));
+            }
         };
         Ok(((), frames))
     })
@@ -364,9 +791,12 @@ async fn create_match(
     _: Admin,
     JsonBody(request): JsonBody<CreateMatchRequest>,
 ) -> ApiResult<Json<MatchAdminView>> {
-    let slot = app
-        .hub()
-        .create_match(&request.name, request.game, &request.settings)?;
+    let slot = app.hub().create_match(
+        &request.name,
+        request.game,
+        &request.settings,
+        &request.tags,
+    )?;
     Ok(admin_view(&slot))
 }
 
@@ -427,10 +857,14 @@ async fn add_seat(
             ));
         }
     };
-    slot.change(|state| {
-        let (_, frames) = state.add_seat(&registry, &request.name, house)?;
-        Ok(((), frames))
+    let seat_id = slot.change(|state| {
+        let (seat_id, frames) = state.add_seat(&registry, &request.name, house)?;
+        Ok((seat_id, frames))
     })?;
+    // A module game's built-in entry is checked like any other.
+    if house.is_some() && slot.state().is_module() {
+        app.hub().check_module_entry(&slot, &seat_id).await?;
+    }
     Ok(admin_view(&slot))
 }
 
@@ -444,16 +878,52 @@ async fn remove_seat(
     Ok(admin_view(&slot))
 }
 
+/// An arena game answers with the match; a module game with the seat's `ModuleEntry`.
 async fn seat_entry(
     State(app): State<App>,
     _: Admin,
     Path((id, seat)): Path<(String, String)>,
     headers: HeaderMap,
     body: Body,
-) -> ApiResult<Json<MatchAdminView>> {
+) -> ApiResult<Response> {
     let slot = app.hub().slot(&id)?;
+    if slot.state().is_module() {
+        let entry = write_module_entry(&app, &slot, &seat, body, true).await?;
+        return Ok(Json(entry).into_response());
+    }
     write_entry(&app, &slot, &seat, &headers, body, true).await?;
-    Ok(admin_view(&slot))
+    Ok(admin_view(&slot).into_response())
+}
+
+async fn seat_entry_file(
+    State(app): State<App>,
+    _: Admin,
+    Path((id, seat, slot_name)): Path<(String, String, String)>,
+    Query(query): Query<FileQuery>,
+    body: Body,
+) -> ApiResult<Json<Entry>> {
+    let slot = app.hub().slot(&id)?;
+    let entry = write_entry_file(
+        &app,
+        &slot,
+        &seat,
+        &slot_name,
+        query.filename.as_deref(),
+        body,
+        true,
+    )
+    .await?;
+    Ok(Json(entry))
+}
+
+async fn seat_entry_file_delete(
+    State(app): State<App>,
+    _: Admin,
+    Path((id, seat, slot_name)): Path<(String, String, String)>,
+) -> ApiResult<Json<Entry>> {
+    let slot = app.hub().slot(&id)?;
+    let entry = delete_entry_file(&app, &slot, &seat, &slot_name, true).await?;
+    Ok(Json(entry))
 }
 
 async fn action(
@@ -579,6 +1049,18 @@ fn viewer_for(
     // The organizer key is a credential on its own: a hello carrying it is an organizer's,
     // with or without `as`. `as: "admin"` is for organizers the server knows another way.
     let keyed = token.is_some_and(|token| app.hub().auth.is_key(token));
+    // As on `act`: a token that is not the key and matches no seat or spectator of this match
+    // is refused, even when the hello asks to be the organizer on an open server.
+    if let Some(token) = token
+        && !keyed
+        && slot.seat_for_token(token).is_none()
+        && slot.spectator_for_token(token).is_none()
+    {
+        return Err((
+            ErrorCode::Unauthorized,
+            "The token is not valid for this match".into(),
+        ));
+    }
     if keyed || hello.as_ == Some(HelloAs::Admin) {
         let is_admin = keyed || identified;
         return if is_admin {
@@ -589,14 +1071,10 @@ fn viewer_for(
     }
     let viewer = match token {
         None => Viewer::Public,
-        Some(token) => match slot.seat_for_token(token) {
-            Some(seat) => Viewer::Seat(seat),
-            None => {
-                return Err((
-                    ErrorCode::Unauthorized,
-                    "The seat token is not valid for this match".into(),
-                ));
-            }
+        Some(token) => match (slot.seat_for_token(token), slot.spectator_for_token(token)) {
+            (Some(seat), _) => Viewer::Seat(seat),
+            (None, Some(spectator)) => Viewer::Spectator(spectator),
+            (None, None) => unreachable!("an unknown token was refused above"),
         },
     };
     if viewer == Viewer::Public && slot.state().phase == Phase::Draft {
@@ -648,8 +1126,12 @@ async fn serve_feed(app: App, slot: Arc<Slot>, identified: bool, mut socket: Web
                 let Some(outgoing) = outgoing else {
                     return close(socket).await;
                 };
+                // A change that holds nothing for this viewer is not sent and takes no number.
+                let Some(message) = viewer.message(&outgoing, seq + 1) else {
+                    continue;
+                };
                 seq += 1;
-                if !send(&mut socket, &viewer.message(&outgoing, seq)).await {
+                if !send(&mut socket, &message).await {
                     return;
                 }
                 if matches!(*outgoing, Outgoing::Closed(_)) {

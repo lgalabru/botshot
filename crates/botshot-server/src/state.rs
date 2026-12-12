@@ -6,20 +6,26 @@
 //! what clients see never disagree.
 
 use std::collections::{BTreeMap, HashMap};
+use std::path::PathBuf;
+use std::sync::Arc;
 
 use botshot_engine::api::{
-    AdminAction, AnyMatchView, Bracket, Entry, GameId, HouseEntry, MatchAdminView, MatchSummary,
-    MatchView, ModelEntry, Phase, PromptEntry, Qualification, QualificationStatus, RecordHead,
-    Seat, SeatKind, Settings, StageResult, Standing,
+    AdminAction, AnyMatchView, Bracket, CheckStatus, Entry, EntryCheckView, EntryFile, EntrySpec,
+    GameId, HouseEntry, MatchAdminView, MatchSummary, MatchView, MediaInfo, ModelEntry,
+    ModuleEntry, ModuleStageResult, Phase, PromptEntry, Qualification, QualificationStatus,
+    RecordHead, Seat, SeatKind, Settings, StageResult, Standing,
 };
 use botshot_engine::catalog::Registry;
 use botshot_engine::fine_print::{self, FpSettings};
 use botshot_engine::stop_hunt::{self, ShSettings};
 use botshot_engine::trader::house_label;
 use botshot_engine::util::{derive_seed, now_iso, random_seed, seed_from_text};
+use botshot_kit::game::entry_digest;
+use botshot_kit::{EntryCheck, EntryDraft, FileData, Game, SeatBrief, StageEnd};
 use botshot_proto::arena::MarketKind;
 use botshot_record::{Draft, Kind, Visibility, sha256_hex};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use serde_json::json;
 
 use crate::auth::random_token;
@@ -36,6 +42,15 @@ pub struct SeatState {
     pub joined_at: String,
     /// The seat's only credential. Players only.
     pub token: Option<String>,
+}
+
+/// Somebody in a match's crowd. The token is their only credential.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SpectatorState {
+    pub id: String,
+    pub name: String,
+    pub token: String,
+    pub joined_at: String,
 }
 
 /// One prompt as posted, for spotting copies.
@@ -75,26 +90,44 @@ pub struct MatchState {
     /// Bumped whenever a running stage is started, cancelled or voided, so a stage thread that
     /// finishes after it was cancelled knows its results no longer count.
     pub generation: u64,
+    // Everything below came with module games; a match saved before them reads as empty.
+    #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default)]
+    pub media: Vec<MediaInfo>,
+    #[serde(default)]
+    pub spectators: Vec<SpectatorState>,
+    #[serde(default)]
+    pub next_spectator: u32,
+    #[serde(default)]
+    pub module_results: Vec<ModuleStageResult>,
+    /// What each seat carries into the next stage, as the game left it.
+    #[serde(default)]
+    pub carry: BTreeMap<String, Value>,
+    /// What the match carries into the next stage, as the game left it.
+    #[serde(default)]
+    pub match_carry: Value,
+    /// Seats a module game knocked out.
+    #[serde(default)]
+    pub eliminated: Vec<String>,
+    /// Where entries' files are stored, by digest. Set when the match is created or loaded.
+    #[serde(skip)]
+    pub files_dir: PathBuf,
 }
 
 /// A match's settings, read for its game.
 pub enum Rules {
     FinePrint(FpSettings),
     StopHunt(ShSettings),
+    Module { game: Arc<dyn Game>, max_seats: u32 },
 }
 
 impl Rules {
-    pub fn market(&self) -> MarketKind {
-        match self {
-            Self::FinePrint(fp) => fp.market,
-            Self::StopHunt(sh) => sh.market,
-        }
-    }
-
     pub fn max_seats(&self) -> u32 {
         match self {
             Self::FinePrint(fp) => fp.max_seats,
             Self::StopHunt(sh) => sh.max_seats,
+            Self::Module { max_seats, .. } => *max_seats,
         }
     }
 }
@@ -109,7 +142,52 @@ pub fn parse_rules(
             .map(|(fp, normalized)| (Rules::FinePrint(fp), normalized)),
         GameId::StopHunt => ShSettings::parse(registry, settings)
             .map(|(sh, normalized)| (Rules::StopHunt(sh), normalized)),
+        id => {
+            let game = registry
+                .module(id)
+                .ok_or_else(|| format!("this server does not run {id}"))?;
+            let env = registry.env();
+            let normalized = game.settings(settings, env)?;
+            let most = game.info(env).seats.max;
+            // A game whose form has `max_seats` lets the organizer lower its limit.
+            let max_seats = normalized
+                .get("max_seats")
+                .and_then(Value::as_u64)
+                .map_or(most, |n| (n as u32).min(most));
+            Ok((
+                Rules::Module {
+                    game: game.clone(),
+                    max_seats,
+                },
+                normalized,
+            ))
+        }
     }
+}
+
+/// The longest tag, in bytes, and the most tags on a match.
+const MAX_TAG_BYTES: usize = 40;
+const MAX_TAGS: usize = 10;
+
+pub fn check_tags(tags: &[String]) -> ApiResult<Vec<String>> {
+    if tags.len() > MAX_TAGS {
+        return Err(ApiErr::bad_request(format!(
+            "A match takes at most {MAX_TAGS} tags"
+        )));
+    }
+    let mut out: Vec<String> = Vec::new();
+    for tag in tags {
+        let tag = tag.trim();
+        if tag.is_empty() || tag.len() > MAX_TAG_BYTES || tag.chars().any(char::is_control) {
+            return Err(ApiErr::bad_request(format!(
+                "A tag is 1 to {MAX_TAG_BYTES} bytes of printable text: {tag:?} is not"
+            )));
+        }
+        if !out.iter().any(|t| t == tag) {
+            out.push(tag.to_string());
+        }
+    }
+    Ok(out)
 }
 
 fn check_name(name: &str, what: &str) -> ApiResult<String> {
@@ -178,6 +256,15 @@ impl MatchState {
             created_at: now.clone(),
             updated_at: now,
             generation: 0,
+            tags: Vec::new(),
+            media: Vec::new(),
+            spectators: Vec::new(),
+            next_spectator: 1,
+            module_results: Vec::new(),
+            carry: BTreeMap::new(),
+            match_carry: Value::Null,
+            eliminated: Vec::new(),
+            files_dir: PathBuf::new(),
         };
         let mut frames = vec![Draft::new(
             Kind::MatchConfigured,
@@ -353,6 +440,40 @@ impl MatchState {
                     &json!({"seat": id, "name": name, "kind": "player"}),
                 ));
             }
+            Some(house_id) if self.is_module() => {
+                let game = self.module_game(registry)?;
+                let info = game.info(registry.env());
+                if !info.house.iter().any(|option| option.id == house_id) {
+                    return Err(ApiErr::bad_request(format!(
+                        "{} has no built-in entry {house_id:?}",
+                        info.name
+                    )));
+                }
+                self.seats.push(SeatState {
+                    id: id.clone(),
+                    name: name.clone(),
+                    kind: SeatKind::House,
+                    joined_at: now.clone(),
+                    token: None,
+                });
+                frames.push(Draft::new(
+                    Kind::SeatAdded,
+                    &json!({"seat": id, "name": name, "kind": "house", "house_id": house_id}),
+                ));
+                let options = botshot_kit::settings::normalize(
+                    &self.entry_spec(registry)?.options,
+                    &Settings::new(),
+                )
+                .unwrap_or_default();
+                frames.push(self.put_module_entry(
+                    registry,
+                    &id,
+                    None,
+                    options,
+                    Vec::new(),
+                    Some(house_id),
+                )?);
+            }
             Some(house_id) => {
                 if self.game != GameId::StopHunt {
                     return Err(ApiErr::bad_request(
@@ -432,6 +553,362 @@ impl MatchState {
             )),
             _ => Err(ApiErr::conflict("Entries are not open in this phase")),
         }
+    }
+
+    /// Whether this is a module game rather than one of the two arena games.
+    pub fn is_module(&self) -> bool {
+        !matches!(self.game, GameId::FinePrint | GameId::StopHunt)
+    }
+
+    pub fn module_game(&self, registry: &Registry) -> ApiResult<Arc<dyn Game>> {
+        registry
+            .module(self.game)
+            .cloned()
+            .ok_or_else(|| ApiErr::unavailable(format!("This server does not run {}", self.game)))
+    }
+
+    pub fn entry_spec(&self, registry: &Registry) -> ApiResult<EntrySpec> {
+        let game = self.module_game(registry)?;
+        game.info(registry.env())
+            .entry
+            .ok_or_else(|| ApiErr::bad_request("Seats in this game bring no entry"))
+    }
+
+    /// Module entries are open in registration, and between stages when the game allows
+    /// rewrites. An organizer may also prepare them in draft.
+    fn module_entries_open(&self, spec: &EntrySpec, by_organizer: bool) -> ApiResult<()> {
+        match self.phase {
+            Phase::Draft if by_organizer => Ok(()),
+            Phase::Registration => Ok(()),
+            Phase::Intermission if spec.rewrite_between_stages => Ok(()),
+            Phase::Intermission => Err(ApiErr::conflict(
+                "Entries in this game cannot change between stages",
+            )),
+            _ => Err(ApiErr::conflict("Entries are not open in this phase")),
+        }
+    }
+
+    pub fn module_entry(&self, seat_id: &str) -> Option<&ModuleEntry> {
+        self.entries.iter().find_map(|entry| match entry {
+            Entry::Module(module) if module.seat_id == seat_id => Some(module),
+            _ => None,
+        })
+    }
+
+    /// Replaces a seat's module entry. Its check starts as pending; the caller runs it.
+    fn put_module_entry(
+        &mut self,
+        registry: &Registry,
+        seat_id: &str,
+        text: Option<String>,
+        options: Settings,
+        files: Vec<EntryFile>,
+        house_id: Option<&str>,
+    ) -> ApiResult<Draft> {
+        let spec = self.entry_spec(registry)?;
+        let pairs: Vec<(&str, &str)> = files
+            .iter()
+            .map(|file| (file.slot.as_str(), file.digest.as_str()))
+            .collect();
+        let digest = entry_digest(text.as_deref(), &options, &pairs, house_id);
+        self.next_order(seat_id);
+        self.entries.retain(|entry| entry.seat_id() != seat_id);
+        let entry = ModuleEntry {
+            seat_id: seat_id.into(),
+            stage: self.stage,
+            submitted_at: now_iso(),
+            locked: false,
+            digest: digest.clone(),
+            summary: "Being checked".into(),
+            text,
+            options,
+            files,
+            house_id: house_id.map(str::to_string),
+            check: EntryCheckView {
+                status: CheckStatus::Pending,
+                detail: None,
+            },
+        };
+        // An entry that is not public yet is sealed in the record with its seat.
+        let visibility = if spec.public {
+            Visibility::Public
+        } else {
+            Visibility::Seat(seat_id.into())
+        };
+        let frame = Draft::new(
+            Kind::EntrySubmitted,
+            &json!({
+                "seat": seat_id, "kind": "module", "digest": digest, "text": entry.text,
+                "options": entry.options, "files": entry.files, "house_id": entry.house_id,
+            }),
+        )
+        .visibility(visibility)
+        .stage(self.stage);
+        self.entries.push(Entry::Module(entry));
+        self.touch();
+        Ok(frame)
+    }
+
+    /// A module game's text and options for a seat. Files already uploaded are kept.
+    pub fn submit_module(
+        &mut self,
+        registry: &Registry,
+        seat_id: &str,
+        text: Option<&str>,
+        options: Option<&Settings>,
+        by_organizer: bool,
+    ) -> ApiResult<Vec<Draft>> {
+        let spec = self.entry_spec(registry)?;
+        self.module_entries_open(&spec, by_organizer)?;
+        self.entry_seat(seat_id)?;
+        let text = text.map(str::trim).filter(|text| !text.is_empty());
+        let text = match (&spec.text, text) {
+            (_, None) => None,
+            (None, Some(_)) => {
+                return Err(ApiErr::bad_request("This game's entry takes no text"));
+            }
+            (Some(form), Some(text)) => {
+                if text.len() > form.max_bytes as usize {
+                    return Err(ApiErr::too_large(format!(
+                        "{} is {} bytes; the most allowed is {} bytes of UTF-8",
+                        form.label,
+                        text.len(),
+                        form.max_bytes
+                    )));
+                }
+                Some(text.to_string())
+            }
+        };
+        let options =
+            botshot_kit::settings::normalize(&spec.options, options.unwrap_or(&Settings::new()))
+                .map_err(ApiErr::bad_request)?;
+        let files = match self.module_entry(seat_id) {
+            Some(entry) if entry.house_id.is_none() => entry.files.clone(),
+            _ => Vec::new(),
+        };
+        Ok(vec![self.put_module_entry(
+            registry, seat_id, text, options, files, None,
+        )?])
+    }
+
+    /// A built-in entry chosen for a seat.
+    pub fn submit_module_house(
+        &mut self,
+        registry: &Registry,
+        seat_id: &str,
+        house_id: &str,
+        by_organizer: bool,
+    ) -> ApiResult<Vec<Draft>> {
+        let spec = self.entry_spec(registry)?;
+        self.module_entries_open(&spec, by_organizer)?;
+        self.entry_seat(seat_id)?;
+        let info = self.module_game(registry)?.info(registry.env());
+        if !info.house.iter().any(|option| option.id == house_id) {
+            return Err(ApiErr::bad_request(format!(
+                "{} has no built-in entry {house_id:?}",
+                info.name
+            )));
+        }
+        let options = botshot_kit::settings::normalize(&spec.options, &Settings::new())
+            .map_err(ApiErr::bad_request)?;
+        Ok(vec![self.put_module_entry(
+            registry,
+            seat_id,
+            None,
+            options,
+            Vec::new(),
+            Some(house_id),
+        )?])
+    }
+
+    /// The file slot a module upload goes to, checked before the body is read.
+    pub fn file_slot_allowed(
+        &self,
+        registry: &Registry,
+        seat_id: &str,
+        slot: &str,
+        by_organizer: bool,
+    ) -> ApiResult<botshot_engine::api::FileSlot> {
+        let spec = self.entry_spec(registry)?;
+        self.module_entries_open(&spec, by_organizer)?;
+        self.entry_seat(seat_id)?;
+        spec.files
+            .into_iter()
+            .find(|file| file.slot == slot)
+            .ok_or_else(|| {
+                ApiErr::not_found(format!("This game's entry has no file slot {slot:?}"))
+            })
+    }
+
+    /// Puts an uploaded file (already stored by its digest) in a seat's entry, or takes the
+    /// slot's file out with `file: None`.
+    pub fn set_module_file(
+        &mut self,
+        registry: &Registry,
+        seat_id: &str,
+        slot: &str,
+        file: Option<EntryFile>,
+        by_organizer: bool,
+    ) -> ApiResult<Vec<Draft>> {
+        let spec = self.entry_spec(registry)?;
+        self.file_slot_allowed(registry, seat_id, slot, by_organizer)?;
+        let (text, options, mut files) = match self.module_entry(seat_id) {
+            Some(entry) if entry.house_id.is_none() => (
+                entry.text.clone(),
+                entry.options.clone(),
+                entry.files.clone(),
+            ),
+            _ => (
+                None,
+                botshot_kit::settings::normalize(&spec.options, &Settings::new())
+                    .map_err(ApiErr::bad_request)?,
+                Vec::new(),
+            ),
+        };
+        let had = files.iter().any(|f| f.slot == slot);
+        files.retain(|f| f.slot != slot);
+        match file {
+            Some(file) => files.push(file),
+            None if !had => {
+                return Err(ApiErr::not_found(format!(
+                    "There is no file in slot {slot:?}"
+                )));
+            }
+            None => {}
+        }
+        files.sort_by(|a, b| a.slot.cmp(&b.slot));
+        Ok(vec![self.put_module_entry(
+            registry, seat_id, text, options, files, None,
+        )?])
+    }
+
+    /// Applies a check's result, if the entry is still the one that was checked.
+    pub fn set_module_check(
+        &mut self,
+        seat_id: &str,
+        digest: &str,
+        check: &EntryCheck,
+    ) -> ApiResult<Vec<Draft>> {
+        let stage = self.stage;
+        let entry = self
+            .entries
+            .iter_mut()
+            .find_map(|entry| match entry {
+                Entry::Module(module) if module.seat_id == seat_id && module.digest == digest => {
+                    Some(module)
+                }
+                _ => None,
+            })
+            .ok_or_else(|| ApiErr::conflict("The entry changed while it was being checked"))?;
+        entry.check = EntryCheckView {
+            status: check.status,
+            detail: check.detail.clone(),
+        };
+        entry.summary = check.summary.clone();
+        let body = json!({"seat": seat_id, "digest": digest, "check": entry.check, "summary": entry.summary});
+        self.touch();
+        Ok(vec![Draft::new(Kind::EntryChecked, &body).stage(stage)])
+    }
+
+    /// The entry as a game reads it, files read from where they are stored.
+    pub fn entry_draft(&self, entry: &ModuleEntry) -> EntryDraft {
+        EntryDraft {
+            text: entry.text.clone(),
+            options: entry.options.clone(),
+            files: entry
+                .files
+                .iter()
+                .map(|file| {
+                    FileData::from_path(
+                        &file.slot,
+                        &file.filename,
+                        file.bytes,
+                        &file.digest,
+                        self.files_dir.join(&file.digest),
+                    )
+                })
+                .collect(),
+            house_id: entry.house_id.clone(),
+        }
+    }
+
+    /// Every seat as a module game sees it.
+    pub fn briefs(&self) -> Vec<SeatBrief> {
+        self.seats
+            .iter()
+            .filter(|seat| seat.kind != SeatKind::Baseline)
+            .map(|seat| SeatBrief {
+                id: seat.id.clone(),
+                name: seat.name.clone(),
+                kind: seat.kind,
+                entry: self
+                    .module_entry(&seat.id)
+                    .map(|entry| self.entry_draft(entry)),
+                carry: self.carry.get(&seat.id).cloned().unwrap_or(Value::Null),
+                eliminated: self.eliminated.contains(&seat.id),
+            })
+            .collect()
+    }
+
+    /// Somebody joins the crowd. Returns their id and token.
+    pub fn join_crowd(
+        &mut self,
+        registry: &Registry,
+        name: &str,
+    ) -> ApiResult<(String, String, Vec<Draft>)> {
+        match self.phase {
+            Phase::Draft => {
+                return Err(ApiErr::not_found(format!(
+                    "There is no match {:?}",
+                    self.id
+                )));
+            }
+            Phase::Finished | Phase::Cancelled => {
+                return Err(ApiErr::conflict("The match is over; its crowd is closed"));
+            }
+            _ => {}
+        }
+        let crowd = match self.module_game(registry) {
+            Ok(game) => game.info(registry.env()).crowd,
+            Err(_) => None,
+        };
+        if crowd.is_none() {
+            return Err(ApiErr::forbidden("Spectators of this game only watch"));
+        }
+        let name = check_name(name, "The name")?;
+        let id = format!("c{}", self.next_spectator.max(1));
+        self.next_spectator = self.next_spectator.max(1) + 1;
+        let token = random_token();
+        self.spectators.push(SpectatorState {
+            id: id.clone(),
+            name: name.clone(),
+            token: token.clone(),
+            joined_at: now_iso(),
+        });
+        self.touch();
+        let frame = Draft::new(
+            Kind::SpectatorJoined,
+            &json!({"spectator": id, "name": name}),
+        )
+        .stage(self.stage);
+        Ok((id, token, vec![frame]))
+    }
+
+    pub fn spectator(&self, id: &str) -> Option<&SpectatorState> {
+        self.spectators.iter().find(|spectator| spectator.id == id)
+    }
+
+    /// Notes a file stored with the match, replacing one of the same name.
+    pub fn add_media(&mut self, info: MediaInfo, digest: &str) -> Vec<Draft> {
+        self.media.retain(|media| media.name != info.name);
+        let frame = Draft::new(
+            Kind::MediaStored,
+            &json!({"name": info.name, "bytes": info.bytes, "content_type": info.content_type, "digest": digest}),
+        );
+        self.media.push(info);
+        self.media.sort_by(|a, b| a.name.cmp(&b.name));
+        self.touch();
+        vec![frame]
     }
 
     fn entry_seat(&self, seat_id: &str) -> ApiResult<&SeatState> {
@@ -638,7 +1115,7 @@ impl MatchState {
                 model.seat_id == seat_id
                     && model.qualification.status != QualificationStatus::Failed
             }
-            Entry::Prompt(_) => false,
+            Entry::Prompt(_) | Entry::Module(_) => false,
         })
     }
 
@@ -662,6 +1139,43 @@ impl MatchState {
         }
         let mut blockers = Vec::new();
         match &rules {
+            Rules::Module { game, .. } => {
+                if locking {
+                    let briefs = self.briefs();
+                    blockers.extend(game.blockers(&self.settings, &briefs));
+                    let name = |seat_id: &str| {
+                        self.seat(seat_id)
+                            .map_or(seat_id.to_string(), |seat| seat.name.clone())
+                    };
+                    let mut playing = 0;
+                    for entry in self.entries.iter().filter_map(|entry| match entry {
+                        Entry::Module(module) if !self.eliminated.contains(&module.seat_id) => {
+                            Some(module)
+                        }
+                        _ => None,
+                    }) {
+                        match entry.check.status {
+                            CheckStatus::Passed => playing += 1,
+                            CheckStatus::Pending => blockers.push(format!(
+                                "{}'s entry is still being checked",
+                                name(&entry.seat_id)
+                            )),
+                            CheckStatus::Failed => blockers.push(format!(
+                                "{}'s entry failed its check: {}",
+                                name(&entry.seat_id),
+                                entry.check.detail.as_deref().unwrap_or("no reason given")
+                            )),
+                        }
+                    }
+                    let least = game.info(registry.env()).seats.min;
+                    if playing < least {
+                        blockers.push(format!(
+                            "Fewer than {least} seats can play: {playing} {} an entry that passed its check",
+                            if playing == 1 { "has" } else { "have" }
+                        ));
+                    }
+                }
+            }
             Rules::FinePrint(fp) => {
                 blockers.extend(fp.blockers(registry, self.stage));
                 // One arena per run of every seat that plays, baselines included.
@@ -840,9 +1354,33 @@ impl MatchState {
                 let seed = self.stage_seed(&sh.seed, &format!("round {stage}"));
                 self.seeds.insert(stage, seed);
             }
+            Rules::Module { .. } => {
+                for entry in &self.entries {
+                    if let Entry::Module(module) = entry
+                        && !self.eliminated.contains(&module.seat_id)
+                    {
+                        frames.push(
+                            Draft::new(
+                                Kind::EntryLocked,
+                                &json!({"seat": module.seat_id, "role": "module", "digest": module.digest}),
+                            )
+                            .stage(stage),
+                        );
+                    }
+                }
+                let text = self
+                    .settings
+                    .get("seed")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string();
+                let seed = self.stage_seed(&text, &format!("stage {stage}"));
+                self.seeds.insert(stage, seed);
+            }
         }
+        let module = self.is_module();
         for entry in &mut self.entries {
-            if entry.stage() == stage || self.game == GameId::StopHunt {
+            if entry.stage() == stage || self.game == GameId::StopHunt || module {
                 entry.set_locked(true);
             }
         }
@@ -869,8 +1407,9 @@ impl MatchState {
         self.entries.retain(|entry| {
             !matches!(entry, Entry::Prompt(prompt) if prompt.stage == stage && prompt.carried)
         });
+        let module = self.is_module();
         for entry in &mut self.entries {
-            if entry.stage() == stage && (self.game == GameId::FinePrint || first) {
+            if module || (entry.stage() == stage && (self.game == GameId::FinePrint || first)) {
                 entry.set_locked(false);
             }
         }
@@ -945,14 +1484,35 @@ impl MatchState {
         Ok(vec![frame])
     }
 
-    /// Voids the stage in progress and returns to `locked`. `cause` is the ruling's text.
-    pub fn void_stage(&mut self, action: &str, cause: &str) -> ApiResult<Vec<Draft>> {
+    /// Voids the stage in progress and returns to `locked`. `cause` is the ruling's text. A
+    /// module game's results gain a voided row for it, at `head`.
+    pub fn void_stage(
+        &mut self,
+        registry: &Registry,
+        action: &str,
+        cause: &str,
+        head: Option<RecordHead>,
+    ) -> ApiResult<Vec<Draft>> {
         if !matches!(self.phase, Phase::Running | Phase::Paused) {
             return Err(ApiErr::conflict(
                 "cancel_stage is allowed only while a stage is live",
             ));
         }
         self.generation += 1;
+        if self.is_module() {
+            self.module_results.push(ModuleStageResult {
+                stage: self.stage,
+                label: format!("{} {}", self.stage_label(registry), self.stage + 1),
+                ended_at: now_iso(),
+                voided: true,
+                rows: Vec::new(),
+                summary: json!({"cause": cause}),
+                record_head: head.unwrap_or(RecordHead {
+                    seq: 0,
+                    hash: String::new(),
+                }),
+            });
+        }
         let ruling = Draft::new(
             Kind::Ruling,
             &json!({"ruling": "stage_void", "stage": self.stage, "cause": action, "text": cause}),
@@ -976,9 +1536,13 @@ impl MatchState {
     }
 
     pub fn can_pause(&self, registry: &Registry) -> bool {
-        self.rules(registry)
-            .map(|rules| rules.market() == MarketKind::Practice)
-            .unwrap_or(false)
+        match self.rules(registry) {
+            Ok(Rules::FinePrint(fp)) => fp.market == MarketKind::Practice,
+            Ok(Rules::StopHunt(sh)) => sh.market == MarketKind::Practice,
+            // A module game's show clock holds inside `sleep_until`.
+            Ok(Rules::Module { .. }) => true,
+            Err(_) => false,
+        }
     }
 
     pub fn is_live(&self) -> bool {
@@ -1001,7 +1565,10 @@ impl MatchState {
         }
         self.results.push(result);
         let finished = match self.game {
-            GameId::FinePrint => {
+            GameId::StopHunt => self.bracket.as_ref().is_none_or(|bracket| {
+                bracket.champion.is_some() || stage + 1 >= bracket.rounds.len() as u32
+            }),
+            _ => {
                 let heats = self
                     .settings
                     .get("heats")
@@ -1009,11 +1576,46 @@ impl MatchState {
                     .unwrap_or(1) as u32;
                 stage + 1 >= heats
             }
-            GameId::StopHunt => self.bracket.as_ref().is_none_or(|bracket| {
-                bracket.champion.is_some() || stage + 1 >= bracket.rounds.len() as u32
-            }),
         };
         if finished {
+            frames.push(self.set_phase(Phase::Finished, "stage ended"));
+        } else {
+            self.stage += 1;
+            frames.push(self.set_phase(Phase::Intermission, "stage ended"));
+        }
+        self.touch();
+        frames
+    }
+
+    /// Applies a module game's finished stage and moves to `intermission` or `finished`.
+    pub fn close_module_stage(
+        &mut self,
+        registry: &Registry,
+        result: ModuleStageResult,
+        end: &StageEnd,
+    ) -> Vec<Draft> {
+        let stage = self.stage;
+        let seed = self.seeds.get(&stage).copied();
+        let mut frames = vec![
+            Draft::new(
+                Kind::SeedRevealed,
+                &json!({"stage": stage, "seed": seed.map(|s| s.to_string())}),
+            )
+            .stage(stage),
+        ];
+        for (seat_id, carry) in &end.carry {
+            self.carry.insert(seat_id.clone(), carry.clone());
+        }
+        if !end.match_carry.is_null() {
+            self.match_carry = end.match_carry.clone();
+        }
+        for seat_id in &end.eliminated {
+            if !self.eliminated.contains(seat_id) {
+                self.eliminated.push(seat_id.clone());
+            }
+        }
+        self.module_results.push(result);
+        if stage + 1 >= self.stage_count(registry) {
             frames.push(self.set_phase(Phase::Finished, "stage ended"));
         } else {
             self.stage += 1;
@@ -1037,6 +1639,9 @@ impl MatchState {
     }
 
     pub fn stage_count(&self, registry: &Registry) -> u32 {
+        if let Ok(game) = self.module_game(registry) {
+            return game.stage_count(&self.settings, self.counted_seats() as usize);
+        }
         match self.game {
             GameId::FinePrint => match self.rules(registry) {
                 Ok(Rules::FinePrint(fp)) => fp.heats,
@@ -1057,17 +1662,28 @@ impl MatchState {
                     stop_hunt::rounds_for(entrants)
                 }
             },
+            _ => 0,
         }
     }
 
-    fn stage_label(&self) -> &'static str {
+    pub(crate) fn stage_label(&self, registry: &Registry) -> String {
         match self.game {
-            GameId::FinePrint => fine_print::STAGE_LABEL,
-            GameId::StopHunt => stop_hunt::STAGE_LABEL,
+            GameId::FinePrint => fine_print::STAGE_LABEL.into(),
+            GameId::StopHunt => stop_hunt::STAGE_LABEL.into(),
+            _ => self
+                .module_game(registry)
+                .map(|game| game.info(registry.env()).stage_label)
+                .unwrap_or_else(|_| "Stage".into()),
         }
     }
 
-    pub fn standings(&self) -> Vec<Standing> {
+    pub fn standings(&self, registry: &Registry) -> Vec<Standing> {
+        if self.is_module() {
+            return match self.module_game(registry) {
+                Ok(game) => game.standings(&self.settings, &self.briefs(), &self.module_results),
+                Err(_) => Vec::new(),
+            };
+        }
         match self.game {
             GameId::FinePrint => {
                 let players: Vec<String> = self.players().map(|seat| seat.id.clone()).collect();
@@ -1090,6 +1706,7 @@ impl MatchState {
                     .collect();
                 stop_hunt::standings(self.bracket.as_ref(), &in_bracket, &self.dropped)
             }
+            _ => Vec::new(),
         }
     }
 
@@ -1098,11 +1715,36 @@ impl MatchState {
             (_, SeatKind::Baseline) | (_, SeatKind::House) => true,
             (GameId::FinePrint, _) => self.prompt_for(&seat.id, self.stage).is_some(),
             (GameId::StopHunt, _) => self.sh_playable(&seat.id),
+            _ => self.module_entry(&seat.id).is_some(),
         }
     }
 
+    /// The match as everyone sees it. Module entries that are not public yet show only their
+    /// sizes and digests.
     pub fn view(&self, registry: &Registry, record_head: Option<RecordHead>) -> MatchView {
-        let standings = self.standings();
+        self.view_for(registry, record_head, Reveal::Public)
+    }
+
+    /// The match as one seat sees it: its own entry in full.
+    pub fn seat_view(
+        &self,
+        registry: &Registry,
+        record_head: Option<RecordHead>,
+        seat_id: &str,
+    ) -> MatchView {
+        self.view_for(registry, record_head, Reveal::Seat(seat_id))
+    }
+
+    fn view_for(
+        &self,
+        registry: &Registry,
+        record_head: Option<RecordHead>,
+        reveal: Reveal<'_>,
+    ) -> MatchView {
+        let standings = self.standings(registry);
+        let public_entries = self.phase == Phase::Finished
+            || !self.is_module()
+            || self.entry_spec(registry).is_ok_and(|spec| spec.public);
         MatchView {
             id: self.id.clone(),
             name: self.name.clone(),
@@ -1111,7 +1753,7 @@ impl MatchState {
             settings: self.settings.clone(),
             stage: self.stage,
             stage_count: self.stage_count(registry),
-            stage_label: self.stage_label().into(),
+            stage_label: self.stage_label(registry),
             join_open: self.phase == Phase::Registration && self.has_free_seat(registry),
             seats: self
                 .seats
@@ -1121,9 +1763,10 @@ impl MatchState {
                     name: seat.name.clone(),
                     kind: seat.kind,
                     has_entry: self.has_entry(seat),
-                    eliminated: standings
-                        .iter()
-                        .any(|standing| standing.seat_id == seat.id && standing.eliminated),
+                    eliminated: self.eliminated.contains(&seat.id)
+                        || standings
+                            .iter()
+                            .any(|standing| standing.seat_id == seat.id && standing.eliminated),
                     joined_at: seat.joined_at.clone(),
                 })
                 .collect(),
@@ -1132,7 +1775,14 @@ impl MatchState {
                     .entries
                     .iter()
                     .filter(|entry| entry.stage() <= self.stage)
-                    .cloned()
+                    .map(|entry| match entry {
+                        Entry::Module(module)
+                            if !public_entries && !reveal.shows(&module.seat_id) =>
+                        {
+                            Entry::Module(module.redacted())
+                        }
+                        other => other.clone(),
+                    })
                     .collect();
                 entries
                     .sort_by(|a, b| a.stage().cmp(&b.stage()).then(a.seat_id().cmp(b.seat_id())));
@@ -1144,7 +1794,17 @@ impl MatchState {
             record_head,
             created_at: self.created_at.clone(),
             updated_at: self.updated_at.clone(),
+            module_results: self.module_results.clone(),
+            has_replay: self.has_replay(),
+            media: self.media.clone(),
+            tags: self.tags.clone(),
         }
+    }
+
+    /// Whether a replay is worth offering: the feed is recorded from the start, and there is
+    /// something to see once a stage has started.
+    pub fn has_replay(&self) -> bool {
+        self.generation > 0
     }
 
     pub fn admin_view(
@@ -1153,7 +1813,7 @@ impl MatchState {
         record_head: Option<RecordHead>,
     ) -> MatchAdminView {
         MatchAdminView {
-            view: self.view(registry, record_head),
+            view: self.view_for(registry, record_head, Reveal::All),
             join_code: Some(self.join_code.clone()),
             seat_tokens: self
                 .seats
@@ -1189,6 +1849,27 @@ impl MatchState {
             seats: self.seats.len() as u32,
             created_at: self.created_at.clone(),
             updated_at: self.updated_at.clone(),
+            has_replay: self.has_replay(),
+            media: self.media.clone(),
+            tags: self.tags.clone(),
+        }
+    }
+}
+
+/// Whose private parts a view shows.
+#[derive(Clone, Copy)]
+enum Reveal<'a> {
+    Public,
+    Seat(&'a str),
+    All,
+}
+
+impl Reveal<'_> {
+    fn shows(&self, seat_id: &str) -> bool {
+        match self {
+            Self::Public => false,
+            Self::Seat(id) => *id == seat_id,
+            Self::All => true,
         }
     }
 }
@@ -1200,7 +1881,7 @@ fn configuration(registry: &Registry, state: &MatchState, rules: &Rules) -> serd
             .model(fp.model)
             .map(|model| model.describe())
             .unwrap_or_else(|reason| json!({"unavailable": reason})),
-        Rules::StopHunt(_) => serde_json::Value::Null,
+        Rules::StopHunt(_) | Rules::Module { .. } => serde_json::Value::Null,
     };
     json!({
         "match": state.id,
@@ -1398,7 +2079,11 @@ mod tests {
         assert!(state.lock(&registry, &HashMap::new()).is_err());
         assert!(state.begin_stage(&registry).is_err());
         assert!(state.resume().is_err());
-        assert!(state.void_stage("cancel_stage", "x").is_err());
+        assert!(
+            state
+                .void_stage(&registry, "cancel_stage", "x", None)
+                .is_err()
+        );
         state.cancel().unwrap();
         assert_eq!(state.phase, Phase::Cancelled);
         assert!(state.cancel().is_err());
@@ -1459,7 +2144,7 @@ mod tests {
         let bracket = state.bracket.as_ref().unwrap();
         assert_eq!(bracket.rounds.len(), 1, "two playable seats: a final");
         assert_eq!(state.dropped, vec![player.clone()]);
-        let standings = state.standings();
+        let standings = state.standings(&registry);
         assert!(
             standings
                 .iter()

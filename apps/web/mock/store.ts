@@ -7,9 +7,18 @@ import type {
 	Bracket,
 	BracketRound,
 	CreateMatchRequest,
+	DocEvent,
 	Entry,
 	EntryRequest,
+	FeedMessage,
+	FeedTier,
+	GameAction,
 	GameId,
+	Json,
+	MediaInfo,
+	ModuleEntry,
+	ModuleEntryRequest,
+	ModuleStageResult,
 	Live,
 	LiveEvent,
 	MatchAdminView,
@@ -63,13 +72,74 @@ export interface MockMatch {
 	stopRunner: (() => void) | null;
 	/** Holds or releases the running stage's clock. */
 	holdRunner: ((held: boolean) => void) | null;
+	tags: string[];
+	media: Map<string, { bytes: Uint8Array; content_type: string; uploaded_at: string }>;
+	/** Every feed message at the public and admin tiers since the first start. */
+	replay: { startedAt: number; tracks: Record<'public' | 'admin', ReplayTrack> } | null;
+	/** The crowd. */
+	spectators: { id: string; name: string; token: string; joined_at: string }[];
+	module_results: ModuleStageResult[];
+	/** A module game's live document while a stage runs. */
+	doc: ModuleDocState | null;
+	/** Hands an action to the running module stage. */
+	module: { act(actor: Actor, action: GameAction): Json } | null;
+	/** What a module game carries from stage to stage. */
+	carry: Record<string, unknown>;
+	/** Clocks this many times faster than the mock's speed; for seeded demo runs. */
+	speed: number | null;
 }
+
+/** Who is looking: a feed socket, or one tier's replay recording. Each keeps its own `seq`. */
+export interface Viewer {
+	tier: FeedTier;
+	seatId: SeatId | null;
+	spectatorId: string | null;
+	seq: number;
+}
+
+export interface ReplayTrack {
+	viewer: Viewer;
+	lines: { t: number; msg: FeedMessage }[];
+}
+
+/** Who sent an action. */
+export type Actor = { kind: 'seat'; seatId: SeatId } | { kind: 'spectator'; spectatorId: string } | { kind: 'organizer' };
+
+/** A doc event as the mock holds it: `to` names the one viewer a private event is for. */
+export interface HeldDocEvent extends DocEvent {
+	to: string | null;
+}
+
+export interface ModuleDocState {
+	stage: number;
+	clock_ms: number;
+	public: Json;
+	admin: Json;
+	/** By viewer key: `seat:<id>` or `spectator:<id>`. */
+	mine: Map<string, Json>;
+	series: Record<string, Json[]>;
+	events: HeldDocEvent[];
+	nextEventId: number;
+}
+
+/** What one publish changed. */
+export interface DocChange {
+	public: boolean;
+	admin: boolean;
+	mine: Set<string>;
+	append: Record<string, Json[]>;
+	events: HeldDocEvent[];
+}
+
+export const viewerKey = (v: Pick<Viewer, 'seatId' | 'spectatorId'>): string | null =>
+	v.seatId ? `seat:${v.seatId}` : v.spectatorId ? `spectator:${v.spectatorId}` : null;
 
 /** How the feed hears about changes. Set by feed.ts. */
 export const listeners = {
 	match: (_m: MockMatch) => {},
 	snapshot: (_m: MockMatch) => {},
-	event: (_m: MockMatch, _e: LiveEvent) => {}
+	event: (_m: MockMatch, _e: LiveEvent) => {},
+	doc: (_m: MockMatch, _change: DocChange) => {}
 };
 
 const matches = new Map<string, MockMatch>();
@@ -123,7 +193,10 @@ function roundsFor(players: number): number {
 	return Math.max(1, Math.ceil(Math.log2(Math.max(2, players))));
 }
 
+export const isModule = (m: Pick<MockMatch, 'game'>) => game(m.game)?.engine === 'module';
+
 export function stageCount(m: MockMatch): number {
+	if (isModule(m)) return 2;
 	if (m.game === 'fine_print') return num(m, 'heats');
 	if (m.bracket) return m.bracket.rounds.length;
 	return roundsFor(teamSeats(m).length);
@@ -141,6 +214,7 @@ export function entryFor(m: MockMatch, seatId: SeatId, stage: number): Entry | n
 
 function hasEntry(m: MockMatch, s: Seat): boolean {
 	if (s.kind === 'baseline') return true;
+	if (isModule(m)) return entryFor(m, s.id, m.stage) != null;
 	return entryFor(m, s.id, m.game === 'stop_hunt' ? 0 : m.stage) != null;
 }
 
@@ -148,7 +222,19 @@ function joinOpen(m: MockMatch): boolean {
 	return m.phase === 'registration' && teamSeats(m).length < num(m, 'max_seats');
 }
 
-export function view(m: MockMatch): MatchView {
+/** Hides what a module entry keeps private (docs/platform.md, section 3). */
+function entryFor_(m: MockMatch, e: Entry, as: { seatId?: SeatId | null; admin?: boolean }): Entry {
+	if (e.kind !== 'module') return structuredClone(e);
+	const open = as.admin || as.seatId === e.seat_id || game(m.game)?.entry?.public || m.phase === 'finished';
+	if (open) return structuredClone(e);
+	return { ...structuredClone(e), text: null, options: {}, files: e.files.map((f) => ({ ...f, filename: '' })) };
+}
+
+function mediaList(m: MockMatch): MediaInfo[] {
+	return [...m.media.entries()].map(([name, f]) => ({ name, bytes: f.bytes.length, content_type: f.content_type, uploaded_at: f.uploaded_at }));
+}
+
+export function view(m: MockMatch, as: { seatId?: SeatId | null; admin?: boolean } = {}): MatchView {
 	return {
 		id: m.id,
 		name: m.name,
@@ -160,19 +246,23 @@ export function view(m: MockMatch): MatchView {
 		stage_label: stageLabel(m),
 		join_open: joinOpen(m),
 		seats: m.seats.map((s) => ({ ...s, has_entry: hasEntry(m, s) })),
-		entries: structuredClone(m.entries),
+		entries: m.entries.map((e) => entryFor_(m, e, as)),
 		results: structuredClone(m.results),
 		standings: structuredClone(m.standings),
 		bracket: structuredClone(m.bracket),
+		module_results: structuredClone(m.module_results),
 		record_head: recordHead(m),
 		created_at: m.created_at,
-		updated_at: m.updated_at
+		updated_at: m.updated_at,
+		has_replay: (m.replay?.tracks.public.lines.length ?? 0) > 0,
+		media: mediaList(m),
+		tags: [...m.tags]
 	};
 }
 
 export function adminView(m: MockMatch): MatchAdminView {
 	return {
-		...view(m),
+		...view(m, { admin: true }),
 		join_code: m.phase === 'draft' || m.phase === 'registration' ? m.join_code : null,
 		seat_tokens: { ...m.tokens },
 		allowed_actions: allowedActions(m),
@@ -190,7 +280,10 @@ export function summary(m: MockMatch): MatchSummary {
 		stage_count: stageCount(m),
 		seats: teamSeats(m).length,
 		created_at: m.created_at,
-		updated_at: m.updated_at
+		updated_at: m.updated_at,
+		has_replay: (m.replay?.tracks.public.lines.length ?? 0) > 0,
+		media: mediaList(m),
+		tags: [...m.tags]
 	};
 }
 
@@ -221,6 +314,7 @@ function playable(m: MockMatch): Seat[] {
 		const entry = entryFor(m, s.id, m.game === 'stop_hunt' ? 0 : m.stage);
 		if (!entry) return false;
 		if (entry.kind === 'model') return entry.qualification.status === 'passed';
+		if (entry.kind === 'module') return entry.check.status === 'passed';
 		return true;
 	});
 }
@@ -243,6 +337,14 @@ export function blockers(m: MockMatch): string[] {
 			return e?.kind === 'model' && e.qualification.status === 'pending';
 		});
 		for (const s of pending) out.push(`${s.name}’s model is still being checked.`);
+	}
+	if (isModule(m)) {
+		for (const s of teamSeats(m)) {
+			const e = entryFor(m, s.id, m.stage);
+			if (e?.kind !== 'module' || s.eliminated) continue;
+			if (e.check.status === 'pending') out.push(`${s.name}’s entry is still being checked.`);
+			if (e.check.status === 'failed') out.push(`${s.name}’s entry failed its check: ${e.check.detail ?? 'no detail'}.`);
+		}
 	}
 	if (m.game === 'stop_hunt' && m.firstLocked) return out;
 	const ready = playable(m).length;
@@ -315,6 +417,9 @@ function syncBaselines(m: MockMatch): void {
 export function createMatch(body: CreateMatchRequest): MockMatch {
 	if (!body || typeof body.name !== 'string' || !body.name.trim()) throw fail.badRequest('Give the match a name.');
 	if (!game(body.game)) throw fail.badRequest('Unknown game.');
+	if (body.tags !== undefined && (!Array.isArray(body.tags) || body.tags.some((t) => typeof t !== 'string'))) {
+		throw fail.badRequest('Tags are a list of strings.');
+	}
 	const settings = validateSettings(body.game, body.settings ?? {}, defaults(body.game) as Settings);
 	const at = now();
 	const m: MockMatch = {
@@ -338,7 +443,16 @@ export function createMatch(body: CreateMatchRequest): MockMatch {
 		live: null,
 		nextEventId: 1,
 		stopRunner: null,
-		holdRunner: null
+		holdRunner: null,
+		tags: [...new Set((body.tags ?? []).map((t) => t.trim()).filter(Boolean))].slice(0, 16),
+		media: new Map(),
+		replay: null,
+		spectators: [],
+		module_results: [],
+		doc: null,
+		module: null,
+		carry: {},
+		speed: null
 	};
 	syncBaselines(m);
 	record(m, 'match_created', { name: m.name, game: m.game, settings });
@@ -377,7 +491,12 @@ function addSeatRaw(m: MockMatch, name: string, kind: 'player' | 'house'): Seat 
 export function addSeat(m: MockMatch, body: AddSeatRequest): void {
 	if (m.firstLocked || !['draft', 'registration', 'locked'].includes(m.phase)) throw fail.conflict('Seats are fixed after the first lock.');
 	if (teamSeats(m).length >= num(m, 'max_seats')) throw fail.conflict('The match is full.');
-	if (body.kind === 'house') {
+	if (body.kind === 'house' && isModule(m)) {
+		const option = game(m.game)!.house.find((h) => h.id === body.house_id);
+		if (!option) throw fail.badRequest('Unknown built-in entry.');
+		const s = addSeatRaw(m, body.name || option.label, 'house');
+		m.entries.push(moduleEntry(m, s.id, { text: null, options: {}, files: [], house_id: option.id }, 'passed'));
+	} else if (body.kind === 'house') {
 		if (m.game !== 'stop_hunt') throw fail.badRequest('Built-in traders play only in Stop Hunt.');
 		const trader = catalog.house_traders.find((h) => h.id === body.house_id);
 		if (!trader) throw fail.badRequest('Unknown built-in trader.');
@@ -420,6 +539,161 @@ export function findByToken(token: string): { m: MockMatch; seatId: SeatId } | n
 		for (const [seatId, t] of Object.entries(m.tokens)) if (t === token) return { m, seatId };
 	}
 	return null;
+}
+
+export function findSpectator(token: string): { m: MockMatch; spectator: MockMatch['spectators'][number] } | null {
+	for (const m of matches.values()) {
+		const spectator = m.spectators.find((s) => s.token === token);
+		if (spectator) return { m, spectator };
+	}
+	return null;
+}
+
+// --- The crowd --------------------------------------------------------------------------------
+
+export function joinCrowd(m: MockMatch, name: unknown) {
+	if (!game(m.game)?.crowd) throw fail.conflict('This game has no crowd: spectators only watch.');
+	if (m.phase === 'draft' || m.phase === 'finished' || m.phase === 'cancelled') throw fail.conflict(`The crowd is closed while the match is ${m.phase}.`);
+	const trimmed = typeof name === 'string' ? name.trim().slice(0, 32) : '';
+	if (!trimmed) throw fail.badRequest('Give yourself a name.');
+	const spectator = { id: id('spec'), name: trimmed, token: secret(), joined_at: now() };
+	m.spectators.push(spectator);
+	record(m, 'crowd_joined', { spectator_id: spectator.id, name: spectator.name });
+	return spectator;
+}
+
+// --- Media -------------------------------------------------------------------------------------
+
+export function putMedia(m: MockMatch, name: string, bytes: Uint8Array, contentType: string): MediaInfo {
+	if (!/^[\w][\w.-]{0,99}$/.test(name)) throw fail.badRequest('A media name is letters, digits, dots, dashes and underscores.');
+	if (bytes.length > 64 * 1024 * 1024) throw fail.tooLarge('The mock keeps files up to 64 MiB.');
+	const uploaded_at = now();
+	m.media.set(name, { bytes, content_type: contentType || 'application/octet-stream', uploaded_at });
+	m.updated_at = uploaded_at;
+	return { name, bytes: bytes.length, content_type: contentType, uploaded_at };
+}
+
+// --- Module entries ----------------------------------------------------------------------------
+
+type ModuleParts = Pick<ModuleEntry, 'text' | 'options' | 'files' | 'house_id'>;
+
+function moduleSummary(m: MockMatch, parts: ModuleParts): string {
+	if (parts.house_id) return `Built-in: ${game(m.game)?.house.find((h) => h.id === parts.house_id)?.label ?? parts.house_id}`;
+	const bits: string[] = [];
+	if (parts.text) bits.push(`Persona, ${utf8Length(parts.text)} bytes`);
+	const values = Object.values(parts.options).map(String);
+	if (values.length) bits.push(values.join(' · '));
+	if (parts.files.length) bits.push(`${parts.files.length} file${parts.files.length === 1 ? '' : 's'}`);
+	return bits.join(' · ') || 'Empty entry';
+}
+
+function moduleEntry(m: MockMatch, seatId: SeatId, parts: ModuleParts, status: ModuleEntry['check']['status']): ModuleEntry {
+	const digest = sha256(JSON.stringify([parts.text, parts.options, parts.files.map((f) => f.digest), parts.house_id]));
+	return {
+		kind: 'module',
+		seat_id: seatId,
+		stage: m.stage,
+		submitted_at: now(),
+		locked: false,
+		digest,
+		summary: moduleSummary(m, parts),
+		...parts,
+		check: { status, detail: status === 'passed' ? 'Built-in entry.' : status === 'pending' ? 'Checking the entry.' : null }
+	};
+}
+
+function moduleEntriesOpen(m: MockMatch): void {
+	const spec = game(m.game)?.entry;
+	if (!spec) throw fail.badRequest('Seats bring nothing to this game.');
+	const ok = m.phase === 'draft' || m.phase === 'registration' || (m.phase === 'intermission' && spec.rewrite_between_stages);
+	if (!ok) throw fail.conflict('Entries are closed in this phase.');
+}
+
+/** The seat's entry for the stage open now, starting from its latest one. */
+function draftFor(m: MockMatch, seatId: SeatId): ModuleParts {
+	const latest = entryFor(m, seatId, m.stage);
+	if (latest?.kind === 'module' && !latest.house_id) return { text: latest.text, options: { ...latest.options }, files: [...latest.files], house_id: null };
+	return { text: null, options: {}, files: [], house_id: null };
+}
+
+/** Stores an entry change and runs the mock's check: pending at once, then passed or failed.
+ *  The mock fails any text containing the word FAIL, so the failed state can be seen. */
+function storeModule(m: MockMatch, seatId: SeatId, parts: ModuleParts): ModuleEntry {
+	const entry = moduleEntry(m, seatId, parts, parts.house_id ? 'passed' : 'pending');
+	m.entries = m.entries.filter((e) => !(e.seat_id === seatId && e.stage === m.stage));
+	m.entries.push(entry);
+	record(m, 'entry', { seat_id: seatId, stage: m.stage, digest: entry.digest });
+	touch(m);
+	if (entry.check.status === 'pending') {
+		setTimeout(() => {
+			if (!m.entries.includes(entry)) return;
+			const failed = /\bfail\b/i.test(entry.text ?? '');
+			entry.check = failed
+				? { status: 'failed', detail: 'Mock check: the persona contains the word FAIL.' }
+				: { status: 'passed', detail: 'Mock check: accepted.' };
+			record(m, 'entry_check', { seat_id: seatId, ...entry.check });
+			touch(m);
+		}, 700);
+	}
+	return entry;
+}
+
+export function writeModuleEntry(m: MockMatch, seatId: SeatId, body: ModuleEntryRequest): ModuleEntry {
+	moduleEntriesOpen(m);
+	const s = seat(m, seatId);
+	const g = game(m.game)!;
+	const spec = g.entry!;
+	if (body?.kind === 'house') {
+		const option = g.house.find((h) => h.id === body.house_id);
+		if (!option) throw fail.badRequest('Unknown built-in entry.');
+		return storeModule(m, seatId, { text: null, options: {}, files: [], house_id: option.id });
+	}
+	if (body?.kind !== 'module') throw fail.badRequest('A module entry is { kind: "module", text?, options? } or { kind: "house", house_id }.');
+	if (s.kind !== 'player') throw fail.badRequest('Only player seats write entries.');
+	const parts = draftFor(m, seatId);
+	if (body.text !== undefined) {
+		if (!spec.text) throw fail.badRequest('This game’s entry has no text.');
+		if (typeof body.text !== 'string') throw fail.badRequest('The text must be a string.');
+		const size = utf8Length(body.text);
+		if (size > spec.text.max_bytes) throw fail.tooLarge(`The text is ${size} bytes; the limit is ${spec.text.max_bytes}.`);
+		parts.text = body.text.trim() ? body.text : null;
+	}
+	if (body.options !== undefined) {
+		for (const [key, value] of Object.entries(body.options ?? {})) {
+			const field = spec.options.find((f) => f.key === key);
+			if (!field) throw fail.badRequest(`Unknown option “${key}”.`);
+			if (field.kind === 'choice' && !field.choices?.some((c) => c.value === value)) throw fail.badRequest(`${field.label}: not a valid choice.`);
+		}
+		parts.options = { ...parts.options, ...body.options };
+	}
+	return storeModule(m, seatId, parts);
+}
+
+export function writeModuleFile(m: MockMatch, seatId: SeatId, slot: string, filename: string, bytes: Uint8Array): ModuleEntry {
+	moduleEntriesOpen(m);
+	const s = seat(m, seatId);
+	if (s.kind !== 'player') throw fail.badRequest('Only player seats upload files.');
+	const def = game(m.game)!.entry!.files.find((f) => f.slot === slot);
+	if (!def) throw fail.notFound(`This game has no file slot “${slot}”.`);
+	if (bytes.length === 0) throw fail.badRequest('The file is empty.');
+	if (bytes.length > def.max_bytes) throw fail.tooLarge(`The file is ${bytes.length} bytes; the limit is ${def.max_bytes}.`);
+	const parts = draftFor(m, seatId);
+	parts.files = [...parts.files.filter((f) => f.slot !== slot), { slot, filename: filename || slot, bytes: bytes.length, digest: sha256(bytes) }];
+	return storeModule(m, seatId, parts);
+}
+
+export function removeModuleFile(m: MockMatch, seatId: SeatId, slot: string): ModuleEntry {
+	moduleEntriesOpen(m);
+	const parts = draftFor(m, seatId);
+	if (!parts.files.some((f) => f.slot === slot)) throw fail.notFound('No file in that slot.');
+	parts.files = parts.files.filter((f) => f.slot !== slot);
+	return storeModule(m, seatId, parts);
+}
+
+export function latestModuleEntry(m: MockMatch, seatId: SeatId): ModuleEntry {
+	const e = entryFor(m, seatId, m.stage);
+	if (e?.kind !== 'module') throw fail.notFound('No entry.');
+	return e;
 }
 
 // --- Entries --------------------------------------------------------------------------------
@@ -573,7 +847,9 @@ export function act(m: MockMatch, action: AdminAction): void {
 		case 'lock': {
 			const reasons = blockers(m);
 			if (reasons.length) throw fail.conflict(reasons.join(' '));
-			if (m.game === 'fine_print') {
+			if (isModule(m)) {
+				for (const e of m.entries) e.locked = true;
+			} else if (m.game === 'fine_print') {
 				for (const s of teamSeats(m)) {
 					const own = m.entries.find((e) => e.seat_id === s.id && e.stage === m.stage);
 					const previous = entryFor(m, s.id, m.stage);
@@ -615,16 +891,18 @@ export function act(m: MockMatch, action: AdminAction): void {
 		case 'pause':
 			m.phase = 'paused';
 			m.holdRunner?.(true);
-			pushEvent(m, { segment: m.live?.segment ?? '', step: m.live?.step ?? 0, kind: 'ruling', seat_id: null, arena_id: null, text: 'Paused by the organizer.', decision: null });
+			if (!isModule(m)) pushEvent(m, { segment: m.live?.segment ?? '', step: m.live?.step ?? 0, kind: 'ruling', seat_id: null, arena_id: null, text: 'Paused by the organizer.', decision: null });
 			break;
 		case 'resume':
 			m.phase = 'running';
 			m.holdRunner?.(false);
-			pushEvent(m, { segment: m.live?.segment ?? '', step: m.live?.step ?? 0, kind: 'ruling', seat_id: null, arena_id: null, text: 'Resumed by the organizer.', decision: null });
+			if (!isModule(m)) pushEvent(m, { segment: m.live?.segment ?? '', step: m.live?.step ?? 0, kind: 'ruling', seat_id: null, arena_id: null, text: 'Resumed by the organizer.', decision: null });
 			break;
 		case 'cancel_stage':
 			m.stopRunner?.();
 			m.stopRunner = m.holdRunner = null;
+			m.doc = null;
+			m.module = null;
 			pushEvent(m, { segment: m.live?.segment ?? '', step: m.live?.step ?? 0, kind: 'ruling', seat_id: null, arena_id: null, text: `${stageLabel(m)} ${m.stage + 1} cancelled by the organizer. Its results are void.`, decision: null });
 			m.live = null;
 			m.phase = 'locked';
@@ -636,6 +914,8 @@ export function act(m: MockMatch, action: AdminAction): void {
 			m.stopRunner?.();
 			m.stopRunner = m.holdRunner = null;
 			m.live = null;
+			m.doc = null;
+			m.module = null;
 			m.phase = 'cancelled';
 			record(m, 'cancelled', {});
 			touch(m);
@@ -644,6 +924,21 @@ export function act(m: MockMatch, action: AdminAction): void {
 	}
 	record(m, action, { phase: m.phase, stage: m.stage });
 	touch(m);
+}
+
+/** Called by a module game's runner when a stage is over. */
+export function finishModuleStage(m: MockMatch, result: ModuleStageResult, standings: Standing[]): void {
+	m.module_results.push(result);
+	m.standings = standings;
+	m.doc = null;
+	m.module = null;
+	m.stopRunner = m.holdRunner = null;
+	const last = m.stage + 1 >= stageCount(m);
+	m.phase = last ? 'finished' : 'intermission';
+	if (!last) m.stage += 1;
+	record(m, 'stage_result', { stage: result.stage, rows: result.rows.map((r) => [r.seat_id, r.rank, r.score]) });
+	m.updated_at = now();
+	listeners.snapshot(m);
 }
 
 /** Called by the runner when a stage's results are in. */

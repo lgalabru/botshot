@@ -82,3 +82,42 @@ export function signInLink(origin: string, matchId: string, token: string): stri
 export function joinLink(origin: string, code: string): string {
 	return `${origin}/join/${encodeURIComponent(code)}`;
 }
+
+// --- The crowd: one spectator token per match, kept like seat tokens -------------------------
+
+const CROWD_KEY = 'botshot.crowd';
+
+export interface HeldSpectator {
+	match_id: string;
+	spectator_id: string;
+	token: string;
+	name: string;
+	saved_at: string;
+}
+
+export function heldSpectators(): HeldSpectator[] {
+	const raw = read(CROWD_KEY);
+	if (!raw) return [];
+	try {
+		const parsed = JSON.parse(raw);
+		return Array.isArray(parsed)
+			? parsed.filter((s): s is HeldSpectator => typeof s?.match_id === 'string' && typeof s?.token === 'string')
+			: [];
+	} catch {
+		return [];
+	}
+}
+
+export function spectatorFor(matchId: string): HeldSpectator | null {
+	return heldSpectators().find((s) => s.match_id === matchId) ?? null;
+}
+
+export function saveSpectator(spectator: HeldSpectator): void {
+	const others = heldSpectators().filter((s) => s.match_id !== spectator.match_id);
+	// Keep the list from growing without bound: the newest fifty matches.
+	write(CROWD_KEY, JSON.stringify([spectator, ...others].slice(0, 50)));
+}
+
+export function forgetSpectator(matchId: string): void {
+	write(CROWD_KEY, JSON.stringify(heldSpectators().filter((s) => s.match_id !== matchId)));
+}

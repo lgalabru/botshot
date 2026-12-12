@@ -2,7 +2,11 @@
 	// Every seat's entry, and the organizer's way to write one for any seat: how one person tests
 	// a whole match alone.
 	import { admin } from '../api/client.ts';
-	import type { Catalog, MatchAdminView, SeatId } from '../api/types.ts';
+	import type { Catalog, MatchAdminView, ModuleEntry, SeatId } from '../api/types.ts';
+	import EntryCheck from '../games/generic/EntryCheck.svelte';
+	import { isArenaGame } from '../games/meta.ts';
+	import { uiFor } from '../games/registry.ts';
+	import SeatBadge from '../show/SeatBadge.svelte';
 	import Empty from '../components/Empty.svelte';
 	import EntrySummary from '../entry/EntrySummary.svelte';
 	import ModelUpload from '../entry/ModelUpload.svelte';
@@ -26,12 +30,71 @@
 	const cap = $derived(typeof match.settings.prompt_cap_bytes === 'number' ? match.settings.prompt_cap_bytes : 700);
 	const current = $derived(promptsFor(match.entries, match.stage));
 
+	const moduleGame = $derived(!isArenaGame(match.game));
+	const info = $derived(catalog.games.find((g) => g.id === match.game) ?? null);
+	const ui = $derived(uiFor(match.game));
+	const moduleOpen = $derived(match.phase === 'draft' || match.phase === 'registration' || (match.phase === 'intermission' && (info?.entry?.rewrite_between_stages ?? false)));
+	const latestModule = (seatId: SeatId) =>
+		(match.entries.filter((e): e is ModuleEntry => e.kind === 'module' && e.seat_id === seatId && e.stage <= match.stage).sort((a, b) => b.stage - a.stage)[0] ?? null);
+	/** After an entry change the console fetches the match again: the route answers with the entry. */
+	async function refresh() {
+		onchange(await admin.get(adminKey, match.id));
+	}
+
 	function latest(seatId: SeatId) {
 		if (match.game === 'fine_print') return current.get(seatId) ?? null;
 		return match.entries.filter((e) => e.seat_id === seatId).at(-1) ?? null;
 	}
 </script>
 
+{#if moduleGame && info}
+<div class="stack">
+	<section class="card" aria-labelledby="{uid}-mh">
+		<h3 id="{uid}-mh">Entries for {stageName(match)}</h3>
+		<p class="small muted">
+			{#if !info.entry}Seats bring nothing to {info.name}.
+			{:else if moduleOpen}Entries are open. You can write one for any seat; the game checks each one, and the stage does not lock until every check passes.
+			{:else}Entries are closed in this phase.{/if}
+		</p>
+		{#if teams.length === 0}
+			<Empty title="No seats yet">Add seats on the Seats tab first.</Empty>
+		{:else if info.entry}
+			<ul class="seats">
+				{#each teams as seat (seat.id)}
+					{@const entry = latestModule(seat.id)}
+					<li>
+						<div class="spread">
+							<SeatBadge seatId={seat.id} name={seat.name} sub={entry ? entry.summary : 'no entry'} out={seat.eliminated} />
+							<div class="row">
+								{#if entry}<EntryCheck check={entry.check} />{/if}
+								{#if moduleOpen && seat.kind === 'player'}
+									<button class="small" aria-expanded={editing === seat.id} onclick={() => (editing = editing === seat.id ? null : seat.id)}>
+										{editing === seat.id ? 'Close' : entry ? 'Edit entry' : 'Write entry'}
+									</button>
+								{/if}
+							</div>
+						</div>
+						{#if editing === seat.id}
+							<div class="editor">
+								<ui.Entry
+									{match}
+									game={info}
+									{entry}
+									open={moduleOpen}
+									author="organizer"
+									save={async (body) => { await admin.putModuleEntry(adminKey, match.id, seat.id, body); await refresh(); }}
+									upload={async (slot, file) => { await admin.putEntryFile(adminKey, match.id, seat.id, slot, file); await refresh(); }}
+									remove={async (slot) => { await admin.removeEntryFile(adminKey, match.id, seat.id, slot); await refresh(); }}
+								/>
+							</div>
+						{/if}
+					</li>
+				{/each}
+			</ul>
+		{/if}
+	</section>
+</div>
+{:else}
 <div class="stack">
 	<section class="card" aria-labelledby="{uid}-h">
 		<h3 id="{uid}-h">Entries for {stageName(match)}</h3>
@@ -88,6 +151,7 @@
 		<section class="card"><PromptBoard {match} /></section>
 	{/if}
 </div>
+{/if}
 
 <style>
 	.stack .card + .card {

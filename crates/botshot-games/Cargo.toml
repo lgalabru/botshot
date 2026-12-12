@@ -1,0 +1,19 @@
+[package]
+name = "botshot-games"
+description = "The module games: one module per game, each implementing botshot-kit's Game."
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[features]
+# The reference game, Coin Toss. Off by default: it is a worked example and a test fixture, not
+# an event format.
+sandbox = []
+
+[dependencies]
+botshot-kit = { path = "../botshot-kit" }
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+botshot-kit = { path = "../botshot-kit", features = ["testing"] }

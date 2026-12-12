@@ -1,5 +1,12 @@
 # Research
 
+**Note, 2026-12-12.** The project owner decided that botshot does not use Solana except as market
+data: no game needs a wallet, a transaction or a program, and entries, commitments, balances,
+fees and settlement are kept by the host in the match record. Report 05 (the Solana proof layer)
+and the chain parts of the other reports, including the notes below on transaction sizes, rent,
+prompt size and on-chain verification, are superseded by that decision. They are kept for
+history. See the [architecture](../architecture.md#55-no-chain-the-record-is-the-proof).
+
 Five reports written on 2026-12-11 as input to the [architecture](../architecture.md). They are
 kept as written, as a record of what was known and how. Where the architecture and a report
 disagree, the architecture is the decision and the report is the evidence.
@@ -31,7 +38,8 @@ anything load-bearing against the pinned MTX revision and the live cluster befor
 
 - **MTX seams (report 01, follow-up).** The hosted-turn sketch there was not compiled by its
   author. `crates/botshot-mtx/tests/seams.rs` has since confirmed that the types and paths it
-  uses are public and have the stated shape at the pinned revision. No session has been run.
+  uses are public and have the stated shape at the pinned revision. Real sessions now run
+  through the seam in `crates/botshot-mtx/tests/arena.rs`, including a replay check.
 - **Solana facts (report 05).** Re-read from the Solana documentation server on 2026-12-11 and
   confirmed: the 1,232-byte limit for legacy and v0 transactions; v1 transactions of 4,096 bytes
   live on mainnet since 15 September 2026; Alpenglow live on mainnet since 21 October 2026 with
@@ -48,8 +56,9 @@ anything load-bearing against the pinned MTX revision and the live cluster befor
   cluster with `getMinimumBalanceForRentExemption` instead of hardcoding it. The amounts
   involved stay small either way.
 - **Switchboard shutdown (report 05).** Cited from two news sites. The Solana documentation
-  corpus does not confirm it. The design does not depend on it: the first version uses a
-  commit-and-reveal seed mixed with a later blockhash, and no oracle or randomness service.
+  corpus does not confirm it. The design does not depend on it: each heat's seed is drawn by
+  botshot at lock and sealed in the match record until the heat ends, with no blockhash, oracle
+  or randomness service.
 - **Serving capacity (report 04).** The shortlisted models are cited to primary sources. The
   sizing is not: "150–300 tokens in five seconds" and "2–4 GPUs" rest on one third-party
   benchmark of a different model, and assume turns are staggered. They are for planning
@@ -79,10 +88,9 @@ anything load-bearing against the pinned MTX revision and the live cluster befor
   stakes) in MTX. The architecture keeps those in botshot's match record and leaves MTX with the
   trading account only, which avoids a large upstream change for something that is not market
   simulation.
-- **Prompt size.** Report 05 suggests a cap of about 900 bytes. With a sponsored fee payer,
-  compute-budget instructions and the room the report itself asks to leave for wallets, about
-  700 bytes remain, which is what the architecture recommends
-  ([games/fine-print.md](../games/fine-print.md#the-entry)).
+- **Prompt size.** Report 05 suggests a cap of about 900 bytes, set by what fits in a
+  transaction. With no transaction, the owner set the cap at 1 KB (1,024 bytes), enforced by the
+  host ([games/fine-print.md](../games/fine-print.md#the-entry)).
 - **Pausing.** MTX's game notes say an organizer failure pauses the heat, and none of the
   reports asks how long MTX will wait. It moves the world on after 120 seconds, so the
   architecture pauses by ending the sessions and resumes by replaying the record

@@ -34,6 +34,28 @@ pub fn render(status: &Status) -> String {
             None => "none reported".to_string(),
         },
     );
+    row(
+        "Models",
+        status
+            .models
+            .iter()
+            .map(|model| {
+                let mut text = format!(
+                    "<code>{}</code> {}",
+                    escape(&model.id),
+                    escape(&model.label)
+                );
+                if model.default {
+                    text.push_str(" (default)");
+                }
+                if !model.available {
+                    text.push_str(" (unavailable)");
+                }
+                text
+            })
+            .collect::<Vec<_>>()
+            .join("<br>"),
+    );
     if let Some(revision) = &status.runtime.cloud_run_revision {
         row("Cloud Run revision", escape(revision));
     }

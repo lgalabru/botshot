@@ -7,6 +7,7 @@ mod error;
 mod feed;
 mod hub;
 mod loader;
+mod module_host;
 mod page;
 mod routes;
 mod state;

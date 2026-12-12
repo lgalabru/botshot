@@ -10,6 +10,10 @@
 //! slow and replacing a file is not. It is a backup, not a second writer: one server per
 //! archive.
 //!
+//! Media is the exception to "copied back": a run's video is tens of megabytes, and on Cloud
+//! Run the data directory is the instance's memory. Media stays in the archive and is served
+//! from there ([`Archive::media_path`]).
+//!
 //! What a restore can lose: changes from the last few seconds before the server stopped without
 //! notice, and everything a live stage wrote since it started (a restart voids a live stage
 //! anyway). The copy never shows a state the record does not back: the state is read before the
@@ -41,6 +45,7 @@ enum Job {
 
 /// The handle the server keeps: jobs go to one background thread.
 pub struct Archive {
+    root: PathBuf,
     jobs: Mutex<Sender<Job>>,
 }
 
@@ -53,7 +58,7 @@ impl Archive {
         let restored = restore(&root, store)?;
         let (jobs, inbox) = mpsc::channel();
         let worker = Worker {
-            archive: root,
+            archive: root.clone(),
             store: store.clone(),
             copied: HashMap::new(),
         };
@@ -62,10 +67,17 @@ impl Archive {
             .spawn(move || worker.run(inbox))?;
         Ok((
             Self {
+                root,
                 jobs: Mutex::new(jobs),
             },
             restored,
         ))
+    }
+
+    /// Where the archive keeps media file `name` of match `id`. Media is not copied back at
+    /// start-up, so a file missing from the data directory is read from here.
+    pub fn media_path(&self, id: &str, name: &str) -> PathBuf {
+        self.root.join("matches").join(id).join("media").join(name)
     }
 
     fn send(&self, job: Job) {
@@ -116,19 +128,20 @@ fn restore(archive: &Path, store: &Store) -> io::Result<usize> {
     Ok(restored)
 }
 
+/// The directories of a match whose files never change once written: Trader models and entry
+/// files are named by their hash, media by a name the organizer chose.
+const FIXED_DIRS: [&str; 3] = ["models", "files", "media"];
+/// The ones a restore copies back. Media is large and is served from the archive instead.
+const RESTORED_DIRS: [&str; 2] = ["models", "files"];
+
 fn restore_match(from: &Path, store: &Store, id: &str) -> io::Result<()> {
     store.create_match_dir(id)?;
-    let models = from.join("models");
-    if models.is_dir() {
-        for model in fs::read_dir(&models)? {
-            let model = model?;
-            if model.path().is_file() {
-                fs::copy(
-                    model.path(),
-                    store.match_dir(id).join("models").join(model.file_name()),
-                )?;
-            }
-        }
+    for dir in RESTORED_DIRS {
+        copy_dir(&from.join(dir), &store.match_dir(id).join(dir))?;
+    }
+    let replay = from.join("replay.jsonl");
+    if replay.is_file() {
+        fs::copy(&replay, store.replay_path(id))?;
     }
     fs::copy(from.join("record.jsonl"), store.record_path(id))?;
     // The state last: a match exists once its state file does.
@@ -136,12 +149,41 @@ fn restore_match(from: &Path, store: &Store, id: &str) -> io::Result<()> {
     Ok(())
 }
 
+/// Copies every file of `from` that `to` lacks or holds at another size. Names starting with
+/// `.` are uploads still being written.
+fn copy_dir(from: &Path, to: &Path) -> io::Result<()> {
+    if !from.is_dir() {
+        return Ok(());
+    }
+    fs::create_dir_all(to)?;
+    for file in fs::read_dir(from)? {
+        let file = file?;
+        let name = file.file_name();
+        if name.to_string_lossy().starts_with('.') || !file.file_type()?.is_file() {
+            continue;
+        }
+        let target = to.join(&name);
+        let size = file.metadata()?.len();
+        if fs::metadata(&target).map_or(true, |meta| meta.len() != size) {
+            fs::copy(file.path(), target)?;
+        }
+    }
+    Ok(())
+}
+
+/// A file being appended to, up to its last whole line.
+fn whole_lines(mut bytes: Vec<u8>) -> Vec<u8> {
+    let whole = bytes.iter().rposition(|b| *b == b'\n').map_or(0, |i| i + 1);
+    bytes.truncate(whole);
+    bytes
+}
+
 struct Worker {
     archive: PathBuf,
     store: Store,
-    /// What was last copied for each match: the record's length and the state's bytes, so an
-    /// unchanged file is not written again.
-    copied: HashMap<String, (usize, Vec<u8>)>,
+    /// What was last copied for each match: the record's length, the state's bytes and the
+    /// replay's length, so an unchanged file is not written again.
+    copied: HashMap<String, (usize, Vec<u8>, usize)>,
 }
 
 impl Worker {
@@ -208,36 +250,32 @@ impl Worker {
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
             Err(error) => return Err(error),
         };
-        let mut record = fs::read(self.store.record_path(id))?;
         // A frame being appended right now may be half written; the copy ends at the last
-        // whole one.
-        let whole = record
-            .iter()
-            .rposition(|b| *b == b'\n')
-            .map_or(0, |i| i + 1);
-        record.truncate(whole);
+        // whole one. The same goes for the replay.
+        let record = whole_lines(fs::read(self.store.record_path(id))?);
+        let replay = match fs::read(self.store.replay_path(id)) {
+            Ok(replay) => whole_lines(replay),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Vec::new(),
+            Err(error) => return Err(error),
+        };
 
         let to = self.archive.join("matches").join(id);
-        fs::create_dir_all(to.join("models"))?;
-        let models = self.store.match_dir(id).join("models");
-        if models.is_dir() {
-            for model in fs::read_dir(&models)? {
-                let model = model?;
-                let target = to.join("models").join(model.file_name());
-                // Models are named by their hash: one that is there is the same file.
-                if model.path().is_file() && !target.exists() {
-                    fs::copy(model.path(), target)?;
-                }
-            }
+        fs::create_dir_all(&to)?;
+        for dir in FIXED_DIRS {
+            copy_dir(&self.store.match_dir(id).join(dir), &to.join(dir))?;
         }
         let last = self.copied.get(id);
-        if last.is_none_or(|(length, _)| *length != record.len()) {
+        if last.is_none_or(|(_, _, length)| *length != replay.len()) && !replay.is_empty() {
+            fs::write(to.join("replay.jsonl"), &replay)?;
+        }
+        if last.is_none_or(|(length, _, _)| *length != record.len()) {
             fs::write(to.join("record.jsonl"), &record)?;
         }
-        if last.is_none_or(|(_, bytes)| *bytes != state) {
+        if last.is_none_or(|(_, bytes, _)| *bytes != state) {
             fs::write(to.join("match.json"), &state)?;
         }
-        self.copied.insert(id.to_string(), (record.len(), state));
+        self.copied
+            .insert(id.to_string(), (record.len(), state, replay.len()));
         Ok(())
     }
 }
@@ -297,6 +335,48 @@ mod tests {
             fs::read(fresh_store.model_path("abc", "feed")).unwrap(),
             b"model"
         );
+    }
+
+    #[test]
+    fn the_replay_and_entry_files_are_restored_and_media_stays_in_the_archive() {
+        let data = tempfile::tempdir().unwrap();
+        let archive_dir = tempfile::tempdir().unwrap();
+        let store = Store::new(data.path()).unwrap();
+        let (archive, _) = Archive::open(archive_dir.path(), &store).unwrap();
+
+        put(&store, "abc", b"{}", b"one\n");
+        fs::write(store.replay_path("abc"), b"{\"a\":1}\n{\"b\"").unwrap();
+        fs::write(store.files_dir("abc").join("d1"), b"notes").unwrap();
+        fs::write(store.media_dir("abc").join("clip.webm"), b"video").unwrap();
+        fs::write(store.media_dir("abc").join(".next.webm.upload"), b"part").unwrap();
+        archive.changed("abc");
+        assert!(archive.flush(LIMIT));
+        let copy = archive_dir.path().join("matches/abc");
+        assert_eq!(fs::read(copy.join("replay.jsonl")).unwrap(), b"{\"a\":1}\n");
+        assert!(!copy.join("media/.next.webm.upload").exists());
+
+        let fresh = tempfile::tempdir().unwrap();
+        let fresh_store = Store::new(fresh.path()).unwrap();
+        let (reopened, restored) = Archive::open(archive_dir.path(), &fresh_store).unwrap();
+        assert_eq!(restored, 1);
+        assert_eq!(
+            fs::read(fresh_store.replay_path("abc")).unwrap(),
+            b"{\"a\":1}\n"
+        );
+        assert_eq!(
+            fs::read(fresh_store.files_dir("abc").join("d1")).unwrap(),
+            b"notes"
+        );
+        // A video would fill the data directory, which on Cloud Run is memory.
+        assert!(!fresh_store.media_dir("abc").join("clip.webm").exists());
+        assert_eq!(
+            fs::read(reopened.media_path("abc", "clip.webm")).unwrap(),
+            b"video"
+        );
+        // A later change to the match leaves the archived media alone.
+        reopened.changed("abc");
+        assert!(reopened.flush(LIMIT));
+        assert_eq!(fs::read(copy.join("media/clip.webm")).unwrap(), b"video");
     }
 
     #[test]

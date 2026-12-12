@@ -5,14 +5,20 @@
 	import SettingsForm from '../components/SettingsForm.svelte';
 	import { initialSettings, matchingPreset, validate } from '../settings-form.ts';
 
-	let { catalog, adminKey, oncancel }: { catalog: Catalog; adminKey: string | null; oncancel: () => void } = $props();
+	let {
+		catalog,
+		adminKey,
+		oncancel,
+		initialGame = null
+	}: { catalog: Catalog; adminKey: string | null; oncancel: () => void; initialGame?: string | null } = $props();
 
 	// svelte-ignore state_referenced_locally
-	let gameId = $state<GameId>(catalog.games[0]?.id ?? 'fine_print');
+	const first = catalog.games.find((g) => g.id === initialGame) ?? catalog.games[0];
+	let gameId = $state<GameId>(first?.id ?? 'fine_print');
 	const game = $derived(catalog.games.find((g) => g.id === gameId)!);
 	let presetId = $state<string | null>(null);
-	// svelte-ignore state_referenced_locally
-	let values = $state<Settings>(initialSettings(catalog.games[0]));
+	let values = $state<Settings>(initialSettings(first));
+	let tags = $state('');
 	let name = $state('');
 	let creating = $state(false);
 	let error = $state<string | null>(null);
@@ -42,7 +48,8 @@
 		creating = true;
 		error = null;
 		try {
-			const created = await admin.create(adminKey, { name: name.trim(), game: gameId, settings: values });
+			const tagList = tags.split(',').map((t) => t.trim()).filter(Boolean);
+			const created = await admin.create(adminKey, { name: name.trim(), game: gameId, settings: values, ...(tagList.length ? { tags: tagList } : {}) });
 			await goto(`/admin/matches/${created.id}`);
 		} catch (e) {
 			error = describeFailure(e);
@@ -62,7 +69,7 @@
 		{#each catalog.games as g (g.id)}
 			<label class={['game', { on: g.id === gameId }]}>
 				<input type="radio" name="{uid}-game" value={g.id} checked={g.id === gameId} onchange={() => pickGame(g.id)} />
-				<span><strong>{g.name}</strong><span class="small muted">{g.summary}</span></span>
+				<span><strong>{g.number ? `${g.number}. ` : ''}{g.name}</strong><span class="small muted">{g.tagline || g.summary}</span></span>
 			</label>
 		{/each}
 	</fieldset>
@@ -88,6 +95,11 @@
 		<label for="{uid}-name">Match name</label>
 		<input id="{uid}-name" bind:value={name} maxlength="80" placeholder="Friday rehearsal" aria-invalid={tried && !name.trim()} />
 		{#if tried && !name.trim()}<span class="problem">Give the match a name.</span>{/if}
+	</div>
+	<div class="field name">
+		<label for="{uid}-tags">Tags <span class="muted">(optional, comma-separated)</span></label>
+		<input id="{uid}-tags" bind:value={tags} maxlength="120" placeholder="rehearsal, harness" />
+		<span class="help">Matches tagged <code>harness</code> are listed under Recorded runs.</span>
 	</div>
 
 	{#if error}<div class="notice bad" role="alert">{error}</div>{/if}

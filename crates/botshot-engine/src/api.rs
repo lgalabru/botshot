@@ -2,58 +2,30 @@
 //!
 //! Field names, nulls and enum strings follow that file exactly. `Option<T>` fields are always
 //! written, as `null` when empty; the only fields ever left out are `DecisionData.memo` and
-//! `DecisionData.raw`, which only some tiers receive.
+//! `DecisionData.raw`, which only some tiers receive, and the unchanged parts of a `doc` message.
+//!
+//! The shapes module games share (game ids, the catalog's forms, module entries and results, the
+//! live document) are defined in `botshot_kit::wire`, so a game needs only the kit; they are
+//! re-exported here, so this module is still the whole contract.
 
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+pub use botshot_kit::doc::DocUpdate;
+pub use botshot_kit::wire::{
+    CheckStatus, Choice, CrowdSpec, Digest, Doc, DocEvent, Engine, EntryCheckView, EntryFile,
+    EntryKind, EntrySpec, ErrorCode, FileSlot, GameId, GameInfo, HouseOption, Iso, Json, MediaInfo,
+    ModuleEntry, ModuleStageResult, Preset, RecordHead, ResultRow, SeatId, SeatKind, SeatRange,
+    SettingField, SettingKind, Settings, Standing, TextSpec,
+};
 pub use botshot_models::answer::Action;
 pub use botshot_proto::arena::{MarketKind, ScenarioInfo};
 
-pub type Iso = String;
 pub type MatchId = String;
-pub type SeatId = String;
 pub type ArenaId = String;
-pub type Digest = String;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum GameId {
-    FinePrint,
-    StopHunt,
-}
-
-// --- Errors ---------------------------------------------------------------------------------
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ErrorCode {
-    BadRequest,
-    Unauthorized,
-    Forbidden,
-    NotFound,
-    Conflict,
-    TooLarge,
-    Unavailable,
-    Internal,
-}
-
-impl ErrorCode {
-    pub fn http_status(self) -> u16 {
-        match self {
-            Self::BadRequest => 400,
-            Self::Unauthorized => 401,
-            Self::Forbidden => 403,
-            Self::NotFound => 404,
-            Self::Conflict => 409,
-            Self::TooLarge => 413,
-            Self::Unavailable => 503,
-            Self::Internal => 500,
-        }
-    }
-}
+pub type SpectatorId = String;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ApiErrorBody {
@@ -86,10 +58,52 @@ pub struct AdminSession {
 pub struct Catalog {
     pub games: Vec<GameInfo>,
     pub markets: Vec<MarketInfo>,
+    /// Fine Print's two models.
     pub models: Vec<ModelInfo>,
+    /// The model gateway's menu for module games, the default first. Each game's settings form
+    /// offers it as a `model` choice where the game takes one.
+    pub gateway_models: Vec<GatewayModel>,
     pub house_traders: Vec<HouseTraderInfo>,
     pub fine_print: FinePrintCatalog,
     pub stop_hunt: StopHuntCatalog,
+}
+
+/// One model on the model gateway's menu: what a module game's `model` setting names. In the
+/// catalog and in `GET /api/status`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GatewayModel {
+    pub id: String,
+    pub label: String,
+    pub available: bool,
+    /// Why it is not available, in words.
+    pub note: Option<String>,
+    /// Whether games use it when their settings name none.
+    pub default: bool,
+    /// US dollars per million tokens, when the endpoint publishes prices.
+    pub input_price: Option<f64>,
+    pub output_price: Option<f64>,
+}
+
+impl GatewayModel {
+    /// The menu of `models`, the default first.
+    pub fn menu(models: &dyn botshot_kit::models::Models) -> Vec<Self> {
+        let default = models.default_model();
+        let mut menu: Vec<Self> = models
+            .menu()
+            .into_iter()
+            .map(|option| Self {
+                default: option.id == default,
+                id: option.id,
+                label: option.label,
+                available: option.available,
+                note: option.note,
+                input_price: option.input_price,
+                output_price: option.output_price,
+            })
+            .collect();
+        menu.sort_by_key(|model| !model.default);
+        menu
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -134,71 +148,6 @@ pub struct SampleInfo {
     pub name: String,
     pub description: String,
     pub url: String,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum EntryKind {
-    Prompt,
-    Model,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct GameInfo {
-    pub id: GameId,
-    pub name: String,
-    pub summary: String,
-    pub stage_label: String,
-    pub entry_kind: EntryKind,
-    pub settings: Vec<SettingField>,
-    pub presets: Vec<Preset>,
-}
-
-/// `Record<string, SettingValue>`. Values are checked against the game's fields, never trusted
-/// as they arrive.
-pub type Settings = BTreeMap<String, Value>;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum SettingKind {
-    Int,
-    Float,
-    Bool,
-    Choice,
-    ChoiceList,
-    Text,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct SettingField {
-    pub key: String,
-    pub label: String,
-    pub help: String,
-    pub group: String,
-    pub kind: SettingKind,
-    pub min: Option<f64>,
-    pub max: Option<f64>,
-    pub step: Option<f64>,
-    pub unit: Option<String>,
-    pub choices: Option<Vec<Choice>>,
-    pub length_from: Option<String>,
-    pub default: Value,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Choice {
-    pub value: String,
-    pub label: String,
-    pub note: Option<String>,
-    pub available: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Preset {
-    pub id: String,
-    pub label: String,
-    pub description: String,
-    pub settings: Settings,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -268,6 +217,9 @@ pub struct MatchSummary {
     pub seats: u32,
     pub created_at: Iso,
     pub updated_at: Iso,
+    pub has_replay: bool,
+    pub media: Vec<MediaInfo>,
+    pub tags: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -289,6 +241,11 @@ pub struct MatchView {
     pub record_head: Option<RecordHead>,
     pub created_at: Iso,
     pub updated_at: Iso,
+    /// Module games' stage results; empty for arena games.
+    pub module_results: Vec<ModuleStageResult>,
+    pub has_replay: bool,
+    pub media: Vec<MediaInfo>,
+    pub tags: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -299,20 +256,6 @@ pub struct MatchAdminView {
     pub seat_tokens: BTreeMap<SeatId, String>,
     pub allowed_actions: Vec<AdminAction>,
     pub blockers: Vec<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RecordHead {
-    pub seq: u64,
-    pub hash: Digest,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum SeatKind {
-    Player,
-    Baseline,
-    House,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -333,6 +276,8 @@ pub enum Entry {
     Prompt(PromptEntry),
     Model(ModelEntry),
     House(HouseEntry),
+    /// A module game's entry, built-in ones included (`house_id` set).
+    Module(ModuleEntry),
 }
 
 impl Entry {
@@ -341,6 +286,7 @@ impl Entry {
             Self::Prompt(entry) => &entry.seat_id,
             Self::Model(entry) => &entry.seat_id,
             Self::House(entry) => &entry.seat_id,
+            Self::Module(entry) => &entry.seat_id,
         }
     }
 
@@ -349,6 +295,7 @@ impl Entry {
             Self::Prompt(entry) => entry.stage,
             Self::Model(entry) => entry.stage,
             Self::House(entry) => entry.stage,
+            Self::Module(entry) => entry.stage,
         }
     }
 
@@ -357,6 +304,7 @@ impl Entry {
             Self::Prompt(entry) => entry.locked = locked,
             Self::Model(entry) => entry.locked = locked,
             Self::House(entry) => entry.locked = locked,
+            Self::Module(entry) => entry.locked = locked,
         }
     }
 }
@@ -413,8 +361,19 @@ pub struct Qualification {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum EntryRequest {
-    Prompt { text: String },
-    House { house_id: String },
+    Prompt {
+        text: String,
+    },
+    House {
+        house_id: String,
+    },
+    /// A module game's text and options. Files go to their own route.
+    Module {
+        #[serde(default)]
+        text: Option<String>,
+        #[serde(default)]
+        options: Option<Settings>,
+    },
 }
 
 // --- Requests -------------------------------------------------------------------------------
@@ -426,6 +385,9 @@ pub struct CreateMatchRequest {
     pub game: GameId,
     #[serde(default)]
     pub settings: Settings,
+    /// Labels for finding a match later: the harness sets `["harness"]`.
+    #[serde(default)]
+    pub tags: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -478,6 +440,61 @@ pub struct Me {
     pub seat_id: SeatId,
     #[serde(rename = "match")]
     pub match_view: MatchView,
+}
+
+// --- The crowd and actions ------------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CrowdJoinRequest {
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CrowdJoinResponse {
+    pub match_id: MatchId,
+    pub spectator_id: SpectatorId,
+    pub token: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CrowdMe {
+    pub spectator_id: SpectatorId,
+    pub name: String,
+    #[serde(rename = "match")]
+    pub match_view: MatchView,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ActRequest {
+    /// `{ "type": "<name>", … }`: the game's own vocabulary.
+    pub action: Json,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ActResponse {
+    pub result: Json,
+}
+
+// --- Replay ---------------------------------------------------------------------------------
+
+/// The first line of a replay download.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ReplayHeader {
+    pub match_id: MatchId,
+    pub game: GameId,
+    pub tier: FeedTier,
+    pub duration_ms: u64,
+    pub messages: u64,
+}
+
+/// Every later line: a feed message as the tier received it, `t` milliseconds after the first.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ReplayLine {
+    pub t: u64,
+    pub msg: FeedMessage,
 }
 
 // --- Results --------------------------------------------------------------------------------
@@ -537,16 +554,6 @@ pub struct RunResult {
     pub fills: u32,
     pub decisions: DecisionCounts,
     pub audit_failures: Vec<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Standing {
-    pub seat_id: SeatId,
-    pub rank: Option<u32>,
-    pub ranked: bool,
-    pub points: f64,
-    pub total_return: f64,
-    pub eliminated: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -755,6 +762,7 @@ pub struct FeedHello {
 pub enum FeedTier {
     Public,
     Seat,
+    Spectator,
     Admin,
 }
 
@@ -773,9 +781,20 @@ pub enum FeedMessage {
         seq: u64,
         tier: FeedTier,
         seat_id: Option<SeatId>,
+        spectator_id: Option<SpectatorId>,
         #[serde(rename = "match")]
         match_view: AnyMatchView,
+        /// Arena games' live state; `null` for module games.
         live: Option<Box<Live>>,
+        /// Module games' live document; `null` for arena games and between stages.
+        doc: Option<Box<Doc>>,
+    },
+    /// A change to a module game's document: each field present replaces (`public`, `mine`,
+    /// `admin`) or appends (`append`, `events`).
+    Doc {
+        seq: u64,
+        #[serde(flatten)]
+        update: DocUpdate,
     },
     Match {
         seq: u64,
@@ -799,6 +818,20 @@ pub enum FeedMessage {
         code: ErrorCode,
         message: String,
     },
+}
+
+impl FeedMessage {
+    /// The message's number on its connection; `None` for an error.
+    pub fn seq(&self) -> Option<u64> {
+        match self {
+            Self::Snapshot { seq, .. }
+            | Self::Doc { seq, .. }
+            | Self::Match { seq, .. }
+            | Self::Tick { seq, .. }
+            | Self::Event { seq, .. } => Some(*seq),
+            Self::Error { .. } => None,
+        }
+    }
 }
 
 #[cfg(test)]

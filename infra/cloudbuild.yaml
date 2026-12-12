@@ -15,6 +15,7 @@ steps:
         docker buildx build \
           --file infra/Dockerfile \
           --build-arg "BOTSHOT_REVISION=${_REVISION}" \
+          --build-arg "SERVER_FEATURES=${_SERVER_FEATURES}" \
           --cache-from "type=registry,ref=${_REPOSITORY}/server-cache" \
           --cache-to "type=registry,ref=${_REPOSITORY}/server-cache,mode=max" \
           --tag "${_REPOSITORY}/server:${_TAG}" \
@@ -25,6 +26,7 @@ substitutions:
   _REPOSITORY: ""
   _TAG: ""
   _REVISION: ""
+  _SERVER_FEATURES: "mtx"
 
 options:
   machineType: E2_HIGHCPU_32

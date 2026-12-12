@@ -13,7 +13,11 @@
 	import { LiveFeed } from '../feed/feed.svelte.ts';
 	import LiveView from '../live/LiveView.svelte';
 	import { ACTION_LABEL, actionConfirmation, DESTRUCTIVE, gameName, isLivePhase, stageName } from '../phase.ts';
-	import Results from '../results/Results.svelte';
+	import JsonInspector from '../components/JsonInspector.svelte';
+	import { makeAct } from '../games/act.ts';
+	import { uiFor } from '../games/registry.ts';
+	import ReplayPlayer from '../replay/ReplayPlayer.svelte';
+	import MediaPanel from '../watch/MediaPanel.svelte';
 	import EntriesPanel from './EntriesPanel.svelte';
 	import SeatsPanel from './SeatsPanel.svelte';
 	import SettingsPanel from './SettingsPanel.svelte';
@@ -28,15 +32,20 @@
 	let acting = $state<AdminAction | null>(null);
 	let feed = $state.raw<LiveFeed | null>(null);
 
-	type Tab = 'seats' | 'entries' | 'live' | 'results' | 'settings';
+	type Tab = 'seats' | 'entries' | 'live' | 'results' | 'replay' | 'media' | 'inspect' | 'settings';
 	let tab = $state<Tab | null>(null);
-	const TABS: { id: Tab; label: string }[] = [
-		{ id: 'seats', label: 'Seats' },
-		{ id: 'entries', label: 'Entries' },
-		{ id: 'live', label: 'Live' },
-		{ id: 'results', label: 'Results' },
-		{ id: 'settings', label: 'Settings' }
-	];
+	const TABS = $derived.by(() => {
+		const list: { id: Tab; label: string }[] = [
+			{ id: 'seats', label: 'Seats' },
+			{ id: 'entries', label: 'Entries' },
+			{ id: 'live', label: 'Live' },
+			{ id: 'results', label: 'Results' }
+		];
+		if (match?.has_replay) list.push({ id: 'replay', label: 'Replay' });
+		if (match?.media.length) list.push({ id: 'media', label: 'Files' });
+		list.push({ id: 'inspect', label: 'Inspect' }, { id: 'settings', label: 'Settings' });
+		return list;
+	});
 
 	function defaultTab(m: MatchAdminView): Tab {
 		if (isLivePhase(m.phase)) return 'live';
@@ -124,6 +133,11 @@
 	const primary = (a: AdminAction) => a === 'open_registration' || a === 'lock' || a === 'start' || a === 'resume';
 	const isBlockable = (a: AdminAction) => a === 'lock' || a === 'start';
 	const live = $derived(feed?.data.live ?? null);
+	const game = $derived(catalog?.games.find((g) => g.id === match?.game) ?? null);
+	const ui = $derived(match ? uiFor(match.game) : null);
+	// Organizers act with their key; one recognised by identity sends none and the server knows them.
+	const gameAct = $derived(makeAct(matchId, session.via === 'key' ? adminKey : null));
+	const resultCount = $derived(match ? match.results.length + (match.module_results?.length ?? 0) : 0);
 </script>
 
 {#if loadError && !match}
@@ -187,7 +201,7 @@
 		tabs={TABS.map((t) => ({
 			...t,
 			live: t.id === 'live' && isLivePhase(match!.phase),
-			badge: t.id === 'results' && match!.results.length ? String(match!.results.length) : null
+			badge: t.id === 'results' && resultCount ? String(resultCount) : null
 		}))}
 		selected={shown}
 		onselect={(id) => (tab = id as Tab)}
@@ -197,9 +211,19 @@
 		{:else if shown === 'entries'}
 			<EntriesPanel {match} {catalog} {adminKey} onchange={adopt} />
 		{:else if shown === 'live' && feed}
-			<LiveView {feed} {match} showStatus={false} />
-		{:else if shown === 'results'}
-			<Results {match} download={downloadRecord} />
+			<LiveView {feed} {match} {game} act={gameAct} showStatus={false} />
+		{:else if shown === 'results' && ui}
+			<ui.Results {match} download={downloadRecord} />
+		{:else if shown === 'replay'}
+			<ReplayPlayer {match} {game} organizer {adminKey} adminTier />
+		{:else if shown === 'media'}
+			<MediaPanel {matchId} media={match.media} />
+		{:else if shown === 'inspect'}
+			<section class="card stack" aria-label="Admin view of the feed">
+				<p class="small muted">Everything the feed holds at the admin tier: the game's document (public, per-seat and admin parts) and the match. Read only.</p>
+				<JsonInspector name="doc" value={feed?.data.doc ?? null} open />
+				<JsonInspector name="match" value={match} />
+			</section>
 		{:else if shown === 'settings'}
 			{#key match.id + match.phase}
 				<SettingsPanel {match} {catalog} {adminKey} onchange={adopt} />

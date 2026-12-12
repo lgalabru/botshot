@@ -1,0 +1,146 @@
+# botshot harness
+
+Runs a whole match of one game end to end with nobody present: it starts a server, seats simulated
+teams with entries written by a language model, joins a simulated crowd, plays the live roles,
+drives the organizer's actions, records the spectator page as video, checks the result and
+writes everything to `runs/`. The contract it drives is [docs/platform.md](../../docs/platform.md),
+section 13, and [docs/api.md](../../docs/api.md).
+
+## Running it
+
+```sh
+cd apps/harness && bun install
+bun run harness list                       # the games with a scenario
+bun run harness stop_hunt                  # the demo preset: 3 to 5 minutes, recorded
+bun run harness fine_print --preset quick_test --no-video
+bun run harness index                      # rebuild runs/index.html
+```
+
+| Option | What it does |
+| --- | --- |
+| `--preset <id>` | `demo` (the default: the whole format in a few minutes) or one of the game's presets, such as `quick_test` |
+| `--model <id>` | The model the game's agents trade with, where the game has one (`test`, `configured`, or a menu id) |
+| `--seats N`, `--crowd N` | How many simulated teams and spectators. Spectators each hold a feed connection that keeps no history, so hundreds are fine |
+| `--no-video` | No browser: faster, and the browser check is skipped |
+| `--pov seat\|admin` | Also record one player's page or the organizer's console as `video-pov.webm` |
+| `--seed N` | Personas, crowd timing and crowd choices come from this seed, so a run can be repeated |
+| `--server <url>` | Attach to a running server instead of starting one; the organizer key comes from `BOTSHOT_ADMIN_KEY` |
+| `--keep` | Keep the started server's data directory in the run folder (`server-data/`) |
+
+| Environment | |
+| --- | --- |
+| `BOTSHOT_SERVER_BIN` | The server binary. Defaults to `target/release/botshot-server` in the repository |
+| `BOTSHOT_WEB_DIR` | The built web app. Defaults to `apps/web/build`; without it the video shows the server's status page |
+| `BOTSHOT_LLM_URL`, `BOTSHOT_LLM_API_KEY` | An OpenAI-compatible endpoint for writing briefs. Without it every team uses its persona's canned text |
+| `HARNESS_WRITER_MODEL` | The model that writes briefs. `deepseek/deepseek-v4-flash` unless set |
+| `BOTSHOT_LLM_MODEL`, `BOTSHOT_LLM_MENU` | Passed to the started server with the two above, so it offers its `configured` model (or its menu) to the game |
+
+To use a model locally, load the variables in the same command:
+`set -a; . ~/.config/botshot/llm.env; set +a; bun run harness fine_print`. The key is sent only in
+the `Authorization` header, is passed to the server through its environment, and is scrubbed from
+every log line; it never reaches a file. The endpoint's URL and host are scrubbed the same way.
+Fine Print on a real model: `BOTSHOT_LLM_MODEL=deepseek/deepseek-v4-flash@none bun run harness
+fine_print --model configured` (in the same command as the variables). Without `@none` a model
+that reasons by default spends the 256-token output limit thinking and answers nothing.
+
+The started server gets a free port, a fresh data directory in the run folder and a random
+organizer key, and is stopped at the end (also on Ctrl-C).
+
+Chromium needs a font to fall back to and crashes without one. The harness and the web app's
+Playwright tests share one answer, `apps/web/e2e/fonts.ts`: both packages depend on
+`dejavu-fonts-ttf`, and Chromium is pointed at a fontconfig file that knows only DejaVu, so
+recording works on machines with no system fonts and looks the same everywhere. Set
+`FONTCONFIG_FILE` to use your own.
+
+## What a run does
+
+1. Starts or attaches to the server, reads `/api/status` and `/api/catalog`.
+2. Creates the match with the scenario's settings and the tag `harness`, opens registration.
+3. Connects the public feed (kept in full), the organizer's feed and one feed per seat.
+4. The scenario seats its teams and writes their entries (`setup`).
+5. Joins the crowd. In a game with a crowd (`GameInfo.crowd`) each spectator joins it and acts on
+   a jittered, seeded timer; otherwise spectators only watch.
+6. Opens `/watch/<match>?broadcast=1` in headless Chromium at 1600×900 with video.
+7. Locks and starts each stage, starts the puppets with the first stage, waits for the stage to
+   end, runs the scenario's `between` in the intermission (rewrites), and repeats.
+8. Keeps the final results on screen for five seconds, closes the video, downloads the record and
+   the replay, checks, writes the artefacts, uploads video, poster and summary to the match when
+   the server has the media routes, stops the server and rebuilds the gallery.
+
+## Artefacts
+
+`runs/<game_id>/<YYYYMMDD-HHMMSS>/` at the repository root (UTC; `runs/` is git-ignored):
+
+| File | What |
+| --- | --- |
+| `summary.json` | Game, preset, options, settings, seats with persona and every entry text, standings, per-stage results, model usage (the writer's calls, tokens and cost; the match's model calls, tokens, cost, outcomes and latency from the record's `model_call` frames), crowd numbers, every feed's message count and gaps, every check, durations, the server's revision and binary hash |
+| `video.webm`, `video-pov.webm` | The spectator page (and the `--pov` page), start to finish |
+| `poster.png` | The spectator page in the middle of the middle stage |
+| `shots/*.png` | Stills at the moments the scenario marks, numbered in order |
+| `record.jsonl` | The match record as the server serves it |
+| `replay.jsonl` | The public replay, when the server has the route |
+| `feed-public.jsonl` | Every public feed message, with milliseconds since connecting |
+| `server.log`, `harness.log` | Both logs, with secrets scrubbed |
+
+`runs/index.html` lists every run by game, newest first, with its poster, headline, pass or fail,
+duration, tokens and an inline video player. It is static, needs no network and links relatively.
+
+## Checks
+
+A failed check fails the run (exit code 1); artefacts are written either way. A `skip` is only
+for something the server under test does not have yet.
+
+| Check | Passes when |
+| --- | --- |
+| `finished` | The match reaches `finished` |
+| `winner` | Standings exist and someone is rank 1 |
+| `record_chain` | The downloaded record verifies frame by frame (numbering, `prev` links, `body_digest = SHA-256(salt ‖ body)`, `hash = SHA-256(prev ‖ header ‖ body_digest)`; `src/record.ts` re-implements `botshot_record::verify`) and ends at or after the match's `record_head` |
+| `feed_seq` | No connection at any tier (public, organizer, every seat, every spectator, every puppet) saw a `seq` gap or repeat |
+| `browser` | No console error, page error, failed request or 4xx/5xx response on the recorded page(s) |
+| `replay` | The replay's header count matches its lines, and every public feed message the harness received is in it, in order, compared by content (`seq` is numbered per connection; snapshots are per connection and left out). Skipped when the server has no replay route |
+| `run` | Nothing threw: a refused lock, a stage that overran its timeout, a server that would not start |
+
+Each scenario adds its own (Fine Print: every heat ranks every team, rewrites are what played,
+baselines stay unranked, decisions were accepted; Stop Hunt: the bracket's size, every pairing
+decided, the champion is rank 1, all but one eliminated).
+
+## Adding a game
+
+Write `src/games/<game_id>.ts` exporting a `Scenario` (`src/scenario.ts`) and add it to
+`src/games/index.ts`. The interface is small:
+
+| Member | |
+| --- | --- |
+| `presets`, `defaultSeats`, `defaultCrowd` | The first preset is the default; module games have `show`, `demo` and `quick_test` on the server |
+| `settings(opts, catalog, game)` | The match settings for a preset |
+| `setup(ctx)` | Seat the teams (join with `ctx.joinCode`, or `ctx.api.addSeat` for house seats), write entries, and push each into `ctx.seats` with its persona. Use `writeBrief` for text entries |
+| `between(ctx, stage)` | Optional: what teams do in an intermission |
+| `crowd` | Optional: `{ everyMs, act(view) }`, from a spectator's view of the doc to actions for `POST /act` |
+| `puppets(ctx)` | Optional: live roles, each an async function with a seat or organizer token, its own feed and `act` |
+| `moment(event, ctx)` | Optional: a name for a still, from a phase change or a public feed message; each name is shot once |
+| `stageTimeoutMs`, `posterDelayMs` | How long a stage may take; when to take the poster after the middle stage starts |
+| `checks(ctx, final)`, `headline(final)` | Game-specific checks and the gallery's one-line result |
+
+`src/games/sandbox.ts` (Coin Toss, the reference module game) uses every part: joined seats with
+text, an option and a file, built-in seats, a crowd, seat chat, an organizer ruling, pause and
+resume, a rewrite in the intermission, and checks read from the record. Its action names are
+collected at the top of the file. Scenarios get the downloaded record as `ctx.record` before
+`checks` runs.
+
+## Layout
+
+| File | |
+| --- | --- |
+| `src/cli.ts` | Arguments and commands |
+| `src/run.ts` | One run, start to end |
+| `src/server.ts` | Starting, attaching to and stopping a server |
+| `src/api.ts`, `src/feed.ts` | The HTTP client and the feed client; wire types come from `apps/web/src/lib/api/types.ts` through `src/contract.ts` |
+| `src/personas.ts`, `src/briefs.ts`, `src/llm.ts` | Simulated teams and the brief writer |
+| `src/crowd.ts`, `src/recorder.ts` | The crowd and the browser |
+| `src/record.ts`, `src/seq.ts`, `src/checks.ts` | Checks |
+| `src/gallery.ts`, `src/summary.ts` | `runs/index.html` and the summary's shape |
+
+```sh
+bun test           # record chain, seq, byte caps and canned briefs, gallery
+bunx tsc --noEmit
+```

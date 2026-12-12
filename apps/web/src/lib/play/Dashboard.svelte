@@ -1,8 +1,8 @@
 <script lang="ts">
 	// A player's dashboard for their seat.
 	import { onDestroy, onMount } from 'svelte';
-	import { ApiFailure, getMe, putMyEntry, putMyModel } from '../api/client.ts';
-	import type { Catalog, MatchView, SeatId } from '../api/types.ts';
+	import { ApiFailure, getMe, myEntry as myModuleEntry, putMyEntry, putMyModel } from '../api/client.ts';
+	import type { Catalog, MatchView, ModuleEntry, SeatId } from '../api/types.ts';
 	import { loadCatalog } from '../catalog.ts';
 	import ConfirmButton from '../components/ConfirmButton.svelte';
 	import ErrorBox from '../components/ErrorBox.svelte';
@@ -21,7 +21,9 @@
 	import LiveView from '../live/LiveView.svelte';
 	import { promptsFor } from '../live/model.ts';
 	import { entriesOpen, gameName, isLivePhase, playerGuidance, stageName } from '../phase.ts';
-	import Results from '../results/Results.svelte';
+	import { makeAct } from '../games/act.ts';
+	import { isArenaGame } from '../games/meta.ts';
+	import { uiFor } from '../games/registry.ts';
 
 	let { held }: { held: HeldSeat } = $props();
 
@@ -66,6 +68,24 @@
 	const myPrompt = $derived(match && seatId ? (promptsFor(match.entries, match.stage).get(seatId) ?? null) : null);
 	const myEntry = $derived(match && seatId ? (match.entries.filter((e) => e.seat_id === seatId).at(-1) ?? null) : null);
 	const shown = $derived(tab ?? (match && (isLivePhase(match.phase) ? 'live' : match.phase === 'finished' ? 'results' : 'entry')) ?? 'entry');
+
+	const ui = $derived(match ? uiFor(match.game) : null);
+	const moduleGame = $derived(match ? !isArenaGame(match.game) : false);
+	const game = $derived(catalog?.games.find((g) => g.id === match?.game) ?? null);
+	const moduleOpen = $derived(
+		!!match && (match.phase === 'registration' || (match.phase === 'intermission' && (game?.entry?.rewrite_between_stages ?? false)))
+	);
+	const myModule = $derived(
+		match && seatId
+			? (match.entries.filter((e): e is ModuleEntry => e.kind === 'module' && e.seat_id === seatId && e.stage <= match!.stage).sort((a, b) => b.stage - a.stage)[0] ?? null)
+			: null
+	);
+	const gameAct = $derived(makeAct(held.match_id, held.token));
+	/** After a module entry change, fetch the seat's view again: it carries the entry and its check. */
+	async function refreshMe() {
+		const me = await getMe(held.token);
+		match = me.match;
+	}
 
 	async function update(task: Promise<{ match: MatchView }>) {
 		const me = await task;
@@ -112,14 +132,27 @@
 	<Tabs
 		label="Your match"
 		tabs={[
-			{ id: 'entry', label: match.game === 'fine_print' ? 'Prompt' : 'Model' },
+			...(moduleGame && !game?.entry ? [] : [{ id: 'entry', label: moduleGame ? 'Entry' : match.game === 'fine_print' ? 'Prompt' : 'Model' }]),
 			{ id: 'live', label: 'Live', live: isLivePhase(match.phase) },
-			{ id: 'results', label: 'Results', badge: match.results.length ? String(match.results.length) : null }
+			{ id: 'results', label: 'Results', badge: match.results.length + (match.module_results?.length ?? 0) ? String(match.results.length + (match.module_results?.length ?? 0)) : null }
 		]}
 		selected={shown}
 		onselect={(id) => (tab = id)}
 	>
-		{#if shown === 'entry'}
+		{#if shown === 'entry' && moduleGame && game && ui}
+			<section class="card">
+				<ui.Entry
+					{match}
+					{game}
+					entry={myModule}
+					open={moduleOpen}
+					author="seat"
+					save={async (body) => { await myModuleEntry.put(held.token, body); await refreshMe(); }}
+					upload={async (slot, file) => { await myModuleEntry.putFile(held.token, slot, file); await refreshMe(); }}
+					remove={async (slot) => { await myModuleEntry.removeFile(held.token, slot); await refreshMe(); }}
+				/>
+			</section>
+		{:else if shown === 'entry'}
 			<div class="entry-grid">
 				{#if match.game === 'fine_print'}
 					<section class="card">
@@ -174,9 +207,9 @@
 				{/if}
 			</div>
 		{:else if shown === 'live' && feed}
-			<LiveView {feed} {match} mySeatId={seatId} showStatus={false} />
-		{:else if shown === 'results'}
-			<Results {match} mySeatId={seatId} />
+			<LiveView {feed} {match} {game} mySeatId={seatId} act={gameAct} showStatus={false} />
+		{:else if shown === 'results' && ui}
+			<ui.Results {match} mySeatId={seatId} />
 		{/if}
 	</Tabs>
 {/if}

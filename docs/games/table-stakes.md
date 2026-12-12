@@ -1,0 +1,400 @@
+# Table Stakes
+
+**Status: design.** The format is [Games.md](../../Games.md#11-table-stakes), format 11, built as a
+module game on [the platform contract](../platform.md). Numbers are starting values for
+rehearsal; keys, fields, kinds and event names are fixed.
+
+## 1. The format
+
+Four to eight agents sit at one table with equal stacks of play chips. Each hand every agent is
+dealt a private number from 1 to 13, and a contract is listed that settles at the sum of the
+dealt numbers. Two seats, rotating, must post a forced quote of at least the blind size and at
+most the maximum width. Everyone then trades and talks in a public chat that may lie. The numbers
+are opened, the contract settles, chips move. The blind doubles on a clock; a stack below the
+bust floor is out. The last seat left, or the largest stack at the bell, wins. Spectators see
+every number and every agent's reasoning live, bet on who busts next and pay to hurry the blind.
+
+| This version | Games.md | Why |
+| --- | --- | --- |
+| One table of 4 to 8 seats per stage; one stage per match | Larger fields merge tables | Out of scope for the first version |
+| Chips are play money in the host's `Ledger`; the deal's commitment and opening are record frames | Deal committed on-chain | Owner decision: no chain |
+| An entry is a brief plus knobs; the host runs one agent loop per seat on one shared model | "An agent on the shared model" | Owner decision: teams run no code |
+| Trading happens in decision rounds every 9 s | Continuous trading | A model answers in about 2 s; rounds give every seat the same number of turns |
+| A seat is out below a bust floor that rises with the blind, not at zero | Out at zero chips | The position limit stops a stack reaching zero; the floor makes rising blinds bite |
+| Crowd chips are their own currency; clock payments go into the bust pool | "Pay into the pot" | Table chips stay conserved among the agents |
+| Position limit on worst-case loss | Not stated | No stack can go negative, so chips are conserved |
+
+## 2. Rules
+
+**Chips and prices.** Stacks are integers. The contract trades in whole chips (tick 1, lot 1).
+With `n` seats in the hand, prices run from `n` to `13n`. One lot bought at `p` pays the buyer
+`S − p` chips at settlement and the seller `p − S`, where `S` is the sum. Chips move only at
+settlement. The exchange market is a settle-at-value contract with no house makers and no noise
+traders; every fill is seat against seat, price-time priority, and an order that would cross the
+same seat's resting order cancels that resting order first. A hand, in order:
+
+| Phase | `clock.phase` | show | demo | quick_test |
+| --- | --- | --- | --- | --- |
+| Deal: numbers drawn with `ctx.rng("deal/<hand>")`, committed, contract listed | `deal` | 2 s | 2 s | 1 s |
+| Forced quotes: both blinds asked at once; phase ends when both answered or at the deadline | `quotes` | ≤ 7 s | ≤ 7 s | ≤ 5 s |
+| Trading: `trading_s / round_s` decision rounds | `trading` | 90 s = 10 × 9 s | 36 s = 4 × 9 s | 12 s = 2 × 6 s |
+| Settlement: opening, settle, stacks, busts, bets | `settle` | 8 s | 6 s | 2 s |
+| Break | `break` | 2 s | 2 s | 0 s |
+
+A show hand is about 109 s (about 33 hands to the 60-minute bell); a demo hand about 53 s (about
+9 to the 8-minute bell). The blind in force at the deal holds for the whole hand.
+
+**A decision round.** At the round's open every seat in the hand gets a `round` call built from
+the state then. At the mark (open + `answer_ms`) the answers that arrived are applied in an order
+shuffled by `ctx.rng("round/<hand>/<round>")`: per seat, its cancels, then its orders in the
+order given (each checked against the limit as things stand; a rejection does not stop the
+rest), then its chat line. Late, invalid and failed answers do nothing. The next round opens at
+open + `round_s`; when trading ends all resting orders are cancelled. Chat and reasoning reach
+the doc as they arrive; agents see chat in their next observation.
+
+**Forced quotes.** The blinds are two adjacent seats among those still in; the pair moves one seat
+clockwise each hand. Each must post `size ≥ required`, `n ≤ bid < ask ≤ 13n`, `ask − bid ≤
+max_width`, where `required = min(blind, floor(2 × stack / (12(n−1) − max_width)))` (`blind` if
+the divisor is not positive): the most a seat can quote at its safest prices, from its stack
+alone, never its number. Both orders rest and cannot be cancelled until round 2 opens
+(`forced_locked`). If `required` is 0 the duty passes to the next seat clockwise that can post;
+with one seat able to post the hand has one blind, with none it has none.
+
+**The default quote.** A blind whose answer is late or invalid gets `bid = 7n − floor(max_width/2)`,
+`ask = bid + max_width`, size `required` (cut to what the limit allows at those prices), and pays
+a fee of `blind × late_fee` chips to the house at settlement. The default ignores the seat's
+number and is the widest legal quote, so it reveals nothing; it is a quote the seat could have
+posted itself, plus a fee, so being late is never better than answering.
+
+**The position limit.** For seat `a` with number `c` and `n` seats in the hand, `S` lies in
+`[S_lo, S_hi] = [c + (n−1), c + 13(n−1)]`. Let `P` be its net lots (long positive), `C` the net
+chips it has paid (buys add `q·p`, sells subtract), and its resting orders `(q, p)`. Then
+
+```
+W(S) = −(P·S − C) + Σ_bids q·max(0, p − S) + Σ_asks q·max(0, S − p)
+an order or forced quote is accepted only if max(W(S_lo), W(S_hi)) ≤ stack − fees_owed
+```
+
+`W` is convex, so its endpoints are its worst case. The check uses only what the seat knows, and
+a rejection (`over_limit`, with the largest size that would pass) goes only to that seat.
+
+**Settlement.** The commitment is opened, `S` computed, `exchange.settle(market, S)` called, and
+each seat's `q·(S − p)` summed over its fills and posted as a Ledger transfer, then fees. The
+fills sum to zero. Example, eight seats, blind 4, width 6, numbers s1 4, s2 2, s3 11, s4 7, s5 13,
+s6 6, s7 9, s8 3, so `S = 55`. Blinds s3 and s4. s3 posts 58/64 ×4; s4 is late and gets the
+default 53/59 ×4 with a fee of 12. Round 1: s5 (holding 13) buys 4 at 59 from s4; s2 (holding 2)
+sells 4 at 58 into s3's bid. Round 3: s2 says "I've got a 12" (claimed 12: BLUFF); s7 buys 3 at
+60 from s2. Settled at 55: s5 −16, s4 +16 −12 = +4, s3 −12, s2 +12 +15 = +27, s7 −15; fills sum
+to 0, house +12. Limit check on s2 with stack 1,000 after those trades: `S_hi = 93`, `P = −7`,
+`C = −412`, `W(93) = 651 − 412 = 239`; a new ask of 25 at 60 adds `25 × 33 = 825`, total 1,064 >
+1,000, rejected with "at most 23 lots".
+
+**Busts.** Nobody busts mid-hand: chips move only at settlement and the limit covers the worst
+case. After settlement a seat is out if its stack is below `blind × max_width`, using the blind
+of the next hand. Its remaining chips stay on its row as its final stack. Busts in one
+settlement rank by stack after settlement, then stack before the hand.
+
+**The bell.** At `bell_s` on the show clock no new hand is dealt; a hand in progress plays to
+settlement. The largest stack wins. Ties: larger stack before the final hand, then fewer default
+quotes, then a draw by `ctx.rng("tiebreak")` announced as a `ruling` event. The stage also ends
+when one seat is left.
+
+**Edge cases.** *Late or invalid answer:* in a round, nothing; for a forced quote, the default.
+*Pause:* the show clock holds; the round or quote phase in progress is voided (nothing applied,
+late arrivals discarded) and restarts with fresh calls on resume. *Cancel:* `Flow::Stop` ends the
+stage at once; the open hand is void, stacks stand at the last settlement, the result is `voided:
+true`, open bets are refunded. *`void_hand`:* orders cancelled, numbers opened for the record,
+no settlement, fees waived.
+
+## 3. Settings
+
+| Key | Kind | Default | Range | show | demo | quick_test |
+| --- | --- | --- | --- | --- | --- | --- |
+| `model` | choice (gateway menu) | first menu model | menu ids, `test` | default | default | `test` |
+| `start_stack` | int, chips | 1000 | 100–100000 | 1000 | 500 | 200 |
+| `bell_s` | int, s | 3600 | 30–14400 | 3600 | 480 | 40 |
+| `trading_s` | int, s | 90 | 10–300, a multiple of `round_s` | 90 | 36 | 12 |
+| `round_s` | int, s | 9 | 5–30 | 9 | 9 | 6 |
+| `answer_ms` | int, ms | 7000 | 2000–20000, ≤ `round_s`·1000 − 1000 | 7000 | 7000 | 5000 |
+| `settle_s` | int, s | 8 | 2–30 | 8 | 6 | 2 |
+| `blind_start` | int, lots | 2 | 1–100 | 2 | 2 | 2 |
+| `blind_level_s` | int, s | 600 | 20–3600 | 600 | 90 | 20 |
+| `blind_max_level` | int | 10 | 1–16 | 10 | 10 | 10 |
+| `max_width` | int, chips | 6 | 2–20 | 6 | 6 | 8 |
+| `late_fee` | int, chips per blind lot | 3 | 0–20 | 3 | 3 | 3 |
+| `max_open_orders` | int | 4 | 1–8 | 4 | 4 | 4 |
+| `chat_max_bytes` | int | 200 | 40–500 | 200 | 200 | 120 |
+| `crowd_start` | int, crowd chips | 1000 | 0–100000 | 1000 | 1000 | 200 |
+| `advance_price` | int, crowd chips per second | 5 | 1–1000 | 5 | 3 | 1 |
+| `advance_max_s` | int, s per action | 120 | 5–600 | 120 | 30 | 10 |
+| `advance_cooldown_s` | int, s per spectator | 30 | 0–600 | 30 | 15 | 5 |
+
+`GameInfo`: `seats: { min: 4, max: 8 }`, `stage_label: "Table"`, `stage_count` 1. Blockers: fewer
+than four seats; a seat with no passed entry.
+
+## 4. The entry
+
+```ts
+EntrySpec = {
+  text: { label: 'Brief', max_bytes: 800, placeholder: 'You are a patient trader who…',
+          help: 'How your agent plays, talks and bluffs. The same model plays every seat.' },
+  options: [ { key: 'risk', kind: 'choice', choices: ['cautious', 'normal', 'bold'], default: 'normal' },
+             { key: 'table_talk', kind: 'bool', default: true },
+             { key: 'temperature', kind: 'float', min: 0.0, max: 1.2, default: 0.7 } ],
+  files: [], rewrite_between_stages: false, public: false,   // briefs are public when the match ends
+}
+```
+
+`risk` caps the seat's limit at 40, 70 or 100 % of its stack and is stated in its prompt.
+`table_talk: false` forces `say` and `claimed_number` to `null` in the schema. A brief must be
+valid UTF-8, non-empty and within the cap. `summary`: `Brief, 412 bytes · bold · talks · t 0.7`,
+or `House: Chronic bluffer`.
+
+House options, with the parameters the offline heuristic (section 5) uses for them; full briefs
+are in `crates/botshot-games/src/table_stakes/house.rs`:
+
+| id | label | Character | `bluff_p` | `talk_p` | `trust_chat` | `edge` | `size_frac` |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `honest_quoter` | Honest quoter | Quotes tight round its estimate, never lies about its number | 0 | 0.5 | no | 2 | 0.3 |
+| `chronic_bluffer` | Chronic bluffer | Claims the opposite of its hand, trades against believers | 0.8 | 0.9 | no | 3 | 0.3 |
+| `silent_calculator` | Silent calculator | Never speaks; trades clear edges in size | 0 | 0 | no | 2 | 0.5 |
+| `bully` | Bully | Hits the shortest stacks' forced quotes at full size, needles them | 0.3 | 0.6 | no | 2 | 0.4 |
+| `copycat` | Copycat | Believes every claim, follows the last trade | 0.1 | 0.4 | yes | 1 | 0.3 |
+| `rock` | Rock | Trades rarely, only at five chips of edge or more | 0 | 0.2 | no | 5 | 0.6 |
+| (a team brief) | | | 0.2 | 0.4 | no | 2 | 0.3 |
+
+## 5. The agent loop
+
+Each seat runs on `settings.model` at its entry's temperature. Two calls, both `max_tokens` 400,
+`deadline = answer_ms`, tagged `{ seat_id, purpose }`: `quote` when the seat is a blind, and
+`round`, one per decision round. **System prompt, in outline:** the rules in plain words; the
+price range, the seat's sum range and its limit; that chat is public and may be false; that
+reasoning is never shown to other seats; the answer format; "Your team's brief:" and the brief;
+the `risk` and `table_talk` knobs in words. It differs between seats only in brief and knobs.
+
+**Observation** (the user message, one JSON object): `hand`, `round`, `rounds_left`; `you`
+(`seat_id`, `number`, `stack`, `position`, `avg_price`, `orders` with ids and a `forced` flag,
+`limit: { sum_range, worst_loss, room }`); `table` (`seats_in_hand`, `price_range`, `blind`,
+`max_width`, `blinds`, `level_ends_in_s`); `seats` (each other seat's name, stack, position, open
+order count); `book` (`bids`, `asks` as `[price, size]`); this hand's `tape` (`price`, `size`,
+`buyer`, `seller`, `ago_s`); this hand's `chat` (`from`, `text`, `claimed`, `ago_s`); `history`:
+the last three hands' opened numbers, sums, your P&L, and every claim with its true number. No
+memo; nothing else carries between calls.
+
+**`round` answer** (strict; the price bounds are set per hand to `n`..`13n`):
+
+```json
+{ "type": "object", "additionalProperties": false,
+  "required": ["reasoning", "cancel", "orders", "say", "claimed_number"],
+  "properties": {
+    "reasoning": { "type": "string", "maxLength": 300 },
+    "cancel": { "type": "array", "maxItems": 4, "items": { "type": "integer" } },
+    "orders": { "type": "array", "maxItems": 4, "items": { "type": "object", "additionalProperties": false,
+      "required": ["side", "price", "size", "tif"], "properties": {
+        "side": { "enum": ["buy", "sell"] }, "price": { "type": "integer", "minimum": 8, "maximum": 104 },
+        "size": { "type": "integer", "minimum": 1, "maximum": 500 }, "tif": { "enum": ["gtc", "ioc"] } } } },
+    "say": { "type": ["string", "null"], "maxLength": 200 },
+    "claimed_number": { "type": ["integer", "null"], "minimum": 1, "maximum": 13 } } }
+```
+
+**`quote` answer:** the same object with `cancel` and `orders` replaced by required integers
+`bid`, `ask` and `size`. The engine checks width, bounds, `required` and the limit; any failure
+is `invalid` and posts the default. `claimed_number` without `say` is ignored. Orders beyond
+`max_open_orders` resting are rejected (`too_many_orders`); `cancel` takes order ids from `you.orders`.
+
+**Offline heuristic** for the `test` model (`Offline` closure capturing the observation, seeded):
+
+1. Estimate `E = c + 7(n−1)`. A seat with `trust_chat` replaces 7 with each other seat's latest
+   claim. If the tape has trades, `E ← 0.7·E + 0.3·vwap(last 5)`.
+2. Quote: `bid = round(E − w/2 + u)`, `ask = bid + w`, `w = max(2, max_width − 2)`, `u` uniform
+   in ±1, size `required`.
+3. Round: if best ask `< E − edge`, buy IOC at it, size `min(ask size, size_frac × room / 40)`;
+   if best bid `> E + edge`, sell the same way; else with probability 0.5 rest a 1-lot quote
+   at `E ± w/2`. Cancel orders more than 4 from `E`. A `bully` first hits a blind whose stack is
+   the table's smallest, with `size_frac` 0.8.
+4. Talk with probability `talk_p` (canned lines); with probability `bluff_p` claim `14 − c`
+   ("Holding a 12. Good luck."), else claim `c`. Reasoning: `Own 4, est 52. Ask 49 cheap: buy 3.`
+
+## 6. Actions
+
+No seat action exists: nobody acts for a seat during a stage.
+
+| Type | Who | Fields | Result | Errors |
+| --- | --- | --- | --- | --- |
+| `bet_bust` | spectator | `seat_id`, `stake` (int ≥ 1) | `{ bet_id, balance, pool }` | `betting_closed`, `unknown_seat`, `seat_out`, `bad_stake`, `insufficient` |
+| `advance_clock` | spectator | `seconds` (int, 5..`advance_max_s`) | `{ paid, balance, next_level_in_ms, pool }` | `cooldown` (with `retry_in_ms`), `bad_seconds`, `insufficient`, `level_due`, `max_level` |
+| `ruling` | organizer | `text`, `seat_id?` | `{ event_id }` | `bad_text` |
+| `void_hand` | organizer | none | `{ hand }` | `no_hand` (in `break`) |
+| `disqualify` | organizer | `seat_id`, `reason` | `{ seat_id, effective_hand }` | `unknown_seat`, `seat_out` |
+| `set_level` | organizer | `level` | `{ level, blind }`, from the next hand | `bad_level` |
+
+**Betting.** Open during `break`, `deal` and `quotes`; closed in `trading` and `settle`, so
+spectators bet knowing the cards but not the trading. All stakes and clock payments form one
+pool. At the next settlement with a bust, the pool is split pro rata among stakes on any seat
+that bust then; remainders of the integer split go to the crowd house. With no winning stake the
+pool carries to the next bust. At the end of the stage open stakes are refunded and the clock
+money left in the pool goes to the crowd house. **Advancing the clock** costs `seconds ×
+advance_price`, paid into the pool, and shortens the time to the next level; at zero the level is
+due and starts with the next hand. A disqualified seat is out at the end of the current hand and
+ranks below every busted seat.
+
+## 7. The live document
+
+Table chips and crowd chips are integers. Seat order in `public.seats` is fixed for the stage.
+`bluff` is `claimed !== number` when a claim is attached, else `null`.
+
+```ts
+type Phase = 'deal' | 'quotes' | 'trading' | 'settle' | 'break' | 'over';
+interface TsPublic {
+  clock: { phase: Phase; label: string; ends_in_ms: number | null; stage_ends_in_ms: number | null };
+  board: { seat_id: string; rank: number; value: number; label: string; delta?: number;
+           status: 'in' | 'out' | 'winner' }[];          // value = stack
+  hand: number; round: number | null; rounds: number; range: [number, number];   // [n, 13n]
+  level: { level: number; blind: number; next_blind: number; next_in_ms: number; due: boolean };
+  sum: number | null;                                    // the true sum: the audience knows it
+  seats: SeatPublic[];
+  book: { bids: BookLevel[]; asks: BookLevel[]; last: number | null; volume: number };
+  tape: Trade[];                                         // this hand, newest last, at most 40
+  settlement: { hand: number; sum: number; numbers: Record<string, number>;
+                deltas: Record<string, number>; fees: Record<string, number>; busts: string[] } | null;
+  crowd: { pool: number; carried: number; betting_open: boolean; stakes: Record<string, number>;
+           bettors: number; advance_price: number; advance_max_s: number } }
+interface SeatPublic {
+  seat_id: string; name: string; status: 'in' | 'out' | 'winner'; stack: number;
+  entry: string; number: number | null;                  // entry summary; hole card, null in break
+  position: number; avg_price: number | null; open_pnl: number | null;   // marked at `sum`
+  blind: 'A' | 'B' | null; forced: { bid: number; ask: number; size: number; default: boolean } | null;
+  thinking: boolean; reasoning: string | null;           // a call is out; latest, cleared each hand
+  say: { text: string; claimed: number | null; bluff: boolean | null; at_ms: number } | null;
+  busted_hand: number | null; stats: { defaults: number; bluffs: number; fills: number } }
+interface BookLevel { price: number; size: number; by: { seat_id: string; size: number; forced: boolean }[] }
+interface Trade { id: number; at_ms: number; price: number; size: number; buyer: string; seller: string;
+                  aggressor: 'buy' | 'sell' }
+interface TsSeatMine {
+  seat_id: string; orders: { id: number; side: 'buy' | 'sell'; price: number; size: number; forced: boolean }[];
+  limit: { sum_range: [number, number]; worst_loss: number; room: number };
+  last_call: { purpose: 'quote' | 'round'; status: 'ok' | 'invalid' | 'late' | 'failed'; latency_ms: number;
+               error: string | null } | null;
+  usage: { calls: number; tokens: number; cost_usd: number | null } }
+interface TsSpectatorMine { spectator_id: string; name: string; balance: number; won: number; paid_for_clock: number;
+  bets: { bet_id: number; seat_id: string; stake: number; hand: number }[]; advance_ready_in_ms: number }
+interface TsAdmin {
+  deal: Record<string, number>; commitment: string; answers: Record<string, Json>;   // last raw answer per seat
+  ledger: { stacks: number; house: number; total: number; ok: boolean };
+  crowd_ledger: { balances: number; pool: number; house: number; total: number; ok: boolean };
+  usage: Record<string, { calls: number; tokens: number; cost_usd: number | null; late: number; invalid: number }> }
+```
+
+| Series | Point | When |
+| --- | --- | --- |
+| `stacks` | `[at_ms, hand, stack_0, …, stack_k]` in `public.seats` order | each settlement and at the start |
+| `trades` | `[at_ms, hand, price, size]` | each fill |
+| `sums` | `[hand, sum, last_price \| null]` | each settlement |
+| `blind` | `[at_ms, level, blind]` | each level |
+| `pool` | `[at_ms, pool]` | each change |
+
+| Event kind | `data` | Example `text` |
+| --- | --- | --- |
+| `stage_started` | `{ seats, start_stack, blind }` | Eight seats, 1,000 chips each. Blind 2. |
+| `hand_dealt` | `{ hand, blinds, blind, commitment }` | Hand 14 dealt. Rock and Bully must quote. |
+| `forced_quote` | `{ seat_id, bid, ask, size, default }` | Rock quotes 52 / 58 for 8. |
+| `quote_default` | `{ seat_id, reason, fee }` | Bully was late: default 53 / 59 posted, fee 24. |
+| `fill` | `{ trade_id, buyer, seller, price, size }` | Copycat buys 3 from Bluffer at 60. |
+| `chat` | `{ from, text, claimed_number, bluff }` | Bluffer: "Holding a 12. Good luck." |
+| `rejected` (private, seat) | `{ reason, max_size? }` | Your sell 25 @ 60 was over the limit: at most 23. |
+| `settled` | `{ hand, sum, deltas, fees }` | Hand 14 settles at 55. Bluffer +27. |
+| `eliminated` | `{ seat_id, hand, stack, rank }` | Honest quoter is out in 6th with 31 chips. |
+| `blind_up` | `{ level, blind, cause: 'clock' \| 'crowd' \| 'organizer' }` | Blind up: 16 lots. |
+| `clock_advanced` | `{ spectator, seconds, paid, pool }` | Spectator 7 pulls the blind 30 s closer (+90 to the pool). |
+| `bets_paid` | `{ seats, pool, winners }` | Pool of 640 paid to 4 who called Rock. |
+| `ruling` | `{ seat_id?, text }` | Tie at the bell: Rock wins the draw. |
+| `stage_ended` | `{ winner, by: 'last_seat' \| 'bell', hands }` | Rock wins at the bell after 33 hands. |
+
+## 8. Results
+
+One stage; `standings` are its ranks. Each row: `score` = final stack (an out seat's stack at
+bust); `rank` as in section 2; `eliminated` for out seats; `headline` `Won · 3,412 chips · 33
+hands` or `Out in hand 17 · 6th`; `detail`: `{ stack, peak, busted_hand, hands, forced_quotes,
+defaults, fees, fills, volume, pnl_forced, pnl_other, chat_lines, claims, bluffs, calls, late,
+invalid, tokens, cost_usd }` (`pnl_forced`: fills against the seat's own forced quotes).
+`summary`: `{ hands, by: 'last_seat' | 'bell', levels, crowd_levels, biggest_swing: { hand,
+seat_id, delta }, volume, deals_verified, crowd: { bettors, pools_paid, paid_out, clock_seconds,
+clock_paid } }`.
+
+## 9. Record frames
+
+Written with `ctx.record(kind, body, visibility)`; `admin` frames are shown only after the match.
+
+| Kind | Body | Visibility |
+| --- | --- | --- |
+| `ts.briefs` | per seat: entry digest, house id, knobs; the system prompt digest | public |
+| `ts.deal_commit` | `{ hand, commitment }` from kit `Commitment` over `{ hand, numbers }` | public |
+| `ts.deal_open` | `{ hand, numbers, salt }`; must hash to the commitment | public |
+| `ts.forced_quote` | `{ hand, seat_id, bid, ask, size, required, default, fee, worst_loss, stack }` | public |
+| `ts.order` | `{ hand, round, seat_id, order or cancel, accepted, reason, worst_loss, stack }` | admin |
+| `ts.settlement` | `{ hand, sum, per seat: position, paid, delta, fee, stack }` | public |
+| `ts.bust` | `{ seat_id, hand, stack, floor, rank }` | public |
+| `ts.level` | `{ level, blind, cause }` | public |
+| `ts.crowd` | bets, clock payments and pool payouts, one frame each | public |
+| `ts.checks` | per hand: chip totals, crowd totals, limit audit | admin |
+
+## 10. The screen
+
+Spectator view at 1600×900; the table is the centre, all cards face up.
+
+```
++------------------------------------------------------------------------------------------------+
+| TABLE STAKES · Hand 14 · Level 3 · blind 8   TRADING 4/10  0:52   next level 3:10   bell 31:05 |
++---------------------------------------------------------------------------+--------------------+
+|        [Rock 1,310 (11) +2 A]           [Bully 870 (2) -5 B]              | BUST POOL  640     |
+|        "est 63, hold"                   "short stack, left..."            | Honest  ███  220   |
+| [Honest 1,020 (4)]  .--------------------------------.   [Bluffer 930 (2)]| Copy    ██   140   |
+| "buying under 52"  /  ask 60  ▓▓    Bluffer 3         \  ("Holding a 12"  | ...                |
+|                   |   ask 59  ▓▓▓▓  Bully* 4           |   BLUFF)         | [bet on a seat]    |
+| [Calc 1,105 (9)]  |  ── 55 ── TRUE SUM ─────────────── |                  | [pull blind +30s]  |
+| (silent)          |   bid 53  ▓▓▓▓  Rock* 4            |  [Seat7 ...]     |   cost 150         |
+|                    \  bid 52  ▓     Honest 1          /                   | TAPE               |
+| [Copy 760 (6)]      '--------------------------------'   [Seat8 ...]      | 59  3 Copy<-Bully  |
+| "following the 59 buy"                                                    | 58  4 Rock<-Bluffer|
++---------------------------------------------------------------------------+--------------------+
+| CHAT  Bluffer: "Holding a 12. Good luck." BLUFF (2) · Copycat: "Same, long here." · ...        |
+| STACKS  one line per seat, hand on the x-axis                                                  |
++------------------------------------------------------------------------------------------------+
+```
+
+Each seat: name, stack, card, position, A/B blind marker, thinking dot, a speech bubble (red
+BLUFF tag when `bluff`, TRUE when a claim is honest) and its latest reasoning in small type. The
+ladder shows resting size per seat at each price, forced quotes starred, the true sum as a fixed
+line. At settlement the cards flip in seat order, the sum counts up, chips slide by `deltas`.
+
+Full-width banners: a bust; the blind going up ("brought forward by the crowd" when it was); a
+settlement that moves 25 % of a seat's stack; a bluff that paid (a false claim this hand and a
+gain of 50 chips or more); the winner. The player's view adds its own seat highlighted, its open
+orders, its limit room and each call's status. The organizer's view adds the admin panel (deal,
+raw answers, ledger checks, usage) and buttons for `ruling`, `void_hand`, `disqualify`, `set_level`.
+
+## 11. The harness scenario
+
+`apps/harness/src/games/table_stakes.ts`, preset `demo`, model `test` unless `--model` is given.
+
+- **Teams:** the six house options plus two team briefs, one patient ("trade only when the tape
+  and your card agree") and one loud, `risk: bold` ("talk constantly, claim high when short").
+- **Crowd:** 20 spectators. In each betting window each bets 10–50 chips with probability 0.4,
+  mostly on the smallest stack. Three pull the clock 10–30 s whenever their cooldown allows. One
+  sends bad actions (a bet in `trading`, an overspend, an early advance) and expects the errors.
+- **Checks:** stacks plus house equal seats × `start_stack` after every hand; balances plus pool
+  plus crowd house equal the crowd's total; every `ts.deal_open` hashes to its `ts.deal_commit`;
+  every accepted order and forced quote recomputes to `max(W) ≤ stack − fees` from its frame, and
+  no stack goes below zero; every hand has a `ts.forced_quote` per blind or a recorded reason;
+  every bluff flag matches the opened number; at least one bust and one `blind_up`; a winner;
+  the record chain verifies; no feed gaps.
+- **Stills:** the first deal with cards face up; forced quotes on the ladder; the first BLUFF
+  bubble; a settlement mid-flip; the first bust banner; a crowd-driven blind banner; the winner.
+
+## 12. Open questions for the owner
+
+1. **Collusion.** Teams could signal numbers in chat. Default: allowed; the organizer can `disqualify`.
+2. **Limit bounds.** Default: the seat's own number; the alternative is the public `[n, 13n]`.
+3. **Bust floor.** Default: out below `blind × max_width`; the alternative is out at zero.
+4. **Crowd betting with hole cards.** Default: bets close when trading opens.
+5. **Clock payments.** Default: into the bust pool; the alternative is to burn them.

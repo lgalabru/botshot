@@ -3,7 +3,9 @@
 import { existsSync, statSync } from 'node:fs';
 import { join, normalize, resolve } from 'node:path';
 import type { Status } from '../src/lib/api/types.ts';
-import { catalog } from './catalog.ts';
+import type { GameAction } from '../src/lib/api/types.ts';
+import { catalog, gatewayModels } from './catalog.ts';
+import { replayFile } from './feed.ts';
 import * as store from './store.ts';
 import { fail, MockError } from './util.ts';
 
@@ -83,6 +85,7 @@ route('GET', '/api/status', (_req, _p, config) =>
 		uptime_seconds: Math.floor(Date.now() / 1000) - startedAt,
 		runs_matches: true,
 		admin_auth: config.adminKey == null ? 'open' : 'required',
+		models: gatewayModels,
 		runtime: { cloud_run_service: null, cloud_run_revision: null, memory_limit_bytes: null }
 	} satisfies Status)
 );
@@ -109,12 +112,96 @@ route('GET', '/api/samples/:name', (_req, [name]) => {
 
 route('GET', '/api/me', (req) => {
 	const { m, seatId } = requireSeat(req);
-	return json({ seat_id: seatId, match: store.view(m) });
+	return json({ seat_id: seatId, match: store.view(m, { seatId }) });
 });
 route('PUT', '/api/me/entry', async (req) => {
 	const { m, seatId } = requireSeat(req);
+	if (store.isModule(m)) return json(store.writeModuleEntry(m, seatId, await body(req)));
 	await writeEntryFrom(req, m, seatId);
-	return json({ seat_id: seatId, match: store.view(m) });
+	return json({ seat_id: seatId, match: store.view(m, { seatId }) });
+});
+route('PUT', '/api/me/entry/files/:slot', async (req, [slot]) => {
+	const { m, seatId } = requireSeat(req);
+	if (!store.isModule(m)) throw fail.badRequest('This game has no entry files.');
+	const filename = new URL(req.url).searchParams.get('filename') ?? slot;
+	return json(store.writeModuleFile(m, seatId, slot, filename, new Uint8Array(await req.arrayBuffer())));
+});
+route('DELETE', '/api/me/entry/files/:slot', (req, [slot]) => {
+	const { m, seatId } = requireSeat(req);
+	return json(store.removeModuleFile(m, seatId, slot));
+});
+
+// --- The crowd, actions, replay and media (docs/platform.md, sections 4, 5 and 8) ---
+
+route('POST', '/api/matches/:id/crowd', async (req, [id]) => {
+	const m = store.getMatch(id);
+	const { name } = await body<{ name: unknown }>(req);
+	const s = store.joinCrowd(m, name);
+	return json({ match_id: m.id, spectator_id: s.id, token: s.token, name: s.name });
+});
+route('GET', '/api/crowd/me', (req) => {
+	const token = bearer(req);
+	const found = token ? store.findSpectator(token) : null;
+	if (!found) throw fail.unauthorized('That spectator token is not known.');
+	return json({ spectator_id: found.spectator.id, name: found.spectator.name, match: store.view(found.m) });
+});
+route('POST', '/api/matches/:id/act', async (req, [id], config) => {
+	const m = store.getMatch(id);
+	const token = bearer(req);
+	let actor: store.Actor;
+	const seat = token ? store.findByToken(token) : null;
+	const spectator = token && !seat ? store.findSpectator(token) : null;
+	if (seat) {
+		if (seat.m !== m) throw fail.forbidden('That seat belongs to another match.');
+		actor = { kind: 'seat', seatId: seat.seatId };
+	} else if (spectator) {
+		if (spectator.m !== m) throw fail.forbidden('That spectator belongs to another match.');
+		actor = { kind: 'spectator', spectatorId: spectator.spectator.id };
+	} else if ((config.adminKey == null && !token) || (token != null && token === config.adminKey)) {
+		actor = { kind: 'organizer' };
+	} else {
+		throw fail.unauthorized(token ? 'That token is not known.' : 'Join the match or the crowd to act.');
+	}
+	const { action } = await body<{ action: GameAction }>(req);
+	if (!action || typeof action.type !== 'string') throw fail.badRequest('An action needs a type.');
+	if (!m.module || (m.phase !== 'running' && m.phase !== 'paused')) throw fail.conflict('No stage is running.');
+	return json({ result: m.module.act(actor, action) });
+});
+route('GET', '/api/matches/:id/replay', (_req, [id]) => {
+	const m = store.getMatch(id);
+	const text = m.phase === 'draft' ? null : replayFile(m, 'public');
+	if (!text) throw fail.notFound('This match has no replay yet.');
+	return new Response(text, { headers: { 'content-type': 'application/x-ndjson' } });
+});
+route('GET', '/api/admin/matches/:id/replay', (req, [id], config) => {
+	requireAdmin(req, config);
+	const text = replayFile(store.getMatch(id), 'admin');
+	if (!text) throw fail.notFound('This match has no replay yet.');
+	return new Response(text, { headers: { 'content-type': 'application/x-ndjson' } });
+});
+route('GET', '/api/matches/:id/media', (_req, [id]) => json(store.view(store.getMatch(id)).media));
+route('GET', '/api/matches/:id/media/:name', (req, [id, name]) => {
+	const file = store.getMatch(id).media.get(name);
+	if (!file) throw fail.notFound('No such file.');
+	const total = file.bytes.length;
+	const headers: Record<string, string> = { 'content-type': file.content_type, 'accept-ranges': 'bytes' };
+	// Video players seek with range requests.
+	const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.get('range') ?? '');
+	if (range && total > 0) {
+		const start = range[1] ? Number(range[1]) : Math.max(0, total - Number(range[2]));
+		const end = range[1] && range[2] ? Math.min(total - 1, Number(range[2])) : total - 1;
+		if (start >= total || start > end) return new Response(null, { status: 416, headers: { 'content-range': `bytes */${total}` } });
+		return new Response(new Blob([file.bytes.slice(start, end + 1) as Uint8Array<ArrayBuffer>]), {
+			status: 206,
+			headers: { ...headers, 'content-range': `bytes ${start}-${end}/${total}`, 'content-length': String(end - start + 1) }
+		});
+	}
+	return new Response(new Blob([file.bytes as Uint8Array<ArrayBuffer>]), { headers: { ...headers, 'content-length': String(total) } });
+});
+route('PUT', '/api/admin/matches/:id/media/:name', async (req, [id, name], config) => {
+	requireAdmin(req, config);
+	const m = store.getMatch(id);
+	return json(store.putMedia(m, name, new Uint8Array(await req.arrayBuffer()), req.headers.get('content-type') ?? 'application/octet-stream'));
 });
 
 route('GET', '/api/admin/session', (req, _p, config) => {
@@ -159,8 +246,19 @@ route('DELETE', '/api/admin/matches/:id/seats/:seat', (req, [id, seat], config) 
 route('PUT', '/api/admin/matches/:id/seats/:seat/entry', async (req, [id, seat], config) => {
 	requireAdmin(req, config);
 	const m = store.getMatch(id);
+	if (store.isModule(m)) return json(store.writeModuleEntry(m, seat, await body(req)));
 	await writeEntryFrom(req, m, seat);
 	return json(store.adminView(m));
+});
+route('PUT', '/api/admin/matches/:id/seats/:seat/entry/files/:slot', async (req, [id, seat, slot], config) => {
+	requireAdmin(req, config);
+	const m = store.getMatch(id);
+	const filename = new URL(req.url).searchParams.get('filename') ?? slot;
+	return json(store.writeModuleFile(m, seat, slot, filename, new Uint8Array(await req.arrayBuffer())));
+});
+route('DELETE', '/api/admin/matches/:id/seats/:seat/entry/files/:slot', (req, [id, seat, slot], config) => {
+	requireAdmin(req, config);
+	return json(store.removeModuleFile(store.getMatch(id), seat, slot));
 });
 route('POST', '/api/admin/matches/:id/actions', async (req, [id], config) => {
 	requireAdmin(req, config);

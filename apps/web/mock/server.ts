@@ -2,7 +2,8 @@
 
 import { feedHandlers, setAdminKey, type SocketData } from './feed.ts';
 import { handle } from './http.ts';
-import { setSpeed, startStage } from './runner.ts';
+import { startStage } from './runner.ts';
+import { setSpeed } from './speed.ts';
 import { setStageHooks } from './store.ts';
 
 export interface MockOptions {
@@ -21,7 +22,9 @@ export function startMock(options: MockOptions) {
 			const url = new URL(req.url);
 			const feed = /^\/api\/matches\/([^/]+)\/feed$/.exec(url.pathname);
 			if (feed && req.headers.get('upgrade')?.toLowerCase() === 'websocket') {
-				const ok = server.upgrade(req, { data: { matchId: decodeURIComponent(feed[1]), tier: null, seatId: null } });
+				const ok = server.upgrade(req, {
+					data: { matchId: decodeURIComponent(feed[1]), tier: 'public', seatId: null, spectatorId: null, seq: 0, ready: false }
+				});
 				return ok ? undefined : new Response('Upgrade failed', { status: 400 });
 			}
 			return handle(req, { adminKey: options.adminKey });

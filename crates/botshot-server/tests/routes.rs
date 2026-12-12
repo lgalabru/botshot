@@ -227,6 +227,12 @@ async fn a_fine_print_match_runs_from_creation_to_standings() {
     assert_eq!(status["runs_matches"], true);
     assert_eq!(status["admin_auth"], "open");
     assert_eq!(status["mtx_revision"].as_str().unwrap().len(), 40);
+    // The model gateway's menu: with nothing configured, only the test model, the default.
+    assert_eq!(status["models"][0]["id"], "test");
+    assert_eq!(status["models"][0]["available"], true);
+    assert_eq!(status["models"][0]["default"], true);
+    let catalog = server.ok(Method::GET, "/api/catalog", None, None).await;
+    assert_eq!(catalog["gateway_models"], status["models"]);
 
     // Settings that cannot work are refused with the reason.
     let (code, error) = server
@@ -423,6 +429,30 @@ async fn a_fine_print_match_runs_from_creation_to_standings() {
     let standings = view["standings"].as_array().unwrap();
     assert_eq!(standings[0]["rank"], 1);
     assert_eq!(standings.iter().filter(|s| s["ranked"] == true).count(), 2);
+
+    // Arena games keep a replay too: what the public feed showed, in order.
+    assert_eq!(view["has_replay"], true);
+    let (status, bytes, headers) = server
+        .raw(
+            Request::builder()
+                .uri(format!("/api/matches/{id}/replay"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers[header::CONTENT_TYPE], "application/x-ndjson");
+    let lines: Vec<Value> = std::str::from_utf8(&bytes)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(lines[0]["tier"], "public");
+    assert_eq!(
+        lines[0]["messages"].as_u64().unwrap() as usize,
+        lines.len() - 1
+    );
+    assert!(lines.iter().any(|line| line["msg"]["type"] == "tick"));
     // Heat 2 carried both prompts over.
     let carried = view["entries"]
         .as_array()

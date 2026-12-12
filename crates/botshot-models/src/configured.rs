@@ -40,6 +40,10 @@ pub struct LlmConfig {
     /// The base URL, ending in `/v1`.
     pub base_url: String,
     pub model: String,
+    /// The reasoning effort sent with every call (`BOTSHOT_LLM_MODEL=model@effort`), or `None`
+    /// to send no reasoning setting. A model that reasons by default can spend the whole output
+    /// limit thinking and return no answer; `@none` or `@low` stops that.
+    pub effort: Option<String>,
     pub auth: LlmAuth,
 }
 
@@ -64,6 +68,19 @@ impl LlmConfig {
         }
         let model = var("BOTSHOT_LLM_MODEL")
             .ok_or_else(|| "BOTSHOT_LLM_URL is set but BOTSHOT_LLM_MODEL is not".to_string())?;
+        // An optional `@effort`, as on the gateway's menu; `@default` sends none.
+        let (model, effort) = match model.trim().rsplit_once('@') {
+            Some((model, "default")) => (model.to_string(), None),
+            Some((model, effort)) if !effort.is_empty() && !model.is_empty() => {
+                (model.to_string(), Some(effort.to_string()))
+            }
+            Some(_) => {
+                return Err(format!(
+                    "BOTSHOT_LLM_MODEL {model:?} is not of the form model or model@effort"
+                ));
+            }
+            None => (model.trim().to_string(), None),
+        };
         let key = var("BOTSHOT_LLM_API_KEY");
         let auth = match (var("BOTSHOT_LLM_AUTH").as_deref(), key) {
             (None, None) => LlmAuth::None,
@@ -83,6 +100,7 @@ impl LlmConfig {
         Ok(Some(Self {
             base_url,
             model,
+            effort,
             auth,
         }))
     }
@@ -126,7 +144,10 @@ impl fmt::Debug for ConfiguredModel {
 
 impl ConfiguredModel {
     pub fn new(config: LlmConfig) -> Result<Self, String> {
+        // The same user agent as the gateway: some endpoints sit behind filters that refuse
+        // requests without one (HTTP 403).
         let client = reqwest::Client::builder()
+            .user_agent(crate::USER_AGENT)
             .build()
             .map_err(|error| format!("could not build an HTTP client: {error}"))?;
         let gcp = (config.auth == LlmAuth::Gcp).then(|| GcpTokens::new(client.clone()));
@@ -151,8 +172,9 @@ impl PromptModel for ConfiguredModel {
 
     fn describe(&self) -> Value {
         json!({
+            // Not the host: this goes into the public record, and an endpoint may be private.
             "model": self.inner.config.model,
-            "host": self.inner.config.host(),
+            "reasoning_effort": self.inner.config.effort,
             "temperature": TEMPERATURE,
             "top_p": TOP_P,
             "max_tokens": MAX_OUTPUT_TOKENS,
@@ -162,7 +184,11 @@ impl PromptModel for ConfiguredModel {
     fn call(&self, request: PromptRequest) -> CallFuture {
         let inner = self.inner.clone();
         Box::pin(async move {
-            let body = request_body(&inner.config.model, &request);
+            let body = request_body(
+                &inner.config.model,
+                inner.config.effort.as_deref(),
+                &request,
+            );
             let started = Instant::now();
             match tokio::time::timeout(request.deadline, inner.send(&body)).await {
                 Ok(outcome) => outcome.finish(body, started),
@@ -174,8 +200,8 @@ impl PromptModel for ConfiguredModel {
 
 /// The request body: fixed instructions as the system message, the team's prompt and the
 /// observation as the user message, the answer schema, the output limit and fixed sampling.
-pub(crate) fn request_body(model: &str, request: &PromptRequest) -> String {
-    json!({
+pub(crate) fn request_body(model: &str, effort: Option<&str>, request: &PromptRequest) -> String {
+    let mut body = json!({
         "model": model,
         "messages": [
             { "role": "system", "content": FIXED_INSTRUCTIONS },
@@ -190,8 +216,11 @@ pub(crate) fn request_body(model: &str, request: &PromptRequest) -> String {
         "top_p": TOP_P,
         "n": 1,
         "stream": false,
-    })
-    .to_string()
+    });
+    if let Some(effort) = effort {
+        body["reasoning"] = json!({ "effort": effort });
+    }
+    body.to_string()
 }
 
 /// What came back, before timing is attached.
@@ -341,7 +370,7 @@ fn read_response(http_status: u16, bytes: &[u8]) -> Sent {
 }
 
 /// Bearer tokens from the Google metadata server.
-struct GcpTokens {
+pub(crate) struct GcpTokens {
     client: reqwest::Client,
     url: String,
     cached: Mutex<Option<(String, Instant)>>,
@@ -351,7 +380,7 @@ struct GcpTokens {
 const REFRESH_MARGIN: Duration = Duration::from_secs(300);
 
 impl GcpTokens {
-    fn new(client: reqwest::Client) -> Self {
+    pub(crate) fn new(client: reqwest::Client) -> Self {
         // GCE_METADATA_HOST is the variable Google's own client libraries read to find the
         // metadata server somewhere other than its usual name, as an emulator does.
         let host = std::env::var("GCE_METADATA_HOST")
@@ -367,7 +396,7 @@ impl GcpTokens {
         }
     }
 
-    async fn token(&self) -> Result<String, String> {
+    pub(crate) async fn token(&self) -> Result<String, String> {
         let mut cached = self.cached.lock().await;
         if let Some((token, expires)) = cached.as_ref()
             && expires.saturating_duration_since(Instant::now()) > REFRESH_MARGIN
@@ -439,7 +468,18 @@ mod tests {
         .unwrap()
         .unwrap();
         assert_eq!(config.base_url, "https://llm.example/v1");
+        assert_eq!(config.effort, None);
         assert_eq!(config.auth, LlmAuth::Key("sk-secret".into()));
+        let effort = LlmConfig::from_vars(vars(&[
+            ("BOTSHOT_LLM_URL", "https://llm.example/v1"),
+            ("BOTSHOT_LLM_MODEL", "org/small-moe@none"),
+        ]))
+        .unwrap()
+        .unwrap();
+        assert_eq!(
+            (effort.model.as_str(), effort.effort.as_deref()),
+            ("org/small-moe", Some("none"))
+        );
         assert!(!format!("{config:?}").contains("sk-secret"));
 
         let gcp = LlmConfig::from_vars(vars(&[
@@ -482,6 +522,7 @@ mod tests {
         let config = LlmConfig {
             base_url: "https://user:pass@llm.example:8443/v1".into(),
             model: "m".into(),
+            effort: None,
             auth: LlmAuth::None,
         };
         assert_eq!(config.host(), "llm.example:8443");
@@ -499,7 +540,11 @@ mod tests {
             observation: "mark 100".into(),
             deadline: Duration::from_secs(5),
         };
-        let body: Value = serde_json::from_str(&request_body("small-moe", &request)).unwrap();
+        let body: Value = serde_json::from_str(&request_body("small-moe", None, &request)).unwrap();
+        assert!(body.get("reasoning").is_none());
+        let reasoned: Value =
+            serde_json::from_str(&request_body("small-moe", Some("none"), &request)).unwrap();
+        assert_eq!(reasoned["reasoning"]["effort"], "none");
         assert_eq!(body["messages"][0]["role"], "system");
         assert_eq!(body["messages"][0]["content"], FIXED_INSTRUCTIONS);
         let user = body["messages"][1]["content"].as_str().unwrap();
@@ -516,6 +561,7 @@ mod tests {
     #[derive(Clone, Default)]
     struct Fake {
         seen_auth: Arc<StdMutex<Vec<Option<String>>>>,
+        seen_agent: Arc<StdMutex<Vec<Option<String>>>>,
     }
 
     async fn fake_completions(
@@ -523,12 +569,14 @@ mod tests {
         headers: HeaderMap,
         body: String,
     ) -> (StatusCode, String) {
-        fake.seen_auth.lock().unwrap().push(
+        let header = |name: &str| {
             headers
-                .get("authorization")
+                .get(name)
                 .and_then(|value| value.to_str().ok())
-                .map(str::to_string),
-        );
+                .map(str::to_string)
+        };
+        fake.seen_auth.lock().unwrap().push(header("authorization"));
+        fake.seen_agent.lock().unwrap().push(header("user-agent"));
         let request: Value = serde_json::from_str(&body).unwrap();
         let user = request["messages"][1]["content"].as_str().unwrap();
         let answer = r#"{"actions":[{"type":"target","position":0.5,"urgency":"normal"}],"memo":"m","say":"s"}"#;
@@ -583,6 +631,7 @@ mod tests {
         let model = ConfiguredModel::new(LlmConfig {
             base_url: format!("http://{addr}/v1"),
             model: "small-moe".into(),
+            effort: None,
             auth: LlmAuth::Key("sk-secret".into()),
         })
         .unwrap();
@@ -613,6 +662,15 @@ mod tests {
         assert_eq!(refused.http_status, Some(400));
         assert_eq!(model.call(ask("CUT")).await.status, CallStatus::CutOff);
 
+        // Every request names botshot, so a filter that refuses requests without a user agent
+        // lets it through.
+        let agents = fake.seen_agent.lock().unwrap().clone();
+        assert_eq!(agents.len(), 4);
+        for agent in agents {
+            assert_eq!(agent.as_deref(), Some(crate::USER_AGENT));
+        }
+        assert!(crate::USER_AGENT.starts_with("botshot/"));
+
         let started = Instant::now();
         let slow = model.call(ask("SLOW")).await;
         assert_eq!(slow.status, CallStatus::Late);
@@ -631,6 +689,7 @@ mod tests {
         let model = ConfiguredModel::new(LlmConfig {
             base_url: format!("http://{addr}/v1"),
             model: "m".into(),
+            effort: None,
             auth: LlmAuth::None,
         })
         .unwrap();

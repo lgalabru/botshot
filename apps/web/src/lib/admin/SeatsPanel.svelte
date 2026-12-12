@@ -18,15 +18,19 @@
 	const uid = $props.id();
 	let name = $state('');
 	let kind = $state<'player' | 'house'>('player');
+	// Built-in entries: Stop Hunt's traders, or a module game's `GameInfo.house`.
+	const houseOptions = $derived(
+		match.game === 'stop_hunt' ? catalog.house_traders : (catalog.games.find((g) => g.id === match.game)?.house ?? [])
+	);
 	// svelte-ignore state_referenced_locally
-	let houseId = $state(catalog.house_traders[0]?.id ?? '');
+	let houseId = $state((match.game === 'stop_hunt' ? catalog.house_traders : (catalog.games.find((g) => g.id === match.game)?.house ?? []))[0]?.id ?? '');
 	let busy = $state(false);
 	let error = $state<string | null>(null);
 
 	const origin = typeof window === 'undefined' ? '' : window.location.origin;
 	// Seats can change until the first lock; the server refuses after that.
 	const seatsOpen = $derived(match.phase === 'draft' || match.phase === 'registration');
-	const canHouse = $derived(match.game === 'stop_hunt' && catalog.house_traders.length > 0);
+	const canHouse = $derived(houseOptions.length > 0);
 	const teams = $derived(match.seats.filter((s) => s.kind !== 'baseline'));
 	const baselines = $derived(match.seats.filter((s) => s.kind === 'baseline'));
 
@@ -46,7 +50,7 @@
 
 	async function add(event: SubmitEvent) {
 		event.preventDefault();
-		const label = kind === 'house' && !name.trim() ? (catalog.house_traders.find((h) => h.id === houseId)?.label ?? '') : name.trim();
+		const label = kind === 'house' && !name.trim() ? (houseOptions.find((h) => h.id === houseId)?.label ?? '') : name.trim();
 		if (!label) return;
 		const ok = await run(() =>
 			admin.addSeat(adminKey, match.id, kind === 'house' ? { name: label, kind: 'house', house_id: houseId } : { name: label, kind: 'player' })
@@ -87,7 +91,7 @@
 							{@const token = match.seat_tokens[seat.id]}
 							<tr>
 								<td><strong>{seat.name}</strong>{#if seat.eliminated}{' '}<span class="tag">out</span>{/if}</td>
-								<td class="small">{seat.kind === 'house' ? 'built-in trader' : 'team'}</td>
+								<td class="small">{seat.kind === 'house' ? (match.game === 'stop_hunt' ? 'built-in trader' : 'built-in') : 'team'}</td>
 								<td>{#if seat.has_entry}<span class="tag good"><Icon name="check" size={12} /> has entry</span>{:else}<span class="tag warn">no entry</span>{/if}</td>
 								<td class="small muted">{ago(seat.joined_at)}</td>
 								<td>
@@ -127,21 +131,21 @@
 						<label for="{uid}-kind">Kind</label>
 						<select id="{uid}-kind" bind:value={kind}>
 							<option value="player">Team (gets a sign-in link)</option>
-							<option value="house">Built-in trader</option>
+							<option value="house">{match.game === 'stop_hunt' ? 'Built-in trader' : 'Built-in entry'}</option>
 						</select>
 					</div>
 				{/if}
 				{#if kind === 'house'}
 					<div class="field">
-						<label for="{uid}-house">Trader</label>
+						<label for="{uid}-house">{match.game === 'stop_hunt' ? 'Trader' : 'Built-in'}</label>
 						<select id="{uid}-house" bind:value={houseId}>
-							{#each catalog.house_traders as h (h.id)}<option value={h.id}>{h.label}: {h.description}</option>{/each}
+							{#each houseOptions as h (h.id)}<option value={h.id}>{h.label}: {h.description}</option>{/each}
 						</select>
 					</div>
 				{/if}
 				<div class="field">
 					<label for="{uid}-name">Name{kind === 'house' ? ' (optional)' : ''}</label>
-					<input id="{uid}-name" bind:value={name} maxlength="40" placeholder={kind === 'house' ? 'Uses the trader’s name' : 'Team name'} />
+					<input id="{uid}-name" bind:value={name} maxlength="40" placeholder={kind === 'house' ? 'Uses the built-in’s name' : 'Team name'} />
 				</div>
 				<button type="submit" disabled={busy || (kind === 'player' && !name.trim())}><Icon name="plus" /> Add seat</button>
 			</div>

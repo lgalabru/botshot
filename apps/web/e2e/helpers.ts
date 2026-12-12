@@ -54,7 +54,8 @@ export async function createMatch(
 	options: { shotAs?: string; tick?: RegExp[] } = {}
 ): Promise<string> {
 	await page.getByRole('button', { name: 'New match' }).click();
-	await page.getByRole('radio', { name: new RegExp(`^${game}`) }).check();
+	// The form numbers games by their place in the design ("7. Fine Print").
+	await page.getByRole('radio', { name: new RegExp(`^(\\d+\\. )?${game}`) }).check();
 	const rehearsal = page.getByRole('group', { name: 'Start from' }).getByRole('radio', { name: PRESET }).first();
 	if (await rehearsal.count()) await rehearsal.check();
 	for (const value of ['practice', 'test']) {

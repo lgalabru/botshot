@@ -1,6 +1,7 @@
 // Words for phases and actions, and what each audience can do in each phase.
 
 import type { AdminAction, GameId, MatchView, Phase, Seat } from './api/types.ts';
+import { isArenaGame, nameOf } from './games/meta.ts';
 
 export const PHASE_LABEL: Record<Phase, string> = {
 	draft: 'Draft',
@@ -40,7 +41,7 @@ export function stageName(match: Pick<MatchView, 'stage' | 'stage_label' | 'stag
 }
 
 export function gameName(game: GameId): string {
-	return game === 'fine_print' ? 'Fine Print' : 'Stop Hunt';
+	return nameOf(game);
 }
 
 export function isLivePhase(phase: Phase): boolean {
@@ -56,7 +57,7 @@ export function entriesOpen(match: Pick<MatchView, 'phase' | 'game' | 'results' 
 /** One line telling a player where the match is and what they can do. */
 export function playerGuidance(match: MatchView, seat: Seat | null): string {
 	const stage = stageName(match, false);
-	const entry = match.game === 'fine_print' ? 'prompt' : 'model';
+	const entry = match.game === 'fine_print' ? 'prompt' : match.game === 'stop_hunt' ? 'model' : 'entry';
 	switch (match.phase) {
 		case 'draft':
 			return 'The organizer is still setting this match up.';
@@ -67,10 +68,14 @@ export function playerGuidance(match: MatchView, seat: Seat | null): string {
 		case 'locked':
 			return `Entries are locked. ${stage} starts when the organizer starts it.`;
 		case 'running':
+			if (!isArenaGame(match.game) && !seat?.eliminated) return `${stage} is live. Play from the Live tab.`;
 			return seat?.eliminated ? `You are out of the bracket. ${stage} is live.` : `${stage} is live. Entries are frozen until it ends.`;
 		case 'paused':
 			return `${stage} is paused by the organizer.`;
 		case 'intermission':
+			if (!isArenaGame(match.game)) {
+				return seat?.eliminated ? 'You are out. The match goes on without you; watch it live.' : `You are through. ${stage} is next; you may change your entry until it locks.`;
+			}
 			return match.game === 'fine_print'
 				? `${stage} is next. You may post a rewrite now; if you post nothing your prompt carries over.`
 				: seat?.eliminated

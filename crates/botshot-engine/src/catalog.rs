@@ -4,6 +4,8 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use botshot_kit::offline::OfflineModels;
+use botshot_kit::{Env, Game};
 use botshot_models::answer::{FIXED_INSTRUCTIONS, answer_schema};
 use botshot_models::{ModelKind, PromptModel, TestModel};
 use botshot_proto::arena::{ArenaFactory, MarketKind, ScenarioInfo};
@@ -13,8 +15,8 @@ use botshot_proto::policy::{
 };
 
 use crate::api::{
-    Catalog, FinePrintCatalog, MarketInfo, ModelInfo, ObservationField, SampleInfo,
-    StopHuntCatalog, TensorDirection, TensorInfo,
+    Catalog, FinePrintCatalog, GameId, GameInfo, GatewayModel, MarketInfo, ModelInfo,
+    ObservationField, SampleInfo, StopHuntCatalog, TensorDirection, TensorInfo,
 };
 use crate::{fine_print, stop_hunt, trader};
 
@@ -48,6 +50,9 @@ pub struct Registry {
     configured: Result<Arc<dyn PromptModel>, String>,
     test_model: Arc<dyn PromptModel>,
     traders: Option<Arc<dyn TraderLoader>>,
+    /// The module games this server runs, and what they are given.
+    modules: Vec<Arc<dyn Game>>,
+    env: Env,
 }
 
 impl Registry {
@@ -69,7 +74,44 @@ impl Registry {
             configured,
             test_model: Arc::new(TestModel),
             traders,
+            modules: Vec::new(),
+            env: Env {
+                models: Arc::new(OfflineModels::new()),
+                loader: None,
+                data_dir: None,
+            },
         }
+    }
+
+    /// Adds the module games, and the environment they are given: the model gateway, the
+    /// model runner, the data directory.
+    pub fn with_modules(mut self, games: Vec<Arc<dyn Game>>, env: Env) -> Self {
+        self.modules = games;
+        self.env = env;
+        self
+    }
+
+    /// The module game with this id, if this server has it.
+    pub fn module(&self, id: GameId) -> Option<&Arc<dyn Game>> {
+        self.modules.iter().find(|game| game.id() == id)
+    }
+
+    pub fn env(&self) -> &Env {
+        &self.env
+    }
+
+    /// Whether this server can run the game: the two arena games always, module games when
+    /// they are registered.
+    pub fn has_game(&self, id: GameId) -> bool {
+        matches!(id, GameId::FinePrint | GameId::StopHunt) || self.module(id).is_some()
+    }
+
+    /// Every game this server has, in their `Games.md` order.
+    pub fn games(&self) -> Vec<GameInfo> {
+        let mut games = vec![fine_print::game_info(self), stop_hunt::game_info(self)];
+        games.extend(self.modules.iter().map(|game| game.info(&self.env)));
+        games.sort_by_key(|game| (game.number == 0, game.number));
+        games
     }
 
     fn market(&self, kind: MarketKind) -> Option<&Market> {
@@ -189,9 +231,10 @@ impl Registry {
             .map(|loader| loader.samples())
             .unwrap_or_default();
         Catalog {
-            games: vec![fine_print::game_info(self), stop_hunt::game_info(self)],
+            games: self.games(),
             markets: self.markets(),
             models: self.models(),
+            gateway_models: GatewayModel::menu(self.env.models.as_ref()),
             house_traders: trader::house_traders(),
             fine_print: FinePrintCatalog {
                 fixed_instructions: FIXED_INSTRUCTIONS.into(),
