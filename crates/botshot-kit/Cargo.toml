@@ -10,6 +10,8 @@ publish.workspace = true
 testing = []
 
 [dependencies]
+# For `Layout`, the shapes a model file is held to, shared with the runner.
+botshot-proto = { path = "../botshot-proto" }
 serde.workspace = true
 serde_json.workspace = true
 sha2 = "0.10"
