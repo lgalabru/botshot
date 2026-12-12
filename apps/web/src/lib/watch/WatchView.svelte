@@ -37,6 +37,8 @@
 	const params = $derived(page.url.searchParams);
 	const broadcast = $derived(params.get('broadcast') === '1');
 	const deep = replayParams(page.url.searchParams);
+	// A replay's header names the round being played, not the one the match ended on.
+	let replayedAt = $state<MatchView | null>(null);
 
 	async function load() {
 		error = null;
@@ -121,12 +123,12 @@
 			</div>
 			<div class="right">
 				{#if deep.replay}<span class="tag info">REPLAY</span>{:else if match.phase === 'paused'}<span class="onair held">PAUSED</span>{:else if isLivePhase(match.phase)}<span class="onair">LIVE</span>{:else}<PhaseBadge phase={match.phase} />{/if}
-				<span class="stage">{stageName(match)}</span>
+				<span class="stage">{stageName(deep.replay && replayedAt ? replayedAt : match)}</span>
 			</div>
 		</header>
 		<div class="bstage">
 			{#if deep.replay && match.has_replay}
-				<ReplayPlayer {match} {game} start={deep.t} speed={deep.speed} autoplay broadcast />
+				<ReplayPlayer {match} {game} start={deep.t} speed={deep.speed} autoplay broadcast bind:at={replayedAt} />
 			{:else if feed}
 				<LiveView {feed} {match} {game} broadcast showStatus={false} {act} />
 			{/if}
@@ -147,7 +149,7 @@
 			<div class="row">
 				{#if feed && shown === 'live'}<FeedBadge status={feed.status} problem={feed.problem} />{/if}
 				<PhaseBadge phase={match.phase} large />
-				<span class="small">{stageName(match)}</span>
+				<span class="small">{stageName(shown === 'replay' && replayedAt ? replayedAt : match)}</span>
 			</div>
 		</header>
 		{#if game?.crowd}
@@ -157,7 +159,7 @@
 			{#if shown === 'live' && feed}
 				<LiveView {feed} {match} {game} {act} showStatus={false} />
 			{:else if shown === 'replay'}
-				<ReplayPlayer {match} {game} {organizer} adminKey={getAdminKey()} start={deep.t} speed={deep.speed} autoplay={deep.autoplay} adminTier={deep.admin} />
+				<ReplayPlayer {match} {game} {organizer} adminKey={getAdminKey()} start={deep.t} speed={deep.speed} autoplay={deep.autoplay} adminTier={deep.admin} bind:at={replayedAt} />
 			{:else if shown === 'recording'}
 				<MediaPanel {matchId} media={match.media} />
 			{:else if ui}

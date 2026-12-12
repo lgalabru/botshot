@@ -259,12 +259,15 @@ one with a fake clock and scripted actions); it gives a running stage:
 | Publishing | `ctx.doc()`: `set_public`, `set_seat`, `set_spectator`, `set_admin`, `append(series, point)`, `event(DocEventDraft)`; `ctx.publish()` sends what changed, at most every 100 ms of show clock (a call sooner leaves the changes for the next call; what is left when the stage ends is published then) |
 | The record | `ctx.record(kind, body, visibility)`: a `game` frame. Every document event is recorded by the kit as a `doc_event` game frame; model calls by the host. Visibility `spectator` and `admin` are recorded at the record's `referee` visibility |
 | Models | `ctx.models()`: the gateway below. Calls are recorded with their bytes, usage and cost |
-| Player models | `ctx.loader()`: loads an ONNX file as a pure function, as the Stop Hunt runner does |
+| Player models | `ctx.loader()`: loads an ONNX file as a pure function, as the Stop Hunt runner does. `Loader::qualify(bytes, deadline)` runs the runner's fixed 300-call qualification and says what it measured or why the file fails, so an entry check can hold a file to a deadline. `Policy::call` fails with a `PolicyError`: `Late`, `Invalid` or `Failed`, which a game charges differently |
 
 Shared tools in the kit, used by more than one game: `Ledger` (integer balances, named
-transfers, a conservation check), `BlindClock` (a level that doubles on the show clock and can be
+transfers, a conservation check; `Ledger::batch` applies a list of transfers all or none, each
+checked against balances as they would stand), `BlindClock` (a level that doubles on the show clock and can be
 brought forward), `Commitment` (commit to a salted value, open it later, both recorded),
-`ChatRoom` (length caps, rate limits, text cleaned for the screen).
+`ChatRoom` (length caps, rate limits, text cleaned for the screen; `chat::defang` strips code
+fences, template tokens and role markers from a rival's or a spectator's text before it reaches a
+prompt, run before `chat::clean`).
 
 Where the host's behaviour is a choice the sections above leave open: the document of the last
 stage stays in the snapshot until the next stage starts (a voided stage clears it); `has_replay`
@@ -340,6 +343,8 @@ cannot host because they need many accounts in one market.
   `charge` (unchecked: a fee owed whatever the payer holds, which may take it below zero).
 - The tape is every trade with both account ids: the ledger that Paper Trail's models read.
 - The same seed and the same actions in the same order give the same tape.
+- `equity_units(account)` is equity as an exact integer of hundred-millionths (each position at
+  its mark rounded to whole units per lot), for games whose scores must never drift.
 
 ## 12. The web seam
 

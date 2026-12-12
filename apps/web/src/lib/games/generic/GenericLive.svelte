@@ -76,7 +76,7 @@
 		</aside>
 	</div>
 
-	<Ticker items={timeline} mode="crawl" label="Latest" tag={replay ? 'REPLAY' : 'LIVE'} />
+	<Ticker items={timeline} mode="crawl" label="Latest" tag={replay ? 'REPLAY' : match.phase === 'paused' ? 'PAUSED' : 'LIVE'} />
 	<Moments events={doc.events} stage={doc.stage} seatName={name} />
 </div>
 

@@ -13,6 +13,7 @@ pub mod earnings_call;
 #[cfg(feature = "sandbox")]
 pub mod sandbox;
 pub mod table_stakes;
+pub mod the_pit;
 
 /// Every module game this build has. The server registers exactly these.
 // One line per game, each behind its feature, so a build without any is still valid.
@@ -23,6 +24,7 @@ pub fn games() -> Vec<Arc<dyn Game>> {
     games.push(Arc::new(burn_rate::BurnRate));
     games.push(Arc::new(earnings_call::EarningsCall));
     games.push(Arc::new(table_stakes::TableStakes));
+    games.push(Arc::new(the_pit::ThePit));
     #[cfg(feature = "sandbox")]
     games.push(Arc::new(sandbox::CoinToss));
     games
