@@ -189,6 +189,7 @@ pub(crate) fn spec() -> EntrySpec {
             help: "How your analyst questions, reads dodges, bids and sizes.".into(),
             max_bytes: BRIEF_BYTES as u32,
             placeholder: "Ask about cash and inventory…".into(),
+            house_text: None,
         }),
         options: options_form(),
         files: Vec::new(),
