@@ -234,6 +234,7 @@ impl Game for CoinToss {
                     max_bytes: NOTES_BYTES,
                     required: false,
                     accept: ".txt,text/plain".into(),
+                    live: false,
                 }],
                 rewrite_between_stages: true,
                 public: false,

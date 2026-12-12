@@ -23,9 +23,13 @@ use std::sync::{Arc, Mutex};
 
 use serde_json::Value;
 
-use crate::ctx::{ActResult, Actor, Flow, Host, Incoming, Spectator, StageCtx, StageSetup};
+use crate::ctx::{
+    ActResult, Actor, Flow, Host, Incoming, Spectator, StageCtx, StageSetup, upload_action,
+};
 use crate::doc::{DocPatch, DocState, Viewer, Visibility};
-use crate::game::{EntryCheck, EntryDraft, Env, Game, Loader, SeatBrief, StageEnd, StageResult};
+use crate::game::{
+    EntryCheck, EntryDraft, Env, FileData, Game, Loader, SeatBrief, StageEnd, StageResult,
+};
 use crate::models::Models;
 use crate::offline::OfflineModels;
 use crate::recorded::{RecordedModels, call_body};
@@ -116,6 +120,7 @@ pub struct MatchRun {
 
 enum Scripted {
     Act(Actor, Value),
+    Upload(Actor, Option<String>, FileData),
     Join(String),
     Cancel,
     Pause,
@@ -244,6 +249,28 @@ impl TestMatch {
             stage,
             at_ms,
             what: Scripted::Act(actor, action),
+        });
+        self
+    }
+
+    /// A live slot's file sent during `stage` at `at_ms`, as the server's upload route hands
+    /// it to the stage: an `upload` action carrying the file. `actor` is the seat that sent it;
+    /// for an organizer's upload use [`TestMatch::upload_for`].
+    pub fn upload_at(mut self, stage: u32, at_ms: u64, actor: Actor, file: FileData) -> Self {
+        self.cues.push(Cue {
+            stage,
+            at_ms,
+            what: Scripted::Upload(actor, None, file),
+        });
+        self
+    }
+
+    /// An organizer's upload for `seat_id`.
+    pub fn upload_for(mut self, stage: u32, at_ms: u64, seat_id: &str, file: FileData) -> Self {
+        self.cues.push(Cue {
+            stage,
+            at_ms,
+            what: Scripted::Upload(Actor::Organizer, Some(seat_id.into()), file),
         });
         self
     }
@@ -448,6 +475,9 @@ impl TestMatch {
 fn clone_scripted(what: &Scripted) -> Scripted {
     match what {
         Scripted::Act(actor, action) => Scripted::Act(actor.clone(), action.clone()),
+        Scripted::Upload(actor, seat, file) => {
+            Scripted::Upload(actor.clone(), seat.clone(), file.clone())
+        }
         Scripted::Join(name) => Scripted::Join(name.clone()),
         Scripted::Cancel => Scripted::Cancel,
         Scripted::Pause => Scripted::Pause,
@@ -522,6 +552,27 @@ impl Host for TestHost {
                             result,
                         });
                     }));
+                    if wake_on_action {
+                        return Flow::Go;
+                    }
+                }
+                Scripted::Upload(actor, seat, file) => {
+                    let captured = self.captured.clone();
+                    let who = actor.clone();
+                    let what = upload_action(seat.as_deref(), &file);
+                    self.inbox.push(Incoming::upload(
+                        actor,
+                        seat.as_deref(),
+                        file,
+                        move |result| {
+                            lock(&captured).replies.push(Replied {
+                                at_ms: at,
+                                actor: who,
+                                action: what,
+                                result,
+                            });
+                        },
+                    ));
                     if wake_on_action {
                         return Flow::Go;
                     }
@@ -651,5 +702,83 @@ mod tests {
             .run();
         assert_eq!(run.results[0].summary, json!([0, 1, 2, 3]));
         assert_eq!(run.stages[0].clock_ms, 4_000);
+    }
+
+    /// Answers each upload with what it carried, and drops an action that has no file.
+    struct Inbox;
+
+    impl Game for Inbox {
+        fn id(&self) -> GameId {
+            GameId::Sandbox
+        }
+
+        fn info(&self, env: &Env) -> GameInfo {
+            Waiter.info(env)
+        }
+
+        fn settings(&self, raw: &Settings, _env: &Env) -> Result<Settings, String> {
+            Ok(raw.clone())
+        }
+
+        fn stage_count(&self, _settings: &Settings, _seats: usize) -> u32 {
+            1
+        }
+
+        fn check_entry(&self, _: &Settings, _: &EntryDraft, _: &Env) -> EntryCheck {
+            EntryCheck::passed("")
+        }
+
+        fn blockers(&self, _: &Settings, _: &[SeatBrief]) -> Vec<String> {
+            Vec::new()
+        }
+
+        fn run_stage(&self, ctx: &mut StageCtx) -> StageEnd {
+            while ctx.wait_until(5_000) == Flow::Go && ctx.clock_ms() < 5_000 {
+                for incoming in ctx.actions() {
+                    let Some(file) = incoming.file().cloned() else {
+                        continue;
+                    };
+                    let bytes = file.bytes().map(|b| b.len()).unwrap_or(0);
+                    let answer = json!({"action": incoming.action, "read": bytes,
+                                        "actor": incoming.actor});
+                    incoming.ok(answer);
+                }
+            }
+            StageEnd::default()
+        }
+
+        fn standings(&self, _: &Settings, _: &[SeatBrief], _: &[StageResult]) -> Vec<Standing> {
+            Vec::new()
+        }
+    }
+
+    #[test]
+    fn an_upload_reaches_the_stage_with_its_file() {
+        let file = FileData::from_bytes("model", "m.onnx", b"twelve bytes".to_vec());
+        let run = TestMatch::new(Inbox)
+            .upload_at(0, 1_000, Actor::Seat("s1".into()), file.clone())
+            .upload_for(0, 2_000, "s2", file.clone())
+            .act(
+                0,
+                3_000,
+                Actor::Seat("s1".into()),
+                json!({"type": "upload"}),
+            )
+            .run();
+        let stage = &run.stages[0];
+        let first = stage.reply(0).as_ref().unwrap();
+        assert_eq!(first["read"], 12);
+        assert_eq!(
+            first["action"],
+            json!({"type": "upload", "slot": "model", "filename": "m.onnx", "bytes": 12,
+                   "digest": file.digest})
+        );
+        let second = stage.reply(1).as_ref().unwrap();
+        assert_eq!(second["action"]["seat_id"], "s2");
+        assert_eq!(second["actor"], json!({"kind": "organizer"}));
+        assert!(
+            stage.reply(2).is_err(),
+            "an action that only says upload carries no file"
+        );
     }
 }

@@ -61,7 +61,8 @@ interface EntrySpec {
   rewrite_between_stages: boolean;
   public: boolean;             // true: every posted entry is public at once. false: public when the match ends
 }
-interface FileSlot { slot: string; label: string; help: string; max_bytes: number; required: boolean; accept: string }
+interface FileSlot { slot: string; label: string; help: string; max_bytes: number; required: boolean; accept: string;
+                   live: boolean }      // true: also sent while a stage runs (section 5)
 interface CrowdSpec { summary: string; start_balance: number | null }
 interface HouseOption { id: string; label: string; description: string }
 ```
@@ -135,6 +136,22 @@ refused with `401` in every mode, an open server included; only a request with n
 is checked as the organizer's. The feed's hello follows the same rule.
 The host hands the action to the running stage and waits up to two seconds for the game's answer.
 With no stage running it answers `409`. Each game's page in `docs/games/` lists its actions.
+
+**Live uploads.** A file slot with `live: true` also takes a file while a stage runs, as often as
+the game allows:
+
+| Route | Body | Returns |
+| --- | --- | --- |
+| `PUT /api/matches/{id}/uploads/{slot}?filename=…` with a seat token | the file's bytes | `200 { "result": <json> }` |
+| `PUT /api/admin/matches/{id}/seats/{seat}/uploads/{slot}?filename=…` | the file's bytes | the same |
+
+The host refuses before reading the body when no stage is running or it is paused (`409`), the
+slot is not live (`400`), or the slot or seat does not exist (`404`); a body over the slot's
+`max_bytes` is `413`, an empty one `400`. Otherwise it stores the file by its digest beside the
+match and hands the stage an action of type `upload`, `{ type: 'upload', slot, filename, bytes,
+digest }` (an organizer's also names `seat_id`), whose `Incoming::file()` is the file. The game's
+answer is the reply, and both are recorded like any action. The kit's test host scripts one with
+`upload_at` (a seat's) or `upload_for` (an organizer's).
 
 ## 6. The live document and the `doc` feed
 

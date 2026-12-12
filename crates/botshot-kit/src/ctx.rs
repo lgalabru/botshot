@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::doc::{DocPatch, DocWriter, Visibility};
-use crate::game::{Loader, SeatBrief};
+use crate::game::{FileData, Loader, SeatBrief};
 use crate::models::Models;
 use crate::rng::Rng;
 use crate::wire::{ErrorCode, Settings};
@@ -52,6 +52,8 @@ pub struct Incoming {
     pub actor: Actor,
     /// The action as sent: `{ "type": "<name>", … }`.
     pub action: Value,
+    /// The file of an `upload`: a live slot's file sent while the stage runs.
+    file: Option<FileData>,
     reply: Option<ReplyFn>,
 }
 
@@ -64,8 +66,31 @@ impl Incoming {
         Self {
             actor,
             action,
+            file: None,
             reply: Some(Box::new(reply)),
         }
+    }
+
+    /// A live slot's file, sent while the stage runs: an action of type `upload`,
+    /// `{ type: "upload", slot, filename, bytes, digest }`, with the file at
+    /// [`Incoming::file`]. An organizer's upload names the seat it is for in `seat_id`.
+    pub fn upload(
+        actor: Actor,
+        seat_id: Option<&str>,
+        file: FileData,
+        reply: impl FnOnce(ActResult) + Send + 'static,
+    ) -> Self {
+        Self {
+            actor,
+            action: upload_action(seat_id, &file),
+            file: Some(file),
+            reply: Some(Box::new(reply)),
+        }
+    }
+
+    /// The file an `upload` carries; `None` for every other action.
+    pub fn file(&self) -> Option<&FileData> {
+        self.file.as_ref()
     }
 
     /// The action's `type`.
@@ -110,6 +135,18 @@ impl std::fmt::Debug for Incoming {
             .field("action", &self.action)
             .finish()
     }
+}
+
+/// The JSON an `upload` action carries: everything about the file but its bytes.
+pub fn upload_action(seat_id: Option<&str>, file: &FileData) -> Value {
+    let mut action = serde_json::json!({
+        "type": "upload", "slot": file.slot, "filename": file.filename,
+        "bytes": file.size, "digest": file.digest,
+    });
+    if let Some(seat_id) = seat_id {
+        action["seat_id"] = Value::from(seat_id);
+    }
+    action
 }
 
 /// Somebody in the crowd.
