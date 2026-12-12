@@ -161,6 +161,8 @@ impl Stage {
             "round": self.round, "rounds": self.rules.rounds,
             "beat": self.beat, "beats": self.rules.beats,
             "commitment": self.commitment.as_ref().map_or(String::new(), |c| c.0.digest.clone()),
+            // Null until the solution is shown: the check means nothing before the opening.
+            "seal_checked": if self.revealed { self.seal_holds() } else { None },
             "kinds": kinds,
             "seats": self.seats_json(),
             "offers": self.offers_json(),

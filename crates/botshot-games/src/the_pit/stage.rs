@@ -1393,6 +1393,13 @@ impl Stage {
         self.set_phase(ctx, Phase::Reveal, Some(until));
     }
 
+    /// Whether the opened deal hashes back to the seal published before the first beat.
+    /// `None` until the round has a deal.
+    pub(super) fn seal_holds(&self) -> Option<bool> {
+        let (commitment, opening) = self.commitment.as_ref()?;
+        Some(opening.clone().open(commitment).is_ok())
+    }
+
     fn open_deal(&mut self, ctx: &mut StageCtx) {
         let Some((commitment, opening)) = &self.commitment else {
             return;
@@ -1401,7 +1408,7 @@ impl Stage {
             "pit.deal_open",
             json!({"round": self.round, "salt": opening.salt, "value": opening.value,
                    "commitment": commitment.digest,
-                   "verified": opening.clone().open(commitment).is_ok()}),
+                   "verified": self.seal_holds().unwrap_or(false)}),
             Visibility::Public,
         );
     }

@@ -175,6 +175,7 @@ export function readPublic(pub: Json): PitPublic {
 		beat: numOrNull(p.beat),
 		beats: num(p.beats, 1),
 		commitment: str(p.commitment),
+		seal_checked: typeof p.seal_checked === 'boolean' ? p.seal_checked : null,
 		kinds: list(p.kinds, (v): KindInfo | null => {
 			const k = obj(v);
 			return typeof k.id === 'string' ? { id: k.id, label: str(k.label, k.id), color: str(k.color, '#888'), supply: num(k.supply) } : null;
@@ -763,6 +764,8 @@ export interface StoryLine {
  *  reveal and where the pot went, in order. */
 export function roundStory(events: DocEvent[], beatMs: number): StoryLine[] {
 	const out: StoryLine[] = [];
+	// One lie can be followed by several deals; the story tells it once, at the first.
+	const told = new Set<string>();
 	events.forEach((e, i) => {
 		const d = obj(e.data);
 		const line = (tone: StoryLine['tone'], text: string, seat: string | null = e.seat_id) => out.push({ id: e.id, at_ms: e.at_ms, tone, text, seat });
@@ -775,7 +778,11 @@ export function roundStory(events: DocEvent[], beatMs: number): StoryLine[] {
 				break;
 			case 'deal': {
 				const paid = bluffPaid(events, i, beatMs);
-				if (paid) line('bad', `A bluff paid: ${paid.text ? `“${paid.text}”, then ` : ''}${e.text}`, paid.seat);
+				const lie = paid ? `${paid.seat}|${paid.kind}|${paid.text}` : '';
+				if (paid && !told.has(lie)) {
+					told.add(lie);
+					line('bad', `A bluff paid: ${paid.text ? `“${paid.text}”, then ` : ''}${e.text}`, paid.seat);
+				}
 				break;
 			}
 			case 'ruling':
@@ -829,6 +836,16 @@ export function revealEdges(solution: Swap[], deals: Deal[]): RevealEdge[] {
 		out.set(k, e);
 	}
 	return [...out.values()];
+}
+
+/**
+ * What to say about the seal once the deal is opened. An older recording has no check in its
+ * document, so it only says the deal was opened.
+ */
+export function sealWords(checked: boolean | null): { text: string; ok: boolean } {
+	if (checked === true) return { text: 'opened and checked', ok: true };
+	if (checked === false) return { text: 'does not match the seal', ok: false };
+	return { text: 'opened', ok: true };
 }
 
 // --- The crowd's controls ---
@@ -951,6 +968,7 @@ export function readSummary(summary: Json): ResultSummary {
 		round: num(s.round, 1),
 		voided: s.voided === true,
 		commitment: strOrNull(s.commitment),
+		seal_checked: typeof s.seal_checked === 'boolean' ? s.seal_checked : null,
 		plan_swaps: num(s.plan_swaps),
 		deals: num(s.deals),
 		units_moved: num(s.units_moved),

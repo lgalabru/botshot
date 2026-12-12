@@ -144,6 +144,7 @@ pub(super) fn end(stage: &Stage) -> StageEnd {
     let summary = json!({
         "round": stage.round,
         "commitment": stage.commitment.as_ref().map(|c| c.0.digest.clone()),
+        "seal_checked": stage.seal_holds(),
         "plan_swaps": stage.plan.len(),
         "deals": book.deals.len(),
         "units_moved": units_moved,

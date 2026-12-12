@@ -8,7 +8,7 @@
 	import { seatColor } from '../../show/seats.ts';
 	import TokenBag from './TokenBag.svelte';
 	import type { PitPublic } from './types.ts';
-	import { doneCount, revealEdges, ringPoints } from './view.ts';
+	import { doneCount, revealEdges, ringPoints, sealWords } from './view.ts';
 
 	let { pub, seatName }: { pub: PitPublic; seatName: (id: string | null) => string } = $props();
 
@@ -35,7 +35,7 @@
 	<header>
 		<div class="title">
 			<div class="kicker">The dealer's solution</div>
-			<p class="seal">Sealed before the first beat as <code title={pub.commitment}>{shortHash(pub.commitment, 10)}</code> and opened now: swaps that complete every target.</p>
+			<p class="seal">Sealed before the first beat as <code title={pub.commitment}>{shortHash(pub.commitment, 10)}</code> and {sealWords(pub.seal_checked).text} now: swaps that complete every target.</p>
 		</div>
 		<dl>
 			<div><dt>Planned swaps</dt><dd class="num">{planned.length}</dd></div>

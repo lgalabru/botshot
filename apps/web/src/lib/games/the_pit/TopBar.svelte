@@ -6,7 +6,7 @@
 	import Countdown from '../../show/Countdown.svelte';
 	import TickNumber from '../../show/TickNumber.svelte';
 	import type { PitPublic } from './types.ts';
-	import { chips, doneCount, type BeatClock } from './view.ts';
+	import { chips, doneCount, sealWords, type BeatClock } from './view.ts';
 
 	let {
 		pub,
@@ -85,7 +85,7 @@
 		</div>
 		<div class="seal" title="The dealer sealed bags, targets and a solution before the first beat: {pub.commitment}">
 			<dt>Sealed</dt>
-			<dd><code>{pub.commitment ? shortHash(pub.commitment, 6) : '—'}</code>{#if pub.solution}<span class="opened">opened</span>{/if}</dd>
+			<dd><code>{pub.commitment ? shortHash(pub.commitment, 6) : '—'}</code>{#if pub.solution}{@const seal = sealWords(pub.seal_checked)}<span class={['opened', { bad: !seal.ok }]}>{seal.text}</span>{/if}</dd>
 		</div>
 		<div class="pot">
 			<dt>Pot</dt>
@@ -278,6 +278,10 @@
 		font-weight: 800;
 		color: var(--up);
 		text-transform: uppercase;
+		white-space: nowrap;
+	}
+	.opened.bad {
+		color: var(--down);
 	}
 	.pot b {
 		color: var(--gold);

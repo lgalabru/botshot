@@ -145,6 +145,8 @@ export interface PitPublic {
 	beat: number | null;
 	beats: number;
 	commitment: string;
+	/** After the reveal: whether the opened deal matches the seal. Null before it. */
+	seal_checked: boolean | null;
 	kinds: KindInfo[];
 	/** Seat order, fixed for the match. */
 	seats: PitSeat[];
@@ -273,6 +275,7 @@ export interface ResultSummary {
 	round: number;
 	voided: boolean;
 	commitment: string | null;
+	seal_checked: boolean | null;
 	plan_swaps: number;
 	deals: number;
 	units_moved: number;

@@ -26,6 +26,7 @@ import {
 	resultWords,
 	revealEdges,
 	ringPoints,
+	sealWords,
 	roomItems,
 	roundLines,
 	roundStory,
@@ -290,6 +291,12 @@ describe('moments', () => {
 		expect(s.map((x) => x.tone)).toEqual(['bad', 'good', 'gold']);
 		expect(s[0].text).toBe('A bluff paid: “Need onyx? No.”, then s1 takes #3.');
 	});
+
+	test('one lie followed by two deals is told once', () => {
+		const lieOnyx = ev(1, 1000, 'chat', { from: 's1', text: 'Need onyx? No.', bluff: true, claims: [{ about: 'need', kind: 'onyx', count: 1, honest: false }] });
+		const s = roundStory([lieOnyx, trade, { ...trade, id: trade.id + 1, at_ms: trade.at_ms + 200 }], 1000);
+		expect(s.filter((x) => x.tone === 'bad')).toHaveLength(1);
+	});
 });
 
 describe('the reveal', () => {
@@ -308,6 +315,21 @@ describe('the reveal', () => {
 			['s3', 's4', true, 0],
 			['s1', 's3', false, 1]
 		]);
+	});
+});
+
+describe('the seal', () => {
+	test('the document says whether the opened deal matches it', () => {
+		expect(readPublic({ commitment: 'ab12', seal_checked: true } as Json).seal_checked).toBe(true);
+		expect(readPublic({ commitment: 'ab12', seal_checked: null } as Json).seal_checked).toBeNull();
+		// A recording made before the field existed.
+		expect(readPublic({ commitment: 'ab12' } as Json).seal_checked).toBeNull();
+	});
+
+	test('words for each outcome', () => {
+		expect(sealWords(true)).toEqual({ text: 'opened and checked', ok: true });
+		expect(sealWords(false).ok).toBe(false);
+		expect(sealWords(null).text).toBe('opened');
 	});
 });
 

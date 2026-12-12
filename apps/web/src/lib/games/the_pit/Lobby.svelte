@@ -46,7 +46,7 @@
 
 	<div class="cols">
 		<section class="panel">
-			<h3>In the pit <span class="muted">{seats.length} of {game?.seats.max ?? 12} seats · {game?.seats.min ?? 4} needed</span></h3>
+			<h3>In the pit <span class="muted">{seats.length} of {game?.seats.max ?? 12} seats · at least {game?.seats.min ?? 4} to play</span></h3>
 			<ul class={['seats', { many: seats.length > 8 }]}>
 				{#each seats as s (s.id)}
 					<li style:--c={seatColor(s.id)}>

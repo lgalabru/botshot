@@ -1,6 +1,8 @@
 # The Pit
 
-**Status: design.** Format 4 of [Games.md](../../Games.md#4-the-pit), built as a module game on the
+**Status: built**: the rules (`crates/botshot-games/src/the_pit/`), the screens
+(`apps/web/src/lib/games/the_pit/`) and the harness scenario (`apps/harness/src/games/the_pit.ts`).
+Format 4 of [Games.md](../../Games.md#4-the-pit), built as a module game on the
 [platform contract](../platform.md). Numbers are starting values for rehearsal; keys, fields, kinds
 and event names are fixed.
 
@@ -289,6 +291,7 @@ interface PitPublic {
   board: { seat_id: string; rank: number; value: number; label: string; delta?: number;
            status: 'in' | 'out' | 'winner' }[];          // value: match points; delta: this round's
   round: number; rounds: number; beat: number | null; beats: number; commitment: string;
+  seal_checked: boolean | null;                          // after the reveal: the opened deal matches the seal
   kinds: { id: Kind; label: string; color: string; supply: number }[];
   seats: PitSeat[]; offers: Offer[]; deals: Deal[]; room: RoomLine[];   // open oldest first; this round; last 60
   solution: { a: string; b: string; a_gives: Bag; b_gives: Bag }[] | null;   // the plan, at reveal
@@ -342,7 +345,7 @@ interface PitAdmin { plan: { a: string; b: string; a_gives: Bag; b_gives: Bag }[
 One stage per round. Row: `score` = round points; `rank` by the round's tie-breaks; `headline`
 `Complete in beat 8 · 115 pts · 3 deals` or `2 short · 42 pts · 1 deal`; `detail`: `{ gained,
 supplied, done, early, done_beat, missing_end, deals, offers, accepts, refused, claims, bluffs,
-calls, late, invalid, tokens, cost_usd }`. `summary`: `{ round, commitment, plan_swaps, deals,
+calls, late, invalid, tokens, cost_usd }`. `summary`: `{ round, commitment, seal_checked, plan_swaps, deals,
 units_moved, done, bluffs, order_like, winner, ended_by: 'beats' | 'all_done' | 'stall' |
 'organizer', tiebreak, crowd: { posts, paid, backers, pot_paid, carried } }` (`tiebreak`: each
 seat's draw, which the standings reuse); a void round's is `{ round, voided: true }`. Carry

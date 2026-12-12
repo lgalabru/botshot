@@ -10,7 +10,7 @@
 	import SeatBadge from '../../show/SeatBadge.svelte';
 	import { seatColor } from '../../show/seats.ts';
 	import type { ResultsProps } from '../types.ts';
-	import { chips, ENDED_WORDS, matchTotals, plural, readSummary } from './view.ts';
+	import { chips, ENDED_WORDS, matchTotals, plural, readSummary, sealWords } from './view.ts';
 
 	let { match, mySeatId = null, download = null }: ResultsProps = $props();
 
@@ -135,7 +135,7 @@
 									<td class="r num">{s.order_like}</td>
 									<td class="r num">{s.crowd.posts} · {chips(s.crowd.paid)}</td>
 									<td class="r num">{s.crowd.pot_paid ? `${chips(s.crowd.pot_paid)} to ${plural(s.crowd.backers, 'backer')}` : s.crowd.carried ? `${chips(s.crowd.carried)} carried` : '—'}</td>
-									<td><code title={s.commitment ?? ''}>{shortHash(s.commitment, 8)}</code></td>
+									<td><code title={s.commitment ?? ''}>{shortHash(s.commitment, 8)}</code>{#if s.seal_checked != null}<span class={['seal', { bad: !s.seal_checked }]}>{sealWords(s.seal_checked).text}</span>{/if}</td>
 								{/if}
 							</tr>
 						{/each}
@@ -147,6 +147,16 @@
 {/if}
 
 <style>
+	.seal {
+		margin-left: 0.4rem;
+		font-size: 0.7rem;
+		font-weight: 700;
+		color: var(--up);
+		white-space: nowrap;
+	}
+	.seal.bad {
+		color: var(--down);
+	}
 	.crown {
 		display: flex;
 		align-items: center;
