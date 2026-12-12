@@ -286,7 +286,7 @@ interface TsPublic {
   board: { seat_id: string; rank: number; value: number; label: string; delta?: number;
            status: 'in' | 'out' | 'winner' }[];          // value = stack
   hand: number; round: number | null; rounds: number; range: [number, number];   // [n, 13n]
-  level: { level: number; blind: number; next_blind: number; next_in_ms: number; due: boolean };
+  level: { level: number; blind: number; next_blind: number; next_in_ms: number | null; due: boolean }; // null at the top level
   sum: number | null;                                    // the true sum: the audience knows it
   seats: SeatPublic[];
   book: { bids: BookLevel[]; asks: BookLevel[]; last: number | null; volume: number };

@@ -1085,3 +1085,14 @@ fn a_floor_that_catches_every_seat_leaves_the_largest_stack_to_win() {
     let best = end.rows.iter().map(|r| r.score as i64).max().unwrap();
     assert_eq!(end.rows[0].score as i64, best);
 }
+
+#[test]
+fn the_top_level_has_no_countdown() {
+    let run = table("quick_test", 2)
+        .setting("blind_max_level", json!(1))
+        .run();
+    let stage = &run.stages[0];
+    let level = &stage.view(&Viewer::Public).public["level"];
+    assert_eq!(level["level"], 1);
+    assert!(level["next_in_ms"].is_null(), "{level}");
+}

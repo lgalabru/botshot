@@ -142,10 +142,11 @@ impl Stage {
         let blind = self.blinds.blind(level);
         let due = self.blinds.level(self.now_ms) > level;
         let next_blind = self.blinds.blind((level + 1).min(self.blinds.top()));
+        // Null at the top level: there is no next level to count down to.
         let next_in = if due {
-            0
+            Some(0)
         } else {
-            self.blinds.ends_in_ms(self.now_ms).unwrap_or(0)
+            self.blinds.ends_in_ms(self.now_ms)
         };
         let n = hand.map_or(
             self.seats.iter().filter(|s| s.is_in()).count() as i64,
