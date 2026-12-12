@@ -146,6 +146,7 @@ pub(crate) fn spec() -> EntrySpec {
                 .into(),
             max_bytes: BRIEF_BYTES as u32,
             placeholder: "You distrust any chart that…".into(),
+            house_text: None,
         }),
         options: options_form(),
         files: Vec::new(),

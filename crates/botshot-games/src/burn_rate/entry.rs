@@ -362,6 +362,7 @@ pub(crate) fn spec() -> EntrySpec {
             help: "Given to your agent on every call, after the house rules".into(),
             max_bytes: BRIEF_BYTES as u32,
             placeholder: "Read numbers against what was expected, not against the adjectives. Size up only when the news is clear.".into(),
+            house_text: None,
         }),
         options: options_form(),
         files: Vec::new(),

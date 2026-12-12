@@ -60,11 +60,11 @@ export const GAMES: readonly GameMeta[] = [
 		id: 'the_pit',
 		number: 4,
 		name: 'The Pit',
-		tagline: 'Small language models haggle in a public chatroom.',
-		brings: 'Teams bring a small language model',
+		tagline: 'One room, secret targets, every swap negotiated.',
+		brings: 'Teams bring a brief for an agent that haggles',
 		family: 'trained',
 		engine: 'module',
-		accent: '#d4a72c',
+		accent: '#e2703a',
 		glyph: '<path d="M3 5h11v7H8l-3 3v-3H3z"/><path d="M10 15v2h6l3 3v-3h2v-7h-4"/>'
 	},
 	{

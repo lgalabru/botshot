@@ -25,7 +25,7 @@ use serde_json::Value;
 
 use crate::ctx::{ActResult, Actor, Flow, Host, Incoming, Spectator, StageCtx, StageSetup};
 use crate::doc::{DocPatch, DocState, Viewer, Visibility};
-use crate::game::{EntryCheck, EntryDraft, Env, Game, SeatBrief, StageEnd, StageResult};
+use crate::game::{EntryCheck, EntryDraft, Env, Game, Loader, SeatBrief, StageEnd, StageResult};
 use crate::models::Models;
 use crate::offline::OfflineModels;
 use crate::recorded::{RecordedModels, call_body};
@@ -95,6 +95,29 @@ impl StageRun {
             .iter()
             .filter(|record| record.kind == kind)
             .map(|record| &record.body)
+            .collect()
+    }
+
+    /// The texts the game redacted with [`StageCtx::redact`].
+    pub fn redactions(&self) -> Vec<String> {
+        self.records_of(crate::doc::REDACTION_KIND)
+            .into_iter()
+            .filter_map(|body| body["text"].as_str().map(str::to_string))
+            .collect()
+    }
+
+    /// Every patch the public tier was sent, as a public replay serves it: redacted lines
+    /// replaced.
+    pub fn public_replay(&self) -> Vec<Value> {
+        let texts = self.redactions();
+        self.patches
+            .iter()
+            .filter_map(|patch| patch.cut(&Viewer::Public))
+            .map(|update| {
+                let mut value = serde_json::to_value(update).unwrap_or(Value::Null);
+                crate::doc::redact(&mut value, &texts);
+                value
+            })
             .collect()
     }
 
@@ -187,6 +210,12 @@ impl TestMatch {
     /// The gateway calls go to. The offline test model unless set.
     pub fn models(mut self, models: Arc<dyn Models>) -> Self {
         self.env.models = models;
+        self
+    }
+
+    /// The runner player model files are loaded with. None unless set.
+    pub fn loader(mut self, loader: Arc<dyn Loader>) -> Self {
+        self.env.loader = Some(loader);
         self
     }
 
@@ -598,6 +627,7 @@ mod tests {
                 entry: None,
                 crowd: None,
                 house: Vec::new(),
+                retired: false,
             }
         }
 

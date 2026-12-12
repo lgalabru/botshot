@@ -139,6 +139,7 @@ impl Game for BurnRate {
             entry: Some(entry::spec()),
             crowd: None,
             house: entry::house_options(),
+            retired: false,
         }
     }
 

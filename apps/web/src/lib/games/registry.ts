@@ -7,6 +7,7 @@ import type { GameId } from '../api/types.ts';
 import ArenaLive from './arena/ArenaLive.svelte';
 import ArenaResults from './arena/ArenaResults.svelte';
 import burnRate from './burn_rate/index.ts';
+import earningsCall from './earnings_call/index.ts';
 import GenericEntry from './generic/GenericEntry.svelte';
 import GenericLive from './generic/GenericLive.svelte';
 import GenericLobby from './generic/GenericLobby.svelte';
@@ -15,6 +16,7 @@ import { gameMeta } from './meta.ts';
 import { resolveUi, type Parts, type Resolved } from './resolve.ts';
 import sandbox from './sandbox/index.ts';
 import tableStakes from './table_stakes/index.ts';
+import thePit from './the_pit/index.ts';
 import type { GameUi } from './types.ts';
 
 export type { EntryProps, GameUi, LiveProps, LobbyProps, ResultsProps, Viewer } from './types.ts';
@@ -24,7 +26,9 @@ export const REGISTRY: Partial<Record<GameId, GameUi>> = {
 	stop_hunt: { id: 'stop_hunt', accent: '#e5484d', Live: ArenaLive, Results: ArenaResults },
 	sandbox,
 	burn_rate: burnRate,
-	table_stakes: tableStakes
+	earnings_call: earningsCall,
+	table_stakes: tableStakes,
+	the_pit: thePit
 };
 
 type AnyComponent = GameUi['Live'] | NonNullable<GameUi['Entry']> | NonNullable<GameUi['Results']> | NonNullable<GameUi['Lobby']>;

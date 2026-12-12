@@ -62,17 +62,98 @@ impl fmt::Debug for Env {
     }
 }
 
+pub use botshot_proto::policy::Layout;
+
 /// Loads a player's model file as a pure function. The server implements it with the ONNX
 /// runner Stop Hunt uses, whose models take one observation vector and give one action vector.
+/// `load` and `qualify` hold a file to the Trader's shapes, [`Layout::TRADER`]; a game whose
+/// models read something else names its own [`Layout`] and calls the `_layout` forms.
 pub trait Loader: Send + Sync {
     fn max_model_bytes(&self) -> u64;
     fn load(&self, bytes: &[u8], deadline: Duration) -> Result<Box<dyn Policy>, String>;
+    /// Loads a model and runs it over the runner's fixed set of observations, every call held
+    /// to `deadline`. `Ok` says what was measured; `Err` says why the file does not qualify.
+    fn qualify(&self, bytes: &[u8], deadline: Duration) -> Result<String, String>;
+
+    /// [`Loader::load`] for a model of `layout`. A loader that runs only Traders refuses every
+    /// other layout.
+    fn load_layout(
+        &self,
+        bytes: &[u8],
+        layout: &Layout,
+        deadline: Duration,
+    ) -> Result<Box<dyn Policy>, String> {
+        if *layout == Layout::TRADER {
+            self.load(bytes, deadline)
+        } else {
+            Err(only_traders(layout))
+        }
+    }
+
+    /// [`Loader::qualify`] for a model of `layout`: the runner's fixed 300 calls, each of
+    /// `layout.observation` numbers.
+    fn qualify_layout(
+        &self,
+        bytes: &[u8],
+        layout: &Layout,
+        deadline: Duration,
+    ) -> Result<String, String> {
+        if *layout == Layout::TRADER {
+            self.qualify(bytes, deadline)
+        } else {
+            Err(only_traders(layout))
+        }
+    }
 }
+
+fn only_traders(layout: &Layout) -> String {
+    format!(
+        "this server runs only {} models, not {}",
+        Layout::TRADER.name,
+        layout.name
+    )
+}
+
+/// Why a call to a loaded model gave no action. A game tells them apart because they cost
+/// differently: a late call's state is thrown away, an invalid one's kept.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PolicyError {
+    /// The answer came at or after the deadline; the state it produced is discarded.
+    Late { limit_ms: u64 },
+    /// The model answered with something that is not an action (not a finite number, the
+    /// wrong shape); the state is kept as it was.
+    Invalid(String),
+    /// The model could not be run at all.
+    Failed(String),
+}
+
+impl PolicyError {
+    /// `late`, `invalid` or `failed`: the status a game shows.
+    pub fn status(&self) -> &'static str {
+        match self {
+            Self::Late { .. } => "late",
+            Self::Invalid(_) => "invalid",
+            Self::Failed(_) => "failed",
+        }
+    }
+}
+
+impl fmt::Display for PolicyError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Late { limit_ms } => write!(f, "no answer within {limit_ms} ms"),
+            Self::Invalid(detail) => write!(f, "invalid action: {detail}"),
+            Self::Failed(detail) => write!(f, "model failed: {detail}"),
+        }
+    }
+}
+
+impl std::error::Error for PolicyError {}
 
 /// A loaded model.
 pub trait Policy: Send {
     /// One call: an observation in, an action out.
-    fn call(&mut self, input: &[f32]) -> Result<Vec<f32>, String>;
+    fn call(&mut self, input: &[f32]) -> Result<Vec<f32>, PolicyError>;
     /// Forgets whatever the model carries between calls.
     fn reset(&mut self);
 }
@@ -310,4 +391,52 @@ pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A loader that knows only the Trader, as every loader did before layouts.
+    struct TraderOnly;
+
+    impl Loader for TraderOnly {
+        fn max_model_bytes(&self) -> u64 {
+            1
+        }
+
+        fn load(&self, _bytes: &[u8], _deadline: Duration) -> Result<Box<dyn Policy>, String> {
+            Err("loaded as a Trader".into())
+        }
+
+        fn qualify(&self, _bytes: &[u8], _deadline: Duration) -> Result<String, String> {
+            Ok("qualified as a Trader".into())
+        }
+    }
+
+    #[test]
+    fn a_trader_only_loader_takes_the_trader_layout_and_refuses_the_rest() {
+        let deadline = Duration::from_millis(5);
+        let loader = TraderOnly;
+        assert_eq!(
+            loader.qualify_layout(b"", &Layout::TRADER, deadline),
+            Ok("qualified as a Trader".into())
+        );
+        assert_eq!(
+            loader.load_layout(b"", &Layout::default(), deadline).err(),
+            Some("loaded as a Trader".into())
+        );
+        let other = Layout {
+            name: "other/1",
+            observation: 8,
+            state: 1,
+            action: 1,
+        };
+        let refused = loader.qualify_layout(b"", &other, deadline).unwrap_err();
+        assert_eq!(
+            refused,
+            "this server runs only trader/1 models, not other/1"
+        );
+        assert!(loader.load_layout(b"", &other, deadline).is_err());
+    }
 }

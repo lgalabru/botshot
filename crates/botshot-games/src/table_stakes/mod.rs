@@ -60,6 +60,7 @@ impl Game for TableStakes {
                 start_balance: None,
             }),
             house: entry::house_options(),
+            retired: false,
         }
     }
 

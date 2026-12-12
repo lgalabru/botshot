@@ -91,6 +91,7 @@ impl Game for LastCall {
                 start_balance: Some(1000.0),
             }),
             house: entry::house_options(),
+            retired: false,
         }
     }
 
