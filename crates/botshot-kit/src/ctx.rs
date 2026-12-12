@@ -336,6 +336,22 @@ impl StageCtx {
         self.host.record(kind, body, visibility);
     }
 
+    /// Takes `text` out of the public replay for good: a spectator's line an organizer removed.
+    /// Writes a `redaction` frame for organizers; a host serves the public replay with every
+    /// whole line equal to `text` in any string replaced by `[removed]` (see
+    /// [`crate::doc::redact`]). The organizers' replay and the record keep it. The live
+    /// document is the game's to keep clean: once redacted, the text must not be sent again.
+    pub fn redact(&mut self, text: &str) {
+        if text.is_empty() {
+            return;
+        }
+        self.host.record(
+            crate::doc::REDACTION_KIND,
+            serde_json::json!({ "text": text }),
+            Visibility::Admin,
+        );
+    }
+
     /// The model gateway. Every call that finishes is recorded with its request, answer, usage,
     /// cost and latency, at organizer visibility.
     pub fn models(&self) -> Arc<dyn Models> {

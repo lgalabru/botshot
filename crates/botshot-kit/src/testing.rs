@@ -98,6 +98,29 @@ impl StageRun {
             .collect()
     }
 
+    /// The texts the game redacted with [`StageCtx::redact`].
+    pub fn redactions(&self) -> Vec<String> {
+        self.records_of(crate::doc::REDACTION_KIND)
+            .into_iter()
+            .filter_map(|body| body["text"].as_str().map(str::to_string))
+            .collect()
+    }
+
+    /// Every patch the public tier was sent, as a public replay serves it: redacted lines
+    /// replaced.
+    pub fn public_replay(&self) -> Vec<Value> {
+        let texts = self.redactions();
+        self.patches
+            .iter()
+            .filter_map(|patch| patch.cut(&Viewer::Public))
+            .map(|update| {
+                let mut value = serde_json::to_value(update).unwrap_or(Value::Null);
+                crate::doc::redact(&mut value, &texts);
+                value
+            })
+            .collect()
+    }
+
     /// The answer to the `n`th scripted action of this stage.
     pub fn reply(&self, n: usize) -> &ActResult {
         &self.replies[n].result
