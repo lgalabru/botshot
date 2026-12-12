@@ -336,7 +336,8 @@ cannot host because they need many accounts in one market.
   taken at a set rate, and noise traders send random orders. Order flow moves the mid price and
   the mark; fair value pulls them back.
 - Perpetuals have a maintenance margin and a keeper that liquidates at a step. Contracts settle
-  with `settle(market, value)`. Cash moves between accounts with `transfer`.
+  with `settle(market, value)`. Cash moves between accounts with `transfer` (checked) or
+  `charge` (unchecked: a fee owed whatever the payer holds, which may take it below zero).
 - The tape is every trade with both account ids: the ledger that Paper Trail's models read.
 - The same seed and the same actions in the same order give the same tape.
 

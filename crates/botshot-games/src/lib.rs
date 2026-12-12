@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use botshot_kit::Game;
 
+pub mod burn_rate;
 #[cfg(feature = "sandbox")]
 pub mod sandbox;
 
@@ -17,6 +18,7 @@ pub mod sandbox;
 pub fn games() -> Vec<Arc<dyn Game>> {
     #[allow(unused_mut)]
     let mut games: Vec<Arc<dyn Game>> = Vec::new();
+    games.push(Arc::new(burn_rate::BurnRate));
     #[cfg(feature = "sandbox")]
     games.push(Arc::new(sandbox::CoinToss));
     games

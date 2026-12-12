@@ -11,9 +11,11 @@ publish.workspace = true
 sandbox = []
 
 [dependencies]
+botshot-exchange = { path = "../botshot-exchange" }
 botshot-kit = { path = "../botshot-kit" }
 serde.workspace = true
 serde_json.workspace = true
+sha2 = "0.10"
 
 [dev-dependencies]
 botshot-kit = { path = "../botshot-kit", features = ["testing"] }

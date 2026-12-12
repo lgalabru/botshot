@@ -1,6 +1,6 @@
 # Burn Rate
 
-**Status: design.** Game `burn_rate`, number 9 in [Games.md](../../Games.md#9-burn-rate), built as a
+**Status: rules built** (`crates/botshot-games/src/burn_rate/`). Game `burn_rate`, number 9 in [Games.md](../../Games.md#9-burn-rate), built as a
 module game on the [platform contract](../platform.md). Every number is a value to fix in rehearsal.
 
 ## The format in one paragraph
@@ -26,8 +26,10 @@ switched off. The last agent running wins, or the richest at the bell. One stage
 **Seats.** 4 to 12, each an agent with an exchange account. **Clock.** One phase, `trading`, from 0
 to `duration_s`, in steps of `step_ms`. The blind level is `1 + floor(clock / level_s)`, from the
 kit's `BlindClock`; the multiplier is `2^(level − 1)`. The organizer may bring the next level
-forward (action `advance_level`). After the bell the phase is `over`. `show` is 60 minutes in six
-10-minute levels (up to ×32); `demo` is 8 minutes in eight 60 s levels (up to ×128); `quick_test` is
+forward (action `advance_level`). The step that reaches a level boundary is the first step of the
+new level, but the step that reaches the bell is still the last step of the level in force: the
+bell starts no level. After the bell the phase is `over`. `show` is 60 minutes in six
+10-minute levels (up to ×32); `demo` is 8 minutes in six 80 s levels (up to ×32); `quick_test` is
 45 s in five 10 s levels on the `test` model.
 
 **Wallet.** `equity = cash + Σ position × (mark − entry)`; `wallet = equity + reserved`, where
@@ -40,12 +42,40 @@ exchange's keeper disabled (the game does its own elimination). Fair value follo
 `noise_bps` per second. House makers requote around fair value and refill; noise traders add flow. A
 taker fee of `taker_fee_bps` goes to the house fee account.
 
+*As built:* each market has initial, maintenance and penalty margin 0. Maintenance 0 is how the
+keeper is switched off: it never finds an account below margin, so it never liquidates, and the game
+alone eliminates. Initial margin 0 lets a seat go long or short without collateral checks. The
+exchange enforces the exposure limit itself through its per-account position cap. Before a seat
+trades in a step, the game sets that cap to `floor(max_exposure × wallet / mark)` lots on each token.
+Makers quote 10 levels, 8,000 × (1 + 0.5 i) at level i, which is four times the exchange default,
+with half-spread 0.1%. Noise traders run at the exchange defaults. Per-step volatility is
+`noise_bps / 10⁴ × √(step_s)`. News moves fair value through the exchange's scheduled `Jump` events.
+
+**Credits and the exchange.** The exchange is the single book of record. A seat's wallet is its
+exchange account: cash in units of 10⁻⁸ credits, plus the value of its positions. The game opens
+three more zero-cash accounts: `escrow`, `thinking` and `desk`. Every game charge is a whole number
+of hundredths moved between accounts with `Exchange::charge`, an unchecked cash move that
+`botshot-exchange` gained for this game. It is unchecked because a long seat's cash sits below its
+equity, so the checked `transfer` would refuse charges the wallet can pay. A reservation moves from
+the seat to `escrow`. A settlement moves the charge to `thinking` and the refund back to the seat.
+The desk fee moves from the seat to `desk`. The kit's `Ledger` mirrors escrow, thinking and desk in
+hundredths. `admin.ledger.conserved` is checked every step and turns false for good the first time
+any of these fails:
+- all exchange cash, including the bank's, sums to 0;
+- every market's positions net to 0;
+- the bank holds exactly −(seats × `start_wallet`);
+- the `Ledger` check passes;
+- each of escrow, thinking and desk equals its `Ledger` balance × 10⁶.
+
+`ledger.seats` is the sum of seat equity, `house` is makers plus noise traders, and `fees` is the
+exchange's fee account.
+
 **News.** Items are drawn from the bank without repeats, at a seeded interval between `news_min_s`
 and `news_max_s`, from the classes in `news_classes`, each bound to a token by seeded draw. An item
 has a hidden `impact_pct`. Fair value starts moving `news_delay_s` after publication and moves the
 whole impact, multiplicatively, in equal parts over `news_land_s`. When it has landed, the item's
 `meaning` is shown. The schedule (items, tokens, times) is committed at stage start and opened at
-the end.
+the end. An item is scheduled only if it can land before the bell, so every published item lands.
 
 **Thinking.** A seat has at most one call in flight, started by a trigger (see the agent loop). Its
 tier's model, prices and the level multiplier are fixed when it starts.
@@ -75,6 +105,10 @@ answer is applied. Every step after, while `|q − position| ≥ 1 lot`, the gam
 immediate-or-cancel order for the whole gap, limited to `mark × (1 ± 0.005)`, tagged with the call
 id. Unfilled parts are tried again next step. Targets stand until the next `ok` answer.
 
+*As built:* a seat sends at most one order per token per step. `q` is also held within the position
+cap. The exchange has no order tags, so the game keeps its own map from order id to call id and
+writes it into each `burn_rate.orders` frame.
+
 **Order of a step.**
 1. Advance the clock. If the level changed: event `level_up`.
 2. Collect finished calls in seat order: settle, apply `ok` answers, emit `decision` or
@@ -86,6 +120,7 @@ id. Unfilled parts are tried again next step. Targets stand until the next `ok` 
 6. Charge each live seat the desk fee: `desk_fee × mult × step_ms / 1000`.
 7. Mark wallets. A live seat with `wallet ≤ 0` is eliminated: targets cleared, positions closed at
    market, event `eliminated`; a call in flight still settles from escrow, its answer discarded.
+   A close that does not fill completely is retried on later steps until the seat is flat.
 8. Evaluate triggers for every live seat with no call in flight; start or refuse calls.
 9. If one live seat or none remains, the stage ends. Append series points; publish the document.
 
@@ -99,7 +134,9 @@ seats are all eliminated in one step, the best of them by that rule is the winne
 
 **Pause** holds the show clock: no steps, fees, levels or news. Calls in flight run on in wall time
 under their deadlines; results apply at the first step after resuming. **Cancel** (`Flow::Stop`):
-return at once; the stage is voided, nothing is ranked, escrow is returned in the record.
+return at once; the stage is voided, nothing is ranked, escrow is returned in the record. The
+record is a `burn_rate.ledger` frame `{ voided: true, escrow_returned, ledger }`. A call still
+unsettled after the bell's wait is charged its whole reservation, as a late call.
 
 ### The news bank
 
@@ -133,28 +170,40 @@ interface NewsItem {
 | Key | Kind | Default | Range | `show` | `demo` | `quick_test` |
 | --- | --- | --- | --- | --- | --- | --- |
 | `duration_s` | int | 3600 | 30–7200 | 3600 | 480 | 45 |
-| `level_s` | int | 600 | 5–1800 | 600 | 60 | 10 |
+| `level_s` | int | 600 | 5–1800 | 600 | 80 | 10 |
 | `step_ms` | int | 1000 | 100–2000 | 1000 | 1000 | 250 |
 | `start_wallet` | int | 10000 | 1000–100000 | 10000 | 10000 | 10000 |
-| `desk_fee` | float, per second | 0.5 | 0–200 | 0.5 | 2.0 | 50 |
+| `desk_fee` | float, per second | 0.5 | 0–200 | 0.5 | 1.8 | 50 |
 | `model_small` / `_medium` / `_large` | choice (menu ids) | `small` / `medium` / `large` | menu | default | default | `test` ×3 |
 | `price_small_in` / `_out` | float | 2 / 6 | 0–1000 | same | same | same |
 | `price_medium_in` / `_out` | float | 8 / 24 | 0–1000 | same | same | same |
 | `price_large_in` / `_out` | float | 25 / 75 | 0–1000 | same | same | same |
-| `deadline_s` | float | 8 | 2–20 | 8 | 8 | 3 |
-| `max_exposure` | float, × wallet per token | 1.0 | 0.25–3 | 1.0 | 1.0 | 1.0 |
+| `deadline_s` | float | 8 | 2–20 | 8 | 20 | 3 |
+| `max_exposure` | float, × wallet per token | 1.0 | 0.25–3 | 1.0 | 2.0 | 1.0 |
 | `taker_fee_bps` | int | 5 | 0–50 | 5 | 5 | 5 |
 | `noise_bps` | float, per second | 6 | 0–50 | 6 | 8 | 10 |
-| `news_min_s` / `news_max_s` | int | 45 / 90 | 3–600 | 45 / 90 | 20 / 40 | 5 / 8 |
+| `news_min_s` / `news_max_s` | int | 45 / 90 | 3–600 | 45 / 90 | 15 / 30 | 5 / 8 |
 | `news_delay_s` / `news_land_s` | float | 3 / 8 | 0–30 / 1–60 | 3 / 8 | 3 / 8 | 1 / 2 |
 | `news_classes` | choice_list | all four | `plain`, `hedged`, `misleading`, `numeric` | all | all | all |
-| `big_think_share` / `verdict_s` | float / int | 0.10 / 60 | 0.02–0.5 / 5–300 | 0.10 / 60 | 0.10 / 30 | 0.10 / 5 |
+| `big_think_share` / `verdict_s` | float / int | 0.10 / 60 | 0.02–0.5 / 5–300 | 0.10 / 60 | 0.25 / 30 | 0.10 / 5 |
+
+Extra keys, as built: `max_seats` (int, 4–12, default 12), `max_out_small` / `_medium` / `_large`
+(int, 100–8000, defaults 300 / 1,500 / 3,000; the answer caps above), and `seed` (text; empty means
+the match's seed). The settings check refuses `news_min_s > news_max_s`, an empty or repeated
+`news_classes`, `deadline_s ≥ duration_s` and `level_s > duration_s`.
 
 Credits are numbers; prices are credits per 1,000 tokens at level 1, fixed whatever the endpoint
 charges. A row with slashes is several keys of the same kind (`price_small_in`, `price_small_out`).
-A desk fee of 0.5/s in `show` costs an idle agent 9,300 credits by the end of level 5; 2.0/s in
-`demo` costs 7,560 by the end of level 6. A seat that never thinks and never trades is out before
-the bell.
+A desk fee of 0.5/s in `show` costs an idle agent 9,300 credits by the end of level 5. In `show`, a
+seat that never thinks and never trades is out before the bell. In `demo`, 1.8/s costs 4,462.20 by the
+end of level 5 and 9,127.80 by the bell, so the Miser just survives with 872.20 and every other
+seat must trade its thinking back to stay in.
+
+*Demo, tuned in rehearsal on the real menu.* Levels went from 60 s to 80 s, because ×64 and ×128
+made every call a big think and the Miser always won. Exposure went to 2.0 so a good read pays for
+its call. News comes every 15–30 s so medium and small both see every class. The deadline went to
+20 s, the range's top, because the menu's large model often needs 15–18 s. Big think share went to
+0.25, because at 0.10 most calls were big thinks by level 4.
 
 ## The entry
 
@@ -194,8 +243,10 @@ text is public when the match ends. House options:
 3. **Routine**: `routine_every ≠ off` and that long has passed since the last call ended or the
    stage began.
 
-One call starts per step at most. The tier comes from the trigger, then `large` becomes `medium` if
-`wallet < large_floor`. A refused call (`cannot_afford`) consumes the trigger.
+One call starts per seat per step at most. The tier comes from the trigger, then `large` becomes
+`medium` if `wallet < large_floor`. A refused call (`cannot_afford`) consumes the trigger. For the
+move and routine timers it counts as a call that ended at that step, so a broke seat does not retry
+every step.
 
 **The prompt.** `system` = the house rules (identical for all, published before the event: the
 market, the price list, the answer format, that orders come only from answers) then `Your brief:`
@@ -208,16 +259,18 @@ fit its cap. News is shown as headline and body only, never class, impact or mea
 | `standard` | 7,000 | Lean, plus 12 marks per token 5 s apart, best bid/ask and 3 levels of depth, the last 3 news items with the move since each, own last 3 decisions and `say` lines, every agent's wallet and rank |
 | `rich` | 16,000 | Standard, plus 60 marks per token, 10 levels of depth, the last 10 news items, every agent's positions and last `say`, own fills since the last call |
 
-**The answer**, schema name `burn_rate_decision`:
+**The answer**, schema name `burn_rate_decision`. It is written inline because the gateway's schema
+checker does not resolve `$ref`:
 
 ```json
 { "type": "object", "additionalProperties": false, "required": ["targets", "say"],
   "properties": {
     "targets": { "type": "object", "additionalProperties": false, "required": ["ARC", "BEL", "CYN"],
-      "properties": { "ARC": { "$ref": "#/$defs/t" }, "BEL": { "$ref": "#/$defs/t" },
-                      "CYN": { "$ref": "#/$defs/t" } } },
-    "say": { "type": "string", "maxLength": 120 } },
-  "$defs": { "t": { "type": "number", "minimum": -1, "maximum": 1 } } }
+      "properties": {
+        "ARC": { "type": "number", "minimum": -1, "maximum": 1 },
+        "BEL": { "type": "number", "minimum": -1, "maximum": 1 },
+        "CYN": { "type": "number", "minimum": -1, "maximum": 1 } } },
+    "say": { "type": "string", "maxLength": 120 } } }
 ```
 
 `max_tokens` is the tier's `max_out`, temperature 0.3, deadline `deadline_s`, seed from
@@ -226,7 +279,8 @@ fit its cap. News is shown as headline and body only, never class, impact or mea
 **Offline heuristic** (the `test` model). The gateway's `offline` is `Fn(seed) -> Value`, so the
 game builds one closure per call capturing the observation, the tier and, for a news trigger, the
 item's class, surface sign and true sign. With an rng from the seed:
-- Momentum: `t = clamp(r60 / 0.02 × 0.6 + N(0, 0.25))` per token, where `r60` is the 60 s return.
+- Momentum: `t = clamp(r60 / 0.02 × 0.6 + N(0, 0.1))` per token, where `r60` is the 60 s return
+  (noise 0.1, not 0.25, as built: at 0.25 the offline seats lost to churn alone).
 - News trigger: for the item's token, the sign read is the true sign with probability `p`, else the
   surface sign; target `0.8 × sign + N(0, 0.1)`. `p` is 1.0 for `plain`; for the other classes 0.3
   (small), 0.6 (medium), 0.9 (large).
@@ -307,12 +361,13 @@ interface BurnAdmin {
 | `cannot_afford` | `{ tier, trigger, worst, equity }` | "Scalper cannot afford a small call (needs 41, has 30)." |
 | `big_think_verdict` | `{ call_id, charge, pnl, verdict }` | "Whale's big think paid off: +1,840 on a 2,110 call." |
 | `eliminated` | `{ at_ms, level, wallet_before_close, wallet_after_close }` | "The Miser is out at 41:12, level 5." |
-| `stage_ended` | `{ end: 'last_running' \| 'bell' \| 'all_out', winner_seat_id }` | "The Balanced wins, last agent running." |
+| `stage_ended` | `{ end: 'last_running' \| 'bell' \| 'all_out', winner_seat_id }` | "The Balanced wins, last agent running." / "… wins, richest at the bell." / "Everyone is out; … went out last and best, and wins." |
 
 A big think is a call whose reservation is at least `big_think_share` of the wallet. Its verdict,
 `verdict_s` after the answer applied, is `pnl − charge`, where `pnl` is the seat's trading profit
-over that window; positive is `paid_off`. A late or invalid big think gets `did_not` at once.
-`best_seat_id` in `news_landed` is the seat whose trading made most on that token over the landing.
+over that window; positive is `paid_off`. A late, invalid or failed big think gets `did_not` at
+once. `best_seat_id` in `news_landed` is the seat whose trading made most on that token over the
+landing, or `null` if no seat made money on it.
 `cannot_afford` is sent at most once per seat, trigger and level.
 
 ## Results
@@ -326,7 +381,8 @@ number | null, out_level: number | null }`, all numbers.
 `summary`: `{ end, winner_seat_id, duration_ms, levels: number, calls: number, credits_thinking,
 credits_desk, news: [{ id, sym, class, impact_pct, best_seat_id }], reads: Record<class,
 Record<Tier, { right: number; total: number }>> }`. A read is a news-triggered `ok` decision, right
-when its target for the item's token moved in the sign of `impact_pct`. Standings: rows in order.
+when its target for the item's token has the sign of `impact_pct`; a target of 0 is wrong.
+Standings: rows in order.
 
 ## Record frames
 
@@ -389,6 +445,21 @@ tier mapped to `test`). `quick_test` runs in CI with 4 house seats. Checks that 
 Warnings, not failures: no elimination; no big think; on `test`, large reads hard classes no better
 than small. Stills: the first `level_up`, the first `big_think` and its verdict, a `misleading` item
 landing, each elimination, the final board.
+
+**Rehearsal (December 2026, three `demo` runs on the real menu, the eight seats above).**
+- Small and medium answer in a median of about 3 s and 2.3 s, with 0–1% invalid.
+- The menu's `large` model needs 15–19 s: about three quarters of its calls were `late` even at a
+  20 s deadline. Those late calls drive the Whale and Reader out first, which is good television
+  but says more about that model's speed than its reading.
+- Each run cost about $0.05 in endpoint charges.
+- With the tuned `demo` defaults:
+  - The lead changed hands about twelve times.
+  - Five seats went out, between 5:31 and 7:07.
+  - The News Hound won at the bell on +4,600 of trading, ahead of the Miser.
+  - There were 17 big thinks and 16 verdicts (the last was still open at the bell).
+    None paid off; every verdict was `did_not`.
+- Medium beat small clearly on `hedged` (72% against 38% right) and `numeric` (76% against 50%).
+  On `misleading` they tied at 55%.
 
 ## Open questions for the owner
 

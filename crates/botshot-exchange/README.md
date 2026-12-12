@@ -179,12 +179,19 @@ let crowd: Vec<_> = (0..300).map(|_| ex.open_account(AccountConfig::cash_only(1_
 let new_trades = ex.trades_since(last_seq); // seq, step, market, price, size, taker, maker, taker_side
 ```
 
-**Burn Rate.** News items are jumps at scheduled steps; thinking is charged by transfer to the
-bank.
+**Burn Rate.** Perpetuals with no margin and the keeper off (maintenance 0), a per-account
+cap reset every step, news as jumps at scheduled steps. Thinking and the desk fee are owed
+whether or not the agent has free cash (a long position paid in cash leaves cash below equity),
+so they move with `charge`, which skips `transfer`'s cash and margin checks and may take a
+player below zero.
 
 ```rust
+let mut cfg = MarketConfig::perpetual("ARC", 100.0);
+cfg.kind = MarketKind::Perpetual { initial_margin: 0.0, maintenance_margin: 0.0, liquidation_penalty: 0.0 };
+let m = ex.add_market(cfg)?;
+ex.set_position_cap(agent, m, Some(cap))?;
 ex.schedule(m, 120, Event::Jump { fraction: -0.08 })?;
-ex.transfer(agent, ex.bank(), cost_of_call)?;
+ex.charge(agent, desk, fee)?; // may leave the agent's cash, and its equity, below zero
 ```
 
 ## Reads
