@@ -89,8 +89,9 @@ which bears on [owner decision 6](../architecture.md#13-decisions-needed-from-th
 its own account, with four desks sharing a dozen markets. On botshot's exchange that is the
 first version: every agent is an account on one exchange, funding, wages and recalls are
 transfers in the record, and new listings and halts are scheduled events of the exchange.
-Whether the stock agents are organizer-written strategies (cheap and repeatable) or briefs on
-the shared model is a design choice; Games.md implies the latter.
+The stock agents are organizer-written fixed strategies, one per role: cheap, the same for
+every desk, and a stage can be re-run. The model plays the desk head, from the seat's brief
+([the-desk.md](the-desk.md)).
 
 **Earnings Call.** The riskiest piece is the executive model that may dodge but not lie. A
 referee model can check answers but cannot guarantee them. Whether jailbreaking the executive is
@@ -181,7 +182,7 @@ first two games are in the
 | --- | --- |
 | Formats 1–6 | Organizer GPUs with an enforced cap, or CPU and Wasm models as the weight class? |
 | Formats 7–12 | May a human act during a round? If so, private information shown to spectators needs a delay |
-| The Desk | Are the stock agents fixed strategies or briefs on the shared model? |
+| The Desk | Settled: the stock agents are fixed strategies; the desk head runs on the shared model |
 | Pick-Off | Does volume share count toward the score, or only as a qualifier? It invites wash trading |
 | Burn Rate | Richest at the bell, or a recurring charge that forces spending? |
 | Earnings Call | A free-form executive with a best-effort referee, or approved answers? Is jailbreaking legal? |
@@ -198,3 +199,4 @@ first two games are in the
 | Earnings Call | [earnings-call.md](earnings-call.md) |
 | Table Stakes | [table-stakes.md](table-stakes.md) |
 | The Pit | [the-pit.md](the-pit.md) |
+| The Desk | [the-desk.md](the-desk.md) |

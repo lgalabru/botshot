@@ -12,6 +12,7 @@ pub mod burn_rate;
 #[cfg(feature = "sandbox")]
 pub mod sandbox;
 pub mod table_stakes;
+pub mod the_desk;
 pub mod the_pit;
 
 /// Every module game this build has. The server registers exactly these.
@@ -23,6 +24,7 @@ pub fn games() -> Vec<Arc<dyn Game>> {
     games.push(Arc::new(burn_rate::BurnRate));
     games.push(Arc::new(table_stakes::TableStakes));
     games.push(Arc::new(the_pit::ThePit));
+    games.push(Arc::new(the_desk::TheDesk));
     #[cfg(feature = "sandbox")]
     games.push(Arc::new(sandbox::CoinToss));
     games

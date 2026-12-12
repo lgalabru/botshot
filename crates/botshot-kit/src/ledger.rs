@@ -213,6 +213,53 @@ impl Ledger {
         Ok(())
     }
 
+    /// Moves value between accounts even if it takes `from` below zero, for games where an
+    /// account may owe (a treasury paying wages it cannot cover). Check such a ledger with
+    /// [`Ledger::check_conserved`].
+    pub fn charge(
+        &mut self,
+        from: &str,
+        to: &str,
+        amount: i64,
+        reason: &str,
+    ) -> Result<(), LedgerError> {
+        positive(amount)?;
+        if from == to {
+            return Err(LedgerError::SameAccount(from.into()));
+        }
+        let paid = self
+            .balance(from)
+            .checked_sub(amount)
+            .ok_or(LedgerError::Overflow)?;
+        let received = self
+            .balance(to)
+            .checked_add(amount)
+            .ok_or(LedgerError::Overflow)?;
+        self.balances.insert(from.to_string(), paid);
+        self.balances.insert(to.to_string(), received);
+        self.push(
+            EntryKind::Transfer {
+                from: from.into(),
+                to: to.into(),
+            },
+            amount,
+            reason,
+        );
+        Ok(())
+    }
+
+    /// Whether the sum of balances still equals mints minus burns, allowing negative balances.
+    pub fn check_conserved(&self) -> Result<(), String> {
+        let total: i128 = self.balances.values().map(|&b| b as i128).sum();
+        let expected = self.minted as i128 - self.burned as i128;
+        if total != expected {
+            return Err(format!(
+                "balances sum to {total} but mints minus burns is {expected}"
+            ));
+        }
+        Ok(())
+    }
+
     /// Whether the sum of balances still equals mints minus burns, and no balance is negative.
     pub fn check(&self) -> Result<(), String> {
         let total: i128 = self.balances.values().map(|&b| b as i128).sum();
@@ -280,6 +327,18 @@ mod tests {
         assert_eq!(ledger.journal().len(), 6);
         assert_eq!(ledger.journal()[2].reason, "blind");
         assert_eq!(ledger.journal()[5].seq, 5);
+    }
+
+    #[test]
+    fn a_charge_may_go_below_zero_and_still_conserves() {
+        let mut ledger = Ledger::new();
+        ledger.mint("treasury", 100, "start").unwrap();
+        ledger.charge("treasury", "wages", 150, "wage").unwrap();
+        assert_eq!(ledger.balance("treasury"), -50);
+        assert!(ledger.check().is_err());
+        ledger.check_conserved().unwrap();
+        assert!(ledger.charge("treasury", "treasury", 1, "x").is_err());
+        assert!(ledger.charge("treasury", "wages", 0, "x").is_err());
     }
 
     #[test]
