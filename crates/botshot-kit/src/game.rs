@@ -67,6 +67,9 @@ impl fmt::Debug for Env {
 pub trait Loader: Send + Sync {
     fn max_model_bytes(&self) -> u64;
     fn load(&self, bytes: &[u8], deadline: Duration) -> Result<Box<dyn Policy>, String>;
+    /// Loads a model and runs it over the runner's fixed set of observations, every call held
+    /// to `deadline`. `Ok` says what was measured; `Err` says why the file does not qualify.
+    fn qualify(&self, bytes: &[u8], deadline: Duration) -> Result<String, String>;
 }
 
 /// A loaded model.
