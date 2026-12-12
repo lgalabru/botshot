@@ -105,7 +105,15 @@ export function readPublic(pub: Json): EcPublic {
 		slot: typeof slot.no === 'number' ? { no: slot.no, of: num(slot.of, slot.no), closes_in_ms: num(slot.closes_in_ms), bidders: num(slot.bidders) } : null,
 		pending:
 			typeof pending.no === 'number'
-				? { no: pending.no, asker: readAsker(pending.asker), question: str(pending.question), attempt: pending.attempt === 2 ? 2 : 1 }
+				? {
+						no: pending.no,
+						asker: readAsker(pending.asker),
+						question: str(pending.question),
+						attempt: pending.attempt === 2 ? 2 : 1,
+						slot: typeof pending.slot === 'number' ? pending.slot : null,
+						paid: typeof pending.paid === 'number' ? pending.paid : null,
+						step: pending.step === 'executive' || pending.step === 'referee' || pending.step === 'ready' ? pending.step : null
+					}
 				: null,
 		answers: arr(p.answers)
 			.map(readAnswer)

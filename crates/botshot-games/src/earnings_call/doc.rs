@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use super::entry::thousands;
 use super::market;
 use super::results::{RankIn, rank};
-use super::stage::{Answer, Phase, Stage, round2};
+use super::stage::{Answer, Phase, Stage, Step, round2};
 
 fn answer_json(a: &Answer) -> Value {
     json!({
@@ -112,8 +112,14 @@ impl Stage {
                    "bidders": slot.sealed.len()})
         });
         let pending = self.pipeline.as_ref().map(|p| {
+            let step = match p.step {
+                Step::Executive(_) => "executive",
+                Step::Referee(..) => "referee",
+                Step::Ready(..) => "ready",
+            };
             json!({"no": p.no, "asker": p.q.asker.json(), "question": p.q.question,
-                   "attempt": p.attempt})
+                   "attempt": p.attempt, "slot": p.q.slot,
+                   "paid": market::credits(p.q.paid_cents), "step": step})
         });
         let seats: Vec<Value> = self
             .seats

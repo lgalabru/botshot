@@ -300,6 +300,12 @@ describe('the podium', () => {
 		expect(podium(p, 15_000).mode).toBe('answer');
 		expect(podium(p, 25_000).mode).toBe('pending');
 	});
+	test('the pending question carries its slot, price and step when the document has them', () => {
+		const base = { no: 2, asker: { kind: 'seat', id: 's3', name: 'Three' }, question: 'Q?', attempt: 1 };
+		expect(pub({ pending: { ...base, slot: 3, paid: 450, step: 'referee' } }).pending).toMatchObject({ slot: 3, paid: 450, step: 'referee' });
+		// A recording made before the document carried them.
+		expect(pub({ pending: base }).pending).toMatchObject({ slot: null, paid: null, step: null });
+	});
 	test('briefing, waiting and reveal', () => {
 		expect(podium(pub({ clock: { phase: 'briefing' } }), 0).mode).toBe('briefing');
 		expect(podium(pub(), 0).mode).toBe('waiting');

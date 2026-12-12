@@ -97,7 +97,8 @@ export interface EcPublic {
 	/** The slot taking sealed bids: a count of bidders only, never an amount. */
 	slot: { no: number; of: number; closes_in_ms: number; bidders: number } | null;
 	/** The question with the executive now. */
-	pending: { no: number; asker: Asker; question: string; attempt: 1 | 2 } | null;
+	/** `slot`, `paid` and `step` are absent in recordings made before the document carried them. */
+	pending: { no: number; asker: Asker; question: string; attempt: 1 | 2; slot: number | null; paid: number | null; step: 'executive' | 'referee' | 'ready' | null } | null;
 	answers: Answer[];
 	seats: SeatView[];
 	crowd: { count: number; position: number; board: CrowdRow[] };

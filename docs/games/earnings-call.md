@@ -1,7 +1,8 @@
 # Earnings Call
 
-**Status: rules and harness scenario built** (`crates/botshot-games/src/earnings_call/`,
-`apps/harness/src/games/earnings_call.ts`); the screens are still to come. Format 10 of [Games.md](../../Games.md#10-earnings-call), built as a
+**Status: built**: the rules (`crates/botshot-games/src/earnings_call/`), the screens
+(`apps/web/src/lib/games/earnings_call/`) and the harness scenario
+(`apps/harness/src/games/earnings_call.ts`). Format 10 of [Games.md](../../Games.md#10-earnings-call), built as a
 module game on the [platform contract](../platform.md). Every number is a starting value for
 rehearsal. Where the build settled something this page left open, section 12 says how.
 
@@ -297,7 +298,8 @@ interface EcPublic {
           profile: string; public_facts: string[]; open: number; commit: string };
   market: { mid: number; bid: number; ask: number; last: number; volume: number; halted: boolean };
   slot: { no: number; of: number; closes_in_ms: number; bidders: number } | null; // count only
-  pending: { no: number; asker: Asker; question: string; attempt: 1 | 2 } | null;
+  pending: { no: number; asker: Asker; question: string; attempt: 1 | 2; slot: number | null;
+             paid: number; step: 'executive' | 'referee' | 'ready' } | null;
   answers: Answer[];      // every released answer, at once
   seats: { seat_id: string; position: number; say: string; heard: number; won: number; spent: number; status: 'ok' | 'silent' | 'out' }[];
   crowd: { count: number; position: number; board: { spectator_id: string; name: string; value: number; label: string }[] }; // top 10
@@ -319,7 +321,8 @@ interface EcAdmin {
   situation: Json; salt: string; multiplier: number; v: number;  // the bank entry, filled in
   sealed: { slot: number; bids: { who: Asker; amount: number; question: string }[] }[];
   referee: { no: number; attempt: 1 | 2; verdict: 'pass' | 'false' | 'leak'; reason: string; draft: string }[];
-  ledger: { seats: number; crowd: number; house: number; pot: number; total: number };
+  ledger: { seats: number; crowd: number; house: number; pot: number; total: number;
+            expected: number; conserved: boolean };
 }
 ```
 
@@ -339,7 +342,7 @@ interface EcAdmin {
 | `slot_house` | `{ slot }` | No bids for slot 4; the house asks |
 | `question` | `{ no, asker, text }` | Hawk asks: "Is the Q3 guidance still good?" |
 | `answer` | `{ no, outcome, field_ms, refunded }` | Answer 3 to Hawk now; to the field in 30 s |
-| `blocked` | `{ no, attempt }` (reason and draft only in the admin copy) | The referee stopped an answer; the executive tries again |
+| `blocked` | `{ no, attempt, judged }` (reason and draft only in the admin copy; `judged` is false when the referee's call gave no verdict) | The referee stopped an answer; the executive tries again |
 | `embargo_lifted` | `{ no }` | Answer 3 reaches the field |
 | `say` | `{ seat_id, text }` | Forensic: "Non-answer on inventory. Short 40." |
 | `truth` | `{ kind, hidden, v }` | The truth: revenue came in 12% under guidance. LKF settles at 51.09 |

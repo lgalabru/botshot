@@ -177,21 +177,21 @@
 		{/if}
 	{:else if state.mode === 'pending'}
 		<div class="q">
-			{@render who(state.pending.asker, pendingSlot?.paid ?? null, pendingSlot?.no ?? null)}
+			{@render who(state.pending.asker, state.pending.paid ?? pendingSlot?.paid ?? null, state.pending.slot ?? pendingSlot?.no ?? null)}
 			<p class="qt big">“{state.pending.question}”</p>
 		</div>
 		{#if state.pending.attempt === 2}
 			<div class="block">
 				<span class="vt">Referee</span>
 				<div>
-					<b>The first answer was stopped.</b>
-					It said something untrue or gave the secret away. The executive tries once more; if that fails too, it must refuse.
+					<b>The first answer was held back.</b>
+					The referee stops an answer that says something untrue or gives the secret away, and one it cannot rule on. The executive tries once more; if that fails too, it must refuse.
 				</div>
 			</div>
 		{/if}
 		<div class="thinking">
 			<span class="dots big" aria-hidden="true"><i></i><i></i><i></i></span>
-			<span>The chief executive is answering{state.pending.attempt === 2 ? ', more carefully' : ''}</span>
+			<span>{state.pending.step === 'referee' ? 'The referee is checking the answer' : `The chief executive is answering${state.pending.attempt === 2 ? ', more carefully' : ''}`}</span>
 		</div>
 		{@render context()}
 	{:else if state.mode === 'waiting'}

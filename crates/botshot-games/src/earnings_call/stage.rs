@@ -1104,6 +1104,7 @@ impl Stage {
                         let verdict = (result.status == CallStatus::Ok)
                             .then(|| result.json.clone())
                             .flatten();
+                        let judged = verdict.is_some();
                         let (verdict, reason) = match &verdict {
                             Some(v) => (
                                 v["verdict"].as_str().unwrap_or("false").to_string(),
@@ -1132,14 +1133,26 @@ impl Stage {
                             p.step = Step::Ready(draft, outcome, false);
                         } else {
                             self.blocked += 1;
-                            let text = if p.attempt == 1 {
-                                "The referee stopped an answer; the executive tries again"
-                            } else {
-                                "The referee stopped an answer again; the executive declines"
+                            // A draft the referee never ruled on is held back all the same, but the
+                            // room is not told it was judged false.
+                            let text = match (judged, p.attempt == 1) {
+                                (true, true) => {
+                                    "The referee stopped an answer; the executive tries again"
+                                }
+                                (true, false) => {
+                                    "The referee stopped an answer again; the executive declines"
+                                }
+                                (false, true) => {
+                                    "The referee gave no ruling on an answer; the executive tries again"
+                                }
+                                (false, false) => {
+                                    "The referee gave no ruling again; the executive declines"
+                                }
                             };
                             ctx.doc().event(
-                                DocEventDraft::new("blocked", text)
-                                    .data(json!({"no": p.no, "attempt": p.attempt})),
+                                DocEventDraft::new("blocked", text).data(
+                                    json!({"no": p.no, "attempt": p.attempt, "judged": judged}),
+                                ),
                             );
                             let why = if reason.is_empty() {
                                 verdict.clone()
@@ -1831,9 +1844,10 @@ impl Stage {
         let house =
             market::credits(self.books.house) + if self.house_booked { 0.0 } else { house_now };
         let total = seats + crowd + house + pot;
+        let expected = market::credits(self.books.issued);
         json!({"seats": round2(seats), "crowd": round2(crowd), "house": round2(house),
-               "pot": round2(pot), "total": round2(total),
-               "expected": market::credits(self.books.issued)})
+               "pot": round2(pot), "total": round2(total), "expected": expected,
+               "conserved": (total - expected).abs() < 0.005})
     }
 
     // ---- The end -------------------------------------------------------------------------------
