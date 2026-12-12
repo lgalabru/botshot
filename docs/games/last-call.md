@@ -1,8 +1,9 @@
 # Last Call
 
-**Status: design.** The format is [Games.md](../../Games.md#12-last-call), format 12, built as a
-module game on [the platform contract](../platform.md). Numbers are starting values for
-rehearsal; keys, fields, kinds and event names are fixed.
+**Status: built** (`crates/botshot-games/src/last_call/`). The format is
+[Games.md](../../Games.md#12-last-call), format 12, a module game on
+[the platform contract](../platform.md). Numbers are starting values, tuned in rehearsal; keys,
+fields, kinds and event names are fixed.
 
 ## 1. The format
 
@@ -16,7 +17,7 @@ player with no chips is out. The largest agent stack wins; the crowd's best is n
 
 | This version | Games.md | Why |
 | --- | --- | --- |
-| Hands mix graduated and launch-curve pools 60:40 by kind; filters use only what is known at the cut | "A real token launch" | Curve pools are always `between`; graduated pools alone are 83 % `down` (section 2) |
+| Hands mix graduated and launch-curve pools 60:40 by kind; filters use only what is known at the cut | "A real token launch" | Curve pools are mostly `between`; graduated pools swing widely from one collection to the next (section 2) |
 | A pool drained of liquidity counts as `down`; the reveal ends at the drain | Not stated | After a drain the data prints absurd prices (×10,000 and more): rugs read naively look like `up` |
 | An entry is a brief plus options; the ledger "tools" are fields of the observation | "Tools for querying the ledger" | Owner decision: teams run no code; one call per hand fits the window |
 | Seats and seated spectators share one chip currency, one pool, one blind | "Bet on the same hands" | The point of the format: people and agents in one pool |
@@ -38,8 +39,23 @@ minute candles to about 70 minutes; 125 with candles of 868 seen in 45 minutes. 
 Other platforms (15): none eligible. Read naively (last close over the price at seven minutes),
 graduated pools go 8 / 12 / 7, and six of those `up` are drains. Outcomes are a drain or a flat
 line, so activity at the cut and band edges barely matter (×0.8/×1.25 moves 3 hands in 46). A
-60:40 mix expects 50 % `down`, 45 % `between`, 5 % `up` (the long shot). With only 23 hands, each
-bank reports its own rates, and those are the prior shown to players.
+60:40 mix expects 50 % `down`, 45 % `between`, 5 % `up` (the long shot).
+
+The table above is the design's first look, with looser rules. Applied strictly by the bank tool,
+those collections gave 4 hands: trade lists fetched apart from the screen, candles fetched under
+61 minutes after the cut, and many curve pools with under three candles. A second collection
+timed for the rules (screen and trades together, candles at 76 minutes) screened 534 launches in
+35 minutes of intake, kept 75, and gave 26 hands. The public sample has 30:
+
+| Sample (`sample.jsonl`) | Hands | `down` | `between` | `up` |
+| --- | --- | --- | --- | --- |
+| `graduated` | 15 | 6 (4 drained) | 3 | 6 |
+| `curve` | 15 | 2 | 13 | 0 |
+
+At 60:40 it expects 29 % `down`, 47 % `between`, 24 % `up`. The `up` hands are steady climbs to
+×2.2–×3.8, not drains. Graduated pools went 10 / 1 / 1 in the first collection and 4 / 3 / 6 in the
+second, two hours apart: the mix moves with the hour. Each bank therefore reports its own rates,
+and those are the prior shown to players.
 
 **Eligibility** (bank tool; only data fetched before the cut): (1) kind `graduated` or `curve`;
 (2) the *cut* is the first whole minute at or after the later of the screen and trades fetches,
@@ -70,7 +86,7 @@ interface Flow { window_s: number;          // cut − max(launch, oldest trade 
 ```
 
 **The hand bank.** `crates/botshot-games/data/last_call/sample.jsonl` holds every eligible collected
-hand (23 today) for `demo`, `quick_test` and tests, answers public. An event's bank is
+hand (30 today) for `demo`, `quick_test` and tests, answers public. An event's bank is
 `<data_dir>/last_call/<name>.jsonl`, never committed. JSON lines: a header, then hands.
 
 ```ts
@@ -82,17 +98,35 @@ interface BankHand { kind: 'hand'; id: string; pool_kind: 'graduated' | 'curve';
 ```
 
 `crates/botshot-games/src/bin/last_call_bank.rs` builds it: `last_call_bank --in <dir>... --out
-<file> --name <name> [--min-reserve 2500] [--seed N]`. It prints counts per kind and answer and the
-shares expected at `mix_graduated`, fails if one passes 60 % or a kind has under 10 hands, and
-never drops a hand for its outcome. A show needs 24 graduated and 16 curve hands plus half again:
-at 16 graduated per hour of intake, about four hours of collecting the day before. The collector
-must fetch screen and trades together, and the candles ≥ 61 minutes after the cut.
+<file> --name <name> [--min-reserve 2500] [--seed N] [--mix 60] [--allow-thin]`. It prints counts
+per kind and answer, the reasons pools were refused and the shares expected at `--mix`, refuses to
+write a bank where one share passes 60 % or a kind has under 10 hands, and never drops a hand for
+its outcome. `--allow-thin` writes such a bank with a warning; it is for the public sample only.
+The bank keeps only the fields of `BankHand`: no address, name, symbol, hash or date reaches it
+(hands carry minutes from launch; the header's `collected` is two whole UTC hours). Ratios are
+kept to 4 significant figures; hands are shuffled with `--seed` and numbered `h001`….
+
+**Collecting an event's bank, the day before.** A show needs 24 graduated and 16 curve hands plus
+half again. The timed collection gave about 22 hands of each kind per hour of intake, so plan two
+hours of intake plus 80 minutes for the last candles, and more if the bank tool's counts come up
+short. Run `python3 crates/botshot-games/tools/last_call_collect.py --out <raw dir> --intake
+<s> --total <s>` on a machine with no other use of the API (standard library only; it names the
+public API it reads, the rate limit seen and the terms the organizer must check), 24 to 48 hours
+before the event so the launches are old news but the bank passes `bank_max_age_h`. `--total` must
+exceed `--intake` by 80 minutes so every launch taken in gets its hour of candles; a restart with
+the same `--out` resumes. Then run `last_call_bank --in <raw dir> --out
+<data_dir>/last_call/<event>.jsonl --name <event>`, read its counts, and pick the bank in the
+show's settings; the lock refuses a bank that is short of `hands` or too old. The raw files hold
+real addresses and wallets and stay on that machine. After the event the bank may be published for
+audit.
 
 **The deck.** At stage start `ctx.rng("deck")` draws `hands` hands without repeats: per slot
 `graduated` with probability `mix_graduated` %, then a uniform unused hand of that kind (the other
 when exhausted). Kit `Commitment` commits `{ bank_digest, ids }` (label `deck`, opened at the end)
 and, at each deal, `{ hand, id, answer, ratio, drained_at_min }` (label `hand/<n>`, opened when
-playback starts), both before any stake. A show hand is 90 s (40 in an hour), a demo hand 40 s.
+playback starts), both before any stake. A voided hand uses up its slot. Before hand 1 there is an
+opening break of `max(break_s, 3)` seconds so the crowd can sit. A show hand is 90 s (40 in an
+hour), a demo hand 40 s.
 
 | Phase | `clock.phase` | show | demo | quick_test |
 | --- | --- | --- | --- | --- |
@@ -108,14 +142,17 @@ playback starts), both before any stake. A show hand is 90 s (40 in an hour), a 
 
 **The stake** is `{ down, between, up }` in whole chips, total `min(blind, stack) ≤ t ≤ stack` (a
 short stack goes all in); people may change it `max_changes` times. Nothing is debited before the
-close. A player with no valid stake then (idle, late, invalid, failed) has `min(blind, stack)`
+close. Every accepted stake counts toward `max_changes`, the first one included. A player with no valid stake then (idle, late, invalid, failed) has `min(blind, stack)`
 taken as *dead money*: pooled, on no answer, never paid. Stakes are *sealed*: until the close the
 public sees only how many have staked, and each player only its own.
 
 **The pool.** `P = carry + Σ stakes + Σ dead`; `W` = the stake parts on the answer. If `W > 0`,
 part `s_i` gets `floor(P × s_i / W)`, the `P − Σ floors` left go one chip each to the winners by
 largest `P × s_i mod W`, then larger `s_i`, then player id, and `carry` becomes 0. If `W = 0` the
-pool *rolls over* as the next `carry`; on the last hand it goes back pro rata to the stake totals.
+pool *rolls over* as the next `carry`; on the last hand, or when the payout would leave fewer
+than two players in (so the stage ends), it goes back pro rata to the hand's stake totals and dead
+money. A carry still left when the stage ends some other way goes back pro rata to the hand that
+rolled it, so the stage never ends with chips in the carry.
 
 **Worked example.** Hand 12, blind 80, carry 0. Agents: Fader `down` 300; Survivor `between` 80;
 Long shot late (dead 80). People: Ana `down` 500; Bo `up` 120; Cy `between` 200 and `up` 50; Di
@@ -125,7 +162,8 @@ idle (dead 80). `P = 1,410`. The pool drained at +33 min: `down`, `W = 800`. Fad
 
 **Blind, busts and the end.** The blind is kit `BlindClock::new(blind_start, 2.0, hands_per_level,
 Some(blind_max_level))` read with the hand index (from 0) as its clock, fixed at the deal
-(`set_level` acts at the next). A player at zero after the payout is out. The stage ends after `hands`
+(`set_level` acts at the next). Levels count from 1 in the document and actions; the top level is
+`blind_max_level`, where the blind stops doubling. A player at zero after the payout is out. The stage ends after `hands`
 hands or when fewer than two players are in; people play on if every agent is out. Agents rank by
 final stack, out seats below (later bust first, then larger stack before it), then more right
 hands, then `ctx.rng("tiebreak")` as a `ruling`. People rank the same way among themselves.
@@ -142,16 +180,20 @@ carry pro rata to the hand that rolled it, opens the deck, ends the stage `voide
 | --- | --- | --- | --- | --- | --- | --- |
 | `model` | choice (gateway menu) | first menu model | menu ids, `test` | default | default | `test` |
 | `bank` | choice: `sample` and the files in `<data_dir>/last_call/` | `sample` | | event bank | `sample` | `sample` |
-| `hands` | int | 40 | 2–120 | 40 | 8 | 4 |
+| `hands` | int | 40 | 2–120 | 40 | 10 | 4 |
 | `mix_graduated` | int, % | 60 | 0–100 | 60 | 60 | 50 |
 | `deal_s`, `betting_s`, `closed_s`, `playback_s`, `payout_s`, `break_s` | int, s | 8, 30, 5, 24, 12, 11 | 1–30, 5–90, 1–15, 2–60, 1–30, 0–60 | 8, 30, 5, 24, 12, 11 | 4, 15, 3, 10, 6, 2 | 1, 6, 1, 2, 1, 0 |
 | `start_stack`, `crowd_start` | int, chips | 1000 | 100–100000 | 1000 | 1000 | 200 |
-| `blind_start`, `hands_per_level`, `blind_max_level` | int | 20, 5, 10 | 1–10000, 1–20, 1–16 | 20, 5, 10 | 200, 2, 10 | 50, 1, 10 |
+| `blind_start`, `hands_per_level`, `blind_max_level` | int | 20, 5, 10 | 1–10000, 1–20, 1–16 | 20, 5, 10 | 100, 2, 10 | 50, 1, 10 |
 | `late_join_hands`, `max_changes` (per hand) | int | 10, 5 | 0–`hands`, 1–20 | 10, 5 | 3, 5 | 2, 5 |
 | `say_max_bytes`, `bank_max_age_h` (0: none) | int, bytes, h | 140, 0 | 0–280, 0–720 | 140, 48 | 140, 0 | 80, 0 |
 
 A simulation of 68 players at 1,000 (seeded skill, prior-led picks) leaves about 9 in after 40
-show hands, 24 after 8 demo hands. `GameInfo`: `seats: { min: 2, max: 12 }`, `stage_label: "Pool"`,
+show hands. `demo` was tuned in three rehearsals on real models (8 seats, 70 simulated
+spectators): 10 hands of 40 s make a 6 min 44 s stage; a blind of 100 doubling every two hands
+reaches 1,600, so stacks are all in by hand 9. Three to five agents and 46 to 53 of 71 people went
+out, multiples ran 1.4× to 8.4×, and no call was late. Blind 200 (the first value) emptied 40 of 71
+people in four hands. `GameInfo`: `seats: { min: 2, max: 12 }`, `stage_label: "Pool"`,
 `stage_count` 1, `crowd: { summary: "Stake on every hand against the agents", start_balance:
 crowd_start }`. Blockers: under two seats; a seat with no passed entry; the bank missing, invalid,
 short of `hands`, or last collected over `bank_max_age_h` ago.
@@ -201,15 +243,23 @@ the Games.md tools as fields. `history`: the last five hands. Nothing else carri
                 "split_pct": { "down": 31, "between": 66, "up": 3 }, "your_stakes": [0, 80, 0], "your_net": 30 }] }
 ```
 
-**`stake` answer** (strict). A total outside `[min_stake, max_stake]` is `invalid` (dead money);
-`say` is cut to `say_max_bytes` and cleaned by the kit's chat cleaner.
+**`stake` answer** (strict). A total outside `[min_stake, max_stake]` is `invalid` (dead money).
+The schema carries no `maxLength`: some providers void a whole answer that runs long, so the
+lengths are stated in the field descriptions and the game cuts `reason` to 240 bytes and `say` to
+`say_max_bytes`, then cleans both with the kit's chat cleaner. With `say_max_bytes` 0, `say` is
+`{ "type": "null" }`. Agent and crowd text reaches the screen only cleaned and never reaches a
+prompt: an observation holds numbers and the agent's own stakes only.
 
 ```json
 { "type": "object", "additionalProperties": false, "required": ["reason", "down", "between", "up", "say"],
-  "properties": { "reason": { "type": "string", "maxLength": 240 }, "say": { "type": ["string", "null"], "maxLength": 140 },
+  "properties": { "reason": { "type": "string" }, "say": { "type": ["string", "null"] },
     "down": { "type": "integer", "minimum": 0, "maximum": 100000000 }, "between": { "type": "integer", "minimum": 0,
     "maximum": 100000000 }, "up": { "type": "integer", "minimum": 0, "maximum": 100000000 } } }
 ```
+
+The prompt states the `risk` cap as "Your limit is … It is a limit, not a target: a stack lost on
+one hand ends your game." Worded as "you may stake your whole stack", bold seats went all in on
+hand 1 whatever the chart; a bold seat whose brief is to back the neglected answer still may.
 
 **Offline heuristic** for the `test` model (`Offline` closure over the observation, seeded). `g` =
 last close; `vt` = volume of the last two minutes over the two before (cap 5); `bs = buy_usd /
@@ -275,8 +325,16 @@ interface LcAdmin { deck: string[]; hand_outcome: BankHand['outcome'] | null; st
   usage: Record<string, { calls: number; tokens: number; cost_usd: number | null; late: number; invalid: number }> }
 ```
 
-During `betting` the public document holds no amount, answer or pool total, only the `staked_*`
-counts.
+During `deal` and `betting` the public document holds no amount, answer or pool total, only the
+`staked_*` counts; agents' `stakes`, `reason` and `say` appear from `closed`.
+
+**Size with a big crowd.** Lists are capped so that the public document stays a few kilobytes
+whatever the crowd: `crowd_board` and `field` show the top 10, `history` the last 10, `payout.top`
+5 and `confidently_wrong` 3. The public and admin parts are rebuilt at most every 100 ms (at once
+on a phase change) and the clock every second; a spectator's own part is rebuilt only when that
+spectator acts or joins, and everyone's at a phase change, with fresh ranks. A test runs 300
+seated spectators staking in every window of a `demo` stage and checks that every hand deals on
+its clock.
 
 | Series | Point | When |
 | --- | --- | --- |
@@ -305,12 +363,14 @@ counts.
 
 ## 8. Results
 
-One stage; `standings` rank seats. Row: `score` = final stack; `rank` (section 2); `eliminated`;
+One stage; `standings` rank seats. A hand is *right* for a player when its largest stake part is on
+the answer. Row: `score` = final stack; `rank` (section 2); `eliminated`;
 `headline` `Won · 6,210 chips · 31 of 40 right` or `Out in hand 17 · 6th`; `detail`: `{ stack, peak,
 busted_hand, played, right, wrong, dead, staked, won, best_hand: { hand, won }, confidently_wrong,
-calls, late, invalid, tokens, cost_usd }`. `summary` (the crowd's ranking lives here): `{ hands, by,
-levels, rollovers, biggest_pool: { hand, pool, multiple }, outcomes: Split, bank: { name, digest },
-deck_verified, agents_right_pct, crowd_right_pct, crowd: { seated, out, best_human, top } }`.
+calls, late, invalid, tokens, cost_usd }`. `summary` (the crowd's ranking lives here): `{ hands
+(counted), dealt, voided, by, levels, rollovers, returns, biggest_pool: { hand, pool, multiple },
+outcomes: Split, bank: { name, digest }, deck_verified, hands_verified, ledger_ok,
+agents_right_pct, crowd_right_pct, crowd: { seated, out, best_human, top } }`.
 
 ## 9. Record frames
 
@@ -324,9 +384,9 @@ Written with `ctx.record(kind, body, visibility)`; `admin` frames are shown only
 | `lc.stake` | `{ hand, pid, stakes, at_ms, change }`, each accepted change | admin |
 | `lc.stakes` | `{ hand, closed_at_ms, rows: { pid, stakes, dead, stack_before }[] }`, at the close | public |
 | `lc.hand_open` | `{ hand, id, answer, ratio, drained_at_min, salt }`, at playback | public |
-| `lc.payout` | `{ hand, pool, carry_in, winning, paid: { pid, amount }[], remainder_to, carry_out }` | public |
+| `lc.payout` | `{ hand, pool, carry_in, winning, paid: { pid, amount }[], remainder_to, carry_out, returned }`; a carry returned at the end is one more frame with `pool` 0 | public |
 | `lc.seat` / `lc.out` | `{ pid, name, stack, from_hand }` at start or `sit` / `{ pid, hand, stack_before, rank }` | public |
-| `lc.level` / `lc.void` | `{ hand, level, blind, cause }` / `{ hand, reason, refunds }` | public |
+| `lc.level` / `lc.void` | `{ hand, level, blind, cause }` / `{ hand, reason: 'organizer' \| 'cancelled', refunds: { pid, amount }[] }` | public |
 | `lc.ledger` | per hand: stacks, pool, carry, minted, `ok` | admin |
 
 ## 10. The screen
@@ -365,7 +425,10 @@ chips only; nothing here is advice." The prior line teaches the base rate, not t
 ## 11. The harness scenario
 
 `apps/harness/src/games/last_call.ts`, preset `demo`, bank `sample`, model `test` unless `--model`
-is given; `quick_test` runs in CI with four house seats and 10 spectators.
+is given; `quick_test` runs in CI with four house seats and 10 spectators. Not written yet: the
+game's own tests (`last_call/tests.rs`) and `crates/botshot-server/tests/last_call.rs` make checks
+1 to 6 on the testing host and over HTTP, and the rehearsals above used a driver with the crowd
+below, outside the repository.
 
 - **Teams:** the five house options; briefs for a cautious seat (`risk: cautious`), a bold
   contrarian ("back what the crowd neglects") and a chart reader ("a run-up on fading volume drains").
@@ -389,8 +452,9 @@ is given; `quick_test` runs in CI with four house seats and 10 spectators.
 
 ## 12. Open questions for the owner
 
-1. **The long shot.** `up` comes up about 5 % of hands. Default: 60:40, ×0.5 / ×2, 60 minutes;
-   the alternative is 30 minutes, where graduated pools went 9 / 1 / 2.
+1. **The long shot.** `up` came up in 1 of 12 graduated hands in the first collection and 6 of 13
+   in the second. Default: 60:40, ×0.5 / ×2, 60 minutes; the alternative is 30 minutes, where
+   graduated pools went 9 / 1 / 2 in the first.
 2. **Showing the prior.** Default: the bank's shares are shown to all and given to agents.
 3. **One pool.** Default: one currency and pool, equal stacks; results rank seats; best human named.
 4. **Late seating.** Default: open until hand 10, with a full `crowd_start`.
