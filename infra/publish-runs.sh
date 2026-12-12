@@ -25,6 +25,6 @@ while IFS= read -r -d '' dir; do
   echo "== $id  ($(du -sh "$dir" | cut -f1))"
   gcloud storage rsync --recursive --project "$PROJECT_ID" "$dir" "gs://$MATCHES_BUCKET/matches/$id" >/dev/null
   count=$((count + 1))
-done < <(find "$from" -type d -path '*/archive/matches/*' -mindepth 1 -maxdepth 6 -prune -print0)
+done < <(find "$from" -mindepth 1 -maxdepth 6 -type d -path '*/archive/matches/*' -prune -print0)
 
 echo "== Copied $count match(es). They load when the service next starts an instance."

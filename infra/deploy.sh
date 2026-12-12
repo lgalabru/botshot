@@ -18,6 +18,10 @@ SERVICE="${SERVICE:-botshot}"
 REPOSITORY="${REPOSITORY:-$REGION-docker.pkg.dev/$PROJECT_ID/$SERVICE}"
 BUILD_SERVICE_ACCOUNT="${BUILD_SERVICE_ACCOUNT:-$SERVICE-build@$PROJECT_ID.iam.gserviceaccount.com}"
 BUILD_SOURCE_BUCKET="${BUILD_SOURCE_BUCKET:-$PROJECT_ID-build-src}"
+# Cargo features of botshot-server, separated by spaces. Add `sandbox` for a service that
+# should offer Coin Toss, the reference game, and replay its recorded runs.
+SERVER_FEATURES="${SERVER_FEATURES:-mtx}"
+SERVER_FEATURES="${SERVER_FEATURES//,/ }"
 
 # The image is named after the commit. A checkout with uncommitted changes says so, in the tag
 # and on the status page, so a test build is never mistaken for a commit.
@@ -35,7 +39,7 @@ gcloud builds submit "$root" \
   --config "$here/cloudbuild.yaml" \
   --service-account "projects/$PROJECT_ID/serviceAccounts/$BUILD_SERVICE_ACCOUNT" \
   --gcs-source-staging-dir "gs://$BUILD_SOURCE_BUCKET/source" \
-  --substitutions "_REPOSITORY=$REPOSITORY,_TAG=$tag,_REVISION=$revision"
+  --substitutions "_REPOSITORY=$REPOSITORY,_TAG=$tag,_REVISION=$revision,_SERVER_FEATURES=$SERVER_FEATURES"
 
 echo "== Rolling $SERVICE to it"
 gcloud run services update "$SERVICE" \

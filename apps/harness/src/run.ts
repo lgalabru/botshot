@@ -16,16 +16,12 @@ import { Log, scrub } from './log.ts';
 import { verifyRecord, type ChainCheck } from './record.ts';
 import { Recorder, type PageProblems } from './recorder.ts';
 import { rng } from './rng.ts';
+import { claimRunDir, stamp } from './rundir.ts';
 import type { CheckResult, Ctx, MomentEvent, PuppetCtx, RunOptions, Scenario } from './scenario.ts';
 import { attachServer, REPO, startServer, type ServerHandle } from './server.ts';
 import type { RunSummary } from './summary.ts';
 
 export const RUNS = join(REPO, 'runs');
-
-function stamp(d: Date): string {
-	const p = (n: number) => String(n).padStart(2, '0');
-	return `${d.getUTCFullYear()}${p(d.getUTCMonth() + 1)}${p(d.getUTCDate())}-${p(d.getUTCHours())}${p(d.getUTCMinutes())}${p(d.getUTCSeconds())}`;
-}
 
 export interface RunFlags {
 	server: string | null;
@@ -45,7 +41,7 @@ process.on('SIGINT', async () => {
 
 export async function runScenario(scenario: Scenario, opts: RunOptions, flags: RunFlags): Promise<{ passed: boolean; dir: string }> {
 	const started = new Date();
-	const dir = join(RUNS, opts.game, stamp(started));
+	const dir = claimRunDir(join(RUNS, opts.game), stamp(started));
 	mkdirSync(join(dir, 'shots'), { recursive: true });
 	const log = new Log();
 	log.to(join(dir, 'harness.log'));

@@ -39,6 +39,11 @@ took nine to ten minutes end to end on the 32-CPU build machine. Later builds re
 from a cache stored beside the image, until `Cargo.lock` or a crate manifest changes: those
 deploys took three to four minutes.
 
+The server is built with its `mtx` feature. `SERVER_FEATURES="mtx sandbox"` in `infra/.env`
+adds Coin Toss, the reference game. A test service that shows recorded Coin Toss runs needs it:
+a server built without a game answers "This server does not run sandbox" where a match's page
+needs the game itself. Changing the features recompiles everything once.
+
 ## Putting recorded runs on the service
 
 The [harness](../apps/harness/README.md) records whole matches locally. To replay them on the
