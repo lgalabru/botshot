@@ -245,6 +245,11 @@ pub struct TextSpec {
     pub help: String,
     pub max_bytes: u32,
     pub placeholder: String,
+    /// The fixed text the game wraps around every entry (the instructions every seat's model
+    /// gets before the entry), shown in the catalog, above the entry box and in the lobby.
+    /// `None` when the game publishes none. Missing means `None`.
+    #[serde(default)]
+    pub house_text: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -491,6 +496,22 @@ mod tests {
         value.as_object_mut().unwrap().remove("retired");
         let read: GameInfo = serde_json::from_value(value).unwrap();
         assert!(!read.retired);
+    }
+
+    #[test]
+    fn house_text_is_published_and_missing_means_none() {
+        let spec = TextSpec {
+            label: "Prompt".into(),
+            help: String::new(),
+            max_bytes: 1024,
+            placeholder: String::new(),
+            house_text: Some("You trade one account.".into()),
+        };
+        let mut value = serde_json::to_value(&spec).unwrap();
+        assert_eq!(value["house_text"], json!("You trade one account."));
+        value.as_object_mut().unwrap().remove("house_text");
+        let read: TextSpec = serde_json::from_value(value).unwrap();
+        assert_eq!(read.house_text, None);
     }
 
     #[test]
