@@ -14,6 +14,9 @@ use tract_onnx::pb::{
 };
 
 use botshot_proto::policy::Layout;
+use botshot_proto::reader::{
+    READER_CONTEXT_LEN, READER_CONTRACT, READER_FILE_LEN, READER_ROW_LEN, READER_TAPE_ROWS,
+};
 
 use crate::LoadError;
 
@@ -31,48 +34,76 @@ const RANDOM_OPERATORS: [&str; 5] = [
     "RandomUniformLike",
 ];
 
-/// One tensor of the contract.
+/// One tensor of a contract.
 pub(crate) struct Port {
     pub name: &'static str,
-    pub shape: [usize; 2],
+    pub shape: Vec<usize>,
 }
 
-/// `observation` and `state`, in that order.
-pub(crate) fn inputs(layout: &Layout) -> [Port; 2] {
-    [
-        Port {
-            name: "observation",
-            shape: [1, layout.observation],
-        },
-        Port {
-            name: "state",
-            shape: [1, layout.state],
-        },
-    ]
+impl Port {
+    fn new(name: &'static str, shape: &[usize]) -> Self {
+        Self {
+            name,
+            shape: shape.to_vec(),
+        }
+    }
+
+    pub fn len(&self) -> usize {
+        self.shape.iter().product()
+    }
 }
 
-/// `action` and `state_out`, in that order.
-pub(crate) fn outputs(layout: &Layout) -> [Port; 2] {
-    [
-        Port {
-            name: "action",
-            shape: [1, layout.action],
-        },
-        Port {
-            name: "state_out",
-            shape: [1, layout.state],
-        },
-    ]
+/// The tensors a model file is held to: a [`Layout`]'s two in and two out, or the reader's.
+pub(crate) struct Contract {
+    /// `trader/1`, `reader/1` or a layout's name.
+    pub name: &'static str,
+    /// The Trader's errors keep the wording they always had.
+    trader: bool,
+    pub inputs: Vec<Port>,
+    pub outputs: Vec<Port>,
 }
 
-/// A contract error, worded for the layout: the Trader's as it always was, any other by name.
-pub(crate) fn mismatch(layout: &Layout, detail: String) -> LoadError {
-    if *layout == Layout::TRADER {
-        LoadError::Contract(detail)
-    } else {
-        LoadError::Layout {
-            layout: layout.name,
-            detail,
+impl Contract {
+    /// `observation` and `state` in, `action` and `state_out` out.
+    pub fn of_layout(layout: &Layout) -> Self {
+        Self {
+            name: layout.name,
+            trader: *layout == Layout::TRADER,
+            inputs: vec![
+                Port::new("observation", &[1, layout.observation]),
+                Port::new("state", &[1, layout.state]),
+            ],
+            outputs: vec![
+                Port::new("action", &[1, layout.action]),
+                Port::new("state_out", &[1, layout.state]),
+            ],
+        }
+    }
+
+    /// `tape`, `context` and `case_file` in, `case_file_out` out.
+    pub fn reader() -> Self {
+        Self {
+            name: READER_CONTRACT,
+            trader: false,
+            inputs: vec![
+                Port::new("tape", &[1, READER_TAPE_ROWS, READER_ROW_LEN]),
+                Port::new("context", &[1, READER_CONTEXT_LEN]),
+                Port::new("case_file", &[1, READER_FILE_LEN]),
+            ],
+            outputs: vec![Port::new("case_file_out", &[1, READER_FILE_LEN])],
+        }
+    }
+
+    /// A contract error, worded for the contract: the Trader's as it always was, any other by
+    /// name.
+    pub fn mismatch(&self, detail: String) -> LoadError {
+        if self.trader {
+            LoadError::Contract(detail)
+        } else {
+            LoadError::Layout {
+                layout: self.name,
+                detail,
+            }
         }
     }
 }
@@ -247,7 +278,7 @@ fn sparse_self_contained(sparse: &SparseTensorProto) -> Result<(), LoadError> {
 /// Checks the declared inputs and outputs against the contract. Numeric dimensions must match;
 /// a symbolic or missing dimension is accepted because the runner fixes every input to its
 /// contract shape and checks the computed output shapes afterwards.
-pub(crate) fn contract(graph: &GraphProto, layout: &Layout) -> Result<(), LoadError> {
+pub(crate) fn contract(graph: &GraphProto, contract: &Contract) -> Result<(), LoadError> {
     // Older exporters list initializers among the inputs too. Those are weights, not inputs.
     let weights: HashSet<&str> = graph.initializer.iter().map(|t| t.name.as_str()).collect();
     let inputs: Vec<&ValueInfoProto> = graph
@@ -256,14 +287,14 @@ pub(crate) fn contract(graph: &GraphProto, layout: &Layout) -> Result<(), LoadEr
         .filter(|input| !weights.contains(input.name.as_str()))
         .collect();
     let outputs: Vec<&ValueInfoProto> = graph.output.iter().collect();
-    ports("input", &inputs, &self::inputs(layout), true).map_err(|d| mismatch(layout, d))?;
-    ports("output", &outputs, &self::outputs(layout), false).map_err(|d| mismatch(layout, d))
+    ports("input", &inputs, &contract.inputs, true).map_err(|d| contract.mismatch(d))?;
+    ports("output", &outputs, &contract.outputs, false).map_err(|d| contract.mismatch(d))
 }
 
 fn ports(
     direction: &str,
     declared: &[&ValueInfoProto],
-    expected: &[Port; 2],
+    expected: &[Port],
     type_required: bool,
 ) -> Result<(), String> {
     let names: Vec<&str> = declared.iter().map(|info| info.name.as_str()).collect();
@@ -323,9 +354,9 @@ fn port_type(
         && shape
             .dim
             .iter()
-            .zip(port.shape)
+            .zip(&port.shape)
             .all(|(dim, want)| match &dim.value {
-                Some(Dim::DimValue(value)) => usize::try_from(*value) == Ok(want),
+                Some(Dim::DimValue(value)) => usize::try_from(*value) == Ok(*want),
                 Some(Dim::DimParam(_)) | None => true,
             });
     if !matches {

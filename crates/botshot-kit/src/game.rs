@@ -63,11 +63,17 @@ impl fmt::Debug for Env {
 }
 
 pub use botshot_proto::policy::Layout;
+pub use botshot_proto::reader::{
+    READER_CONTEXT_LEN, READER_CONTRACT, READER_FILE_LEN, READER_ROW_LEN, READER_TAPE_LEN,
+    READER_TAPE_ROWS,
+};
 
 /// Loads a player's model file as a pure function. The server implements it with the ONNX
 /// runner Stop Hunt uses, whose models take one observation vector and give one action vector.
 /// `load` and `qualify` hold a file to the Trader's shapes, [`Layout::TRADER`]; a game whose
-/// models read something else names its own [`Layout`] and calls the `_layout` forms.
+/// models read something else names its own [`Layout`] and calls the `_layout` forms. A reader
+/// (contract `reader/1`: a tape, a context and its own file in, the next file out, no state) is
+/// loaded with `load_reader` and qualified with `qualify_reader`.
 pub trait Loader: Send + Sync {
     fn max_model_bytes(&self) -> u64;
     fn load(&self, bytes: &[u8], deadline: Duration) -> Result<Box<dyn Policy>, String>;
@@ -104,6 +110,23 @@ pub trait Loader: Send + Sync {
             Err(only_traders(layout))
         }
     }
+
+    /// Loads a reader, contract `reader/1`. A loader without readers refuses every file.
+    fn load_reader(&self, _bytes: &[u8], _deadline: Duration) -> Result<Box<dyn Reader>, String> {
+        Err(no_readers())
+    }
+
+    /// Loads a reader and runs the runner's fixed 300 calls, each held to `deadline`, every
+    /// tenth asked twice. `Ok` says what was measured; `Err` says why the file does not qualify,
+    /// starting with the runner's words: `not a readable ONNX model`, `does not match the
+    /// reader/1 contract`, `not pure`, or a call that gave `no answer within` the deadline.
+    fn qualify_reader(&self, _bytes: &[u8], _deadline: Duration) -> Result<String, String> {
+        Err(no_readers())
+    }
+}
+
+fn no_readers() -> String {
+    format!("this server does not run {READER_CONTRACT} models")
 }
 
 fn only_traders(layout: &Layout) -> String {
@@ -149,6 +172,20 @@ impl fmt::Display for PolicyError {
 }
 
 impl std::error::Error for PolicyError {}
+
+/// A loaded reader, contract `reader/1`: a pure function of its three inputs. The host keeps
+/// nothing for it but the file it last returned, which the game hands back on the next call.
+pub trait Reader: Send {
+    /// One call: up to 128 tape rows of 16 numbers, the context, the file the last call
+    /// returned; the next file out. `Late`, `Invalid` and `Failed` leave the caller's file as it
+    /// was.
+    fn read(
+        &self,
+        tape: &[f32; READER_TAPE_LEN],
+        context: &[f32; READER_CONTEXT_LEN],
+        file: &[f32; READER_FILE_LEN],
+    ) -> Result<[f32; READER_FILE_LEN], PolicyError>;
+}
 
 /// A loaded model.
 pub trait Policy: Send {
@@ -438,5 +475,13 @@ mod tests {
             "this server runs only trader/1 models, not other/1"
         );
         assert!(loader.load_layout(b"", &other, deadline).is_err());
+    }
+
+    #[test]
+    fn a_loader_without_readers_refuses_them() {
+        let deadline = Duration::from_millis(5);
+        let refused = TraderOnly.qualify_reader(b"", deadline).unwrap_err();
+        assert_eq!(refused, "this server does not run reader/1 models");
+        assert!(TraderOnly.load_reader(b"", deadline).is_err());
     }
 }

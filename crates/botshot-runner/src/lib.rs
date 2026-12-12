@@ -25,6 +25,12 @@
 //! else names its own [`Layout`] and loads with [`load_layout`] and [`qualify_layout`]: the same
 //! tensor names and every rule above, with that layout's lengths, called as an [`OnnxModel`].
 //!
+//! A **reader** (`botshot_proto::reader`, contract `reader/1`) has three inputs and no state:
+//! `tape` `[1, 128, 16]`, `context` `[1, 16]` and `case_file` `[1, 256]` in, `case_file_out`
+//! `[1, 256]` out. It loads with [`load_reader`] under every rule above and is called as an
+//! [`OnnxReader`]; [`qualify_reader`] also asks it some inputs twice and refuses one that does not
+//! give the same bytes ([`LoadError::NotPure`]).
+//!
 //! # How a call works
 //!
 //! [`OnnxTrader::decide`] runs the graph on the observation and the state the runner holds.
@@ -56,8 +62,12 @@ use tract_onnx::data_resolver::ModelDataResolver;
 use tract_onnx::pb::ModelProto;
 use tract_onnx::prelude::*;
 
+mod reader;
 mod sweep;
 mod vet;
+
+pub use reader::{OnnxReader, load_reader, qualify_reader};
+use vet::Contract;
 
 /// The largest model file accepted. Small on purpose: this version runs models on CPU.
 pub const MAX_MODEL_BYTES: usize = 8 << 20;
@@ -182,6 +192,8 @@ pub enum LoadError {
     },
     /// It loaded but could not be run, or, in [`qualify`], a call gave no valid action in time.
     Failed(String),
+    /// In [`qualify_reader`], the same inputs asked twice gave two different answers.
+    NotPure(String),
 }
 
 impl std::fmt::Display for LoadError {
@@ -196,6 +208,7 @@ impl std::fmt::Display for LoadError {
                 write!(f, "does not match the {layout} contract: {detail}")
             }
             Self::Failed(detail) => write!(f, "the model could not be run: {detail}"),
+            Self::NotPure(detail) => write!(f, "not pure: {detail}"),
         }
     }
 }
@@ -230,32 +243,7 @@ pub fn load_layout(
             ),
         });
     }
-    if bytes.len() > MAX_MODEL_BYTES {
-        return Err(LoadError::TooLarge {
-            bytes: bytes.len(),
-            limit: MAX_MODEL_BYTES,
-        });
-    }
-    let framework = framework();
-    let proto = framework
-        .proto_model_for_read(&mut &*bytes)
-        .map_err(|e| LoadError::NotAModel(format!("the bytes are not an ONNX file ({e})")))?;
-    let implemented: HashSet<&str> = framework.op_register.0.keys().map(String::as_str).collect();
-    vet::format(&proto, &implemented)?;
-    vet::contract(
-        proto.graph.as_ref().expect("vet::format checked the graph"),
-        layout,
-    )?;
-
-    // tract has panicking paths for inputs it does not expect. A file is untrusted input, so a
-    // panic while preparing it is a refusal, not a crash of the server.
-    let plan = catch_unwind(AssertUnwindSafe(|| prepare(&framework, &proto, layout)))
-        .unwrap_or_else(|panic| {
-            Err(LoadError::Failed(format!(
-                "the runtime stopped while preparing the model: {}",
-                panic_text(&panic)
-            )))
-        })?;
+    let plan = plan_for(bytes, &Contract::of_layout(layout))?;
     Ok(OnnxModel {
         plan,
         layout: *layout,
@@ -349,6 +337,37 @@ pub fn samples() -> &'static [Sample] {
     &SAMPLES
 }
 
+/// Reads, vets and prepares a file for `contract`: every rule in the crate's documentation.
+fn plan_for(bytes: &[u8], contract: &Contract) -> Result<Plan, LoadError> {
+    if bytes.len() > MAX_MODEL_BYTES {
+        return Err(LoadError::TooLarge {
+            bytes: bytes.len(),
+            limit: MAX_MODEL_BYTES,
+        });
+    }
+    let framework = framework();
+    let proto = framework
+        .proto_model_for_read(&mut &*bytes)
+        .map_err(|e| LoadError::NotAModel(format!("the bytes are not an ONNX file ({e})")))?;
+    let implemented: HashSet<&str> = framework.op_register.0.keys().map(String::as_str).collect();
+    vet::format(&proto, &implemented)?;
+    vet::contract(
+        proto.graph.as_ref().expect("vet::format checked the graph"),
+        contract,
+    )?;
+
+    // tract has panicking paths for inputs it does not expect. A file is untrusted input, so a
+    // panic while preparing it is a refusal, not a crash of the server.
+    catch_unwind(AssertUnwindSafe(|| prepare(&framework, &proto, contract))).unwrap_or_else(
+        |panic| {
+            Err(LoadError::Failed(format!(
+                "the runtime stopped while preparing the model: {}",
+                panic_text(&panic)
+            )))
+        },
+    )
+}
+
 /// tract's ONNX reader with a data resolver that reads nothing. `vet::format` refuses external
 /// data before parsing; this makes the runtime refuse it too if a reference ever got past.
 fn framework() -> tract_onnx::Onnx {
@@ -392,23 +411,21 @@ impl ModelDataResolver for NoExternalData {
 fn prepare(
     framework: &tract_onnx::Onnx,
     proto: &ModelProto,
-    layout: &Layout,
+    contract: &Contract,
 ) -> Result<Plan, LoadError> {
-    let inputs = vet::inputs(layout);
-    let outputs = vet::outputs(layout);
     let mut model = framework
         .model_for_proto_model(proto)
         .map_err(|e| LoadError::NotAModel(error_text(&e)))?;
     let unreadable = |e: TractError| LoadError::Failed(error_text(&e));
     model
-        .set_input_names(inputs.iter().map(|port| port.name))
+        .set_input_names(contract.inputs.iter().map(|port| port.name))
         .map_err(unreadable)?;
     model
-        .select_outputs_by_name(outputs.iter().map(|port| port.name))
+        .select_outputs_by_name(contract.outputs.iter().map(|port| port.name))
         .map_err(unreadable)?;
-    for (index, port) in inputs.iter().enumerate() {
+    for (index, port) in contract.inputs.iter().enumerate() {
         model
-            .set_input_fact(index, f32::fact(port.shape).into())
+            .set_input_fact(index, f32::fact(&port.shape).into())
             .map_err(unreadable)?;
     }
 
@@ -418,16 +435,15 @@ fn prepare(
             error_text(&e)
         ))
     })?;
-    for (index, port) in outputs.iter().enumerate() {
+    for (index, port) in contract.outputs.iter().enumerate() {
         let fact = model.output_fact(index).map_err(unreadable)?;
-        if fact.datum_type != f32::datum_type() || fact.shape.as_concrete() != Some(&port.shape) {
-            return Err(vet::mismatch(
-                layout,
-                format!(
-                    "output `{}` comes out as {:?} of shape {:?}; it must be float32 of shape {:?}",
-                    port.name, fact.datum_type, fact.shape, port.shape
-                ),
-            ));
+        if fact.datum_type != f32::datum_type()
+            || fact.shape.as_concrete() != Some(port.shape.as_slice())
+        {
+            return Err(contract.mismatch(format!(
+                "output `{}` comes out as {:?} of shape {:?}; it must be float32 of shape {:?}",
+                port.name, fact.datum_type, fact.shape, port.shape
+            )));
         }
     }
     let plan = model
@@ -436,50 +452,60 @@ fn prepare(
         .map_err(unreadable)?;
 
     // One call on zeros proves the plan runs and gives the shapes it promised.
-    call(
-        &plan,
-        layout,
-        &vec![0.0; layout.observation],
-        &vec![0.0; layout.state],
-    )
-    .map_err(|e| LoadError::Failed(format!("a first call on zeros failed: {e}")))?;
+    let zeros: Vec<Vec<f32>> = contract
+        .inputs
+        .iter()
+        .map(|port| vec![0.0; port.len()])
+        .collect();
+    let inputs: Vec<&[f32]> = zeros.iter().map(Vec::as_slice).collect();
+    run(&plan, contract, &inputs)
+        .map_err(|e| LoadError::Failed(format!("a first call on zeros failed: {e}")))?;
     Ok(plan)
 }
 
-/// Runs the graph once. Errors are `Failed` when the runtime could not run it and `Invalid`
-/// when what came back is not the contract's shape.
+/// Runs a layout's graph once: the action and the next state.
 fn call(
     plan: &Plan,
     layout: &Layout,
     observation: &[f32],
     state: &[f32],
 ) -> Result<(Vec<f32>, Vec<f32>), PolicyError> {
+    let mut outputs = run(plan, &Contract::of_layout(layout), &[observation, state])?;
+    let state = outputs.pop().expect("a layout has two outputs");
+    let action = outputs.pop().expect("a layout has two outputs");
+    Ok((action, state))
+}
+
+/// Runs the graph once on one slice per input, in the contract's order. Errors are `Failed`
+/// when the runtime could not run it and `Invalid` when what came back is not the contract's
+/// shape.
+fn run(plan: &Plan, contract: &Contract, inputs: &[&[f32]]) -> Result<Vec<Vec<f32>>, PolicyError> {
     let failed = |e: TractError| PolicyError::Failed(error_text(&e));
-    let inputs = vet::inputs(layout);
-    let outputs_wanted = vet::outputs(layout);
-    let inputs = tvec![
-        Tensor::from_shape(&inputs[0].shape, observation)
-            .map_err(failed)?
-            .into_tvalue(),
-        Tensor::from_shape(&inputs[1].shape, state)
-            .map_err(failed)?
-            .into_tvalue(),
-    ];
-    let outputs = catch_unwind(AssertUnwindSafe(|| plan.run(inputs)))
+    let mut values = TVec::new();
+    for (port, data) in contract.inputs.iter().zip(inputs) {
+        values.push(
+            Tensor::from_shape(&port.shape, data)
+                .map_err(failed)?
+                .into_tvalue(),
+        );
+    }
+    let outputs = catch_unwind(AssertUnwindSafe(|| plan.run(values)))
         .map_err(|panic| {
             PolicyError::Failed(format!("the runtime stopped: {}", panic_text(&panic)))
         })?
         .map_err(failed)?;
-    if outputs.len() != outputs_wanted.len() {
+    if outputs.len() != contract.outputs.len() {
         return Err(PolicyError::Invalid(format!(
-            "{} outputs came back instead of 2",
-            outputs.len()
+            "{} outputs came back instead of {}",
+            outputs.len(),
+            contract.outputs.len()
         )));
     }
-    Ok((
-        read(&outputs[0], &outputs_wanted[0])?,
-        read(&outputs[1], &outputs_wanted[1])?,
-    ))
+    outputs
+        .iter()
+        .zip(&contract.outputs)
+        .map(|(value, port)| read(value, port))
+        .collect()
 }
 
 fn read(value: &TValue, port: &vet::Port) -> Result<Vec<f32>, PolicyError> {
@@ -491,7 +517,7 @@ fn read(value: &TValue, port: &vet::Port) -> Result<Vec<f32>, PolicyError> {
             value.shape()
         ))
     };
-    if value.datum_type() != f32::datum_type() || value.shape() != port.shape {
+    if value.datum_type() != f32::datum_type() || value.shape() != port.shape.as_slice() {
         return Err(wrong());
     }
     let view = value.try_as_plain_ram().map_err(|_| wrong())?;
