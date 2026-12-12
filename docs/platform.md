@@ -259,7 +259,7 @@ one with a fake clock and scripted actions); it gives a running stage:
 | Publishing | `ctx.doc()`: `set_public`, `set_seat`, `set_spectator`, `set_admin`, `append(series, point)`, `event(DocEventDraft)`; `ctx.publish()` sends what changed, at most every 100 ms of show clock (a call sooner leaves the changes for the next call; what is left when the stage ends is published then) |
 | The record | `ctx.record(kind, body, visibility)`: a `game` frame. Every document event is recorded by the kit as a `doc_event` game frame; model calls by the host. Visibility `spectator` and `admin` are recorded at the record's `referee` visibility |
 | Models | `ctx.models()`: the gateway below. Calls are recorded with their bytes, usage and cost |
-| Player models | `ctx.loader()`: loads an ONNX file as a pure function, as the Stop Hunt runner does. `Loader::qualify(bytes, deadline)` runs the runner's fixed 300-call qualification and says what it measured or why the file fails, so an entry check can hold a file to a deadline |
+| Player models | `ctx.loader()`: loads an ONNX file as a pure function, as the Stop Hunt runner does. `Loader::qualify(bytes, deadline)` runs the runner's fixed 300-call qualification and says what it measured or why the file fails, so an entry check can hold a file to a deadline. `Policy::call` fails with a `PolicyError`: `Late`, `Invalid` or `Failed`, which a game charges differently |
 
 Shared tools in the kit, used by more than one game: `Ledger` (integer balances, named
 transfers, a conservation check; `Ledger::batch` applies a list of transfers all or none, each

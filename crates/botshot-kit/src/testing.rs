@@ -25,9 +25,7 @@ use serde_json::Value;
 
 use crate::ctx::{ActResult, Actor, Flow, Host, Incoming, Spectator, StageCtx, StageSetup};
 use crate::doc::{DocPatch, DocState, Viewer, Visibility};
-use crate::game::{
-    EntryCheck, EntryDraft, Env, Game, Loader, SeatBrief, StageEnd, StageResult,
-};
+use crate::game::{EntryCheck, EntryDraft, Env, Game, Loader, SeatBrief, StageEnd, StageResult};
 use crate::models::Models;
 use crate::offline::OfflineModels;
 use crate::recorded::{RecordedModels, call_body};

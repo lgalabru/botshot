@@ -3,8 +3,8 @@
 use std::time::Duration;
 
 use botshot_engine::catalog::{SampleModel, TraderLoader};
-use botshot_kit::{Loader, Policy};
-use botshot_proto::policy::{TRADER_OBSERVATION_LEN, TraderPolicy};
+use botshot_kit::{Loader, Policy, PolicyError};
+use botshot_proto::policy::{PolicyError as TraderError, TRADER_OBSERVATION_LEN, TraderPolicy};
 
 pub struct RunnerLoader;
 
@@ -66,17 +66,18 @@ impl Loader for RunnerLoader {
 struct RunnerPolicy(Box<dyn TraderPolicy>);
 
 impl Policy for RunnerPolicy {
-    fn call(&mut self, input: &[f32]) -> Result<Vec<f32>, String> {
+    fn call(&mut self, input: &[f32]) -> Result<Vec<f32>, PolicyError> {
         let observation: &[f32; TRADER_OBSERVATION_LEN] = input.try_into().map_err(|_| {
-            format!(
+            PolicyError::Failed(format!(
                 "this model takes {TRADER_OBSERVATION_LEN} numbers, not {}",
                 input.len()
-            )
+            ))
         })?;
-        let action = self
-            .0
-            .decide(observation)
-            .map_err(|error| error.to_string())?;
+        let action = self.0.decide(observation).map_err(|error| match error {
+            TraderError::Late { limit_ms } => PolicyError::Late { limit_ms },
+            TraderError::Invalid(detail) => PolicyError::Invalid(detail),
+            TraderError::Failed(detail) => PolicyError::Failed(detail),
+        })?;
         Ok(vec![action.target as f32, action.urgency as f32])
     }
 
@@ -109,10 +110,33 @@ mod tests {
         let refused = loader
             .qualify(b"not a model", Duration::from_secs(5))
             .unwrap_err();
-        assert!(refused.starts_with("not a readable ONNX model"), "{refused}");
+        assert!(
+            refused.starts_with("not a readable ONNX model"),
+            "{refused}"
+        );
         let late = loader
             .qualify(sample("hold.onnx"), Duration::ZERO)
             .unwrap_err();
         assert!(late.contains("no answer within 0 ms"), "{late}");
+    }
+
+    /// A late call comes back as `Late`, so a game can tell it from a model that failed.
+    #[test]
+    fn a_call_says_why_it_gave_no_action() {
+        let mut policy = Loader::load(&RunnerLoader, sample("hold.onnx"), Duration::ZERO).unwrap();
+        let error = policy.call(&[0.0; TRADER_OBSERVATION_LEN]).unwrap_err();
+        assert_eq!(error, PolicyError::Late { limit_ms: 0 });
+        assert_eq!(error.status(), "late");
+        let mut policy =
+            Loader::load(&RunnerLoader, sample("hold.onnx"), Duration::from_secs(5)).unwrap();
+        assert_eq!(
+            policy.call(&[0.0; 3]).unwrap_err().status(),
+            "failed",
+            "a wrong-length observation never reaches the model"
+        );
+        assert_eq!(
+            policy.call(&[0.0; TRADER_OBSERVATION_LEN]).unwrap(),
+            vec![0.0, 0.0]
+        );
     }
 }
