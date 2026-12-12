@@ -25,7 +25,9 @@ use serde_json::Value;
 
 use crate::ctx::{ActResult, Actor, Flow, Host, Incoming, Spectator, StageCtx, StageSetup};
 use crate::doc::{DocPatch, DocState, Viewer, Visibility};
-use crate::game::{EntryCheck, EntryDraft, Env, Game, SeatBrief, StageEnd, StageResult};
+use crate::game::{
+    EntryCheck, EntryDraft, Env, Game, Loader, SeatBrief, StageEnd, StageResult,
+};
 use crate::models::Models;
 use crate::offline::OfflineModels;
 use crate::recorded::{RecordedModels, call_body};
@@ -187,6 +189,12 @@ impl TestMatch {
     /// The gateway calls go to. The offline test model unless set.
     pub fn models(mut self, models: Arc<dyn Models>) -> Self {
         self.env.models = models;
+        self
+    }
+
+    /// The runner player model files are loaded with. None unless set.
+    pub fn loader(mut self, loader: Arc<dyn Loader>) -> Self {
+        self.env.loader = Some(loader);
         self
     }
 
