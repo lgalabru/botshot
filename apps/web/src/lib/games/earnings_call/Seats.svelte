@@ -53,7 +53,7 @@
 					<div class="l2">
 						{#if r.won > 0}<span class="won" title="Slots won this call, and what they cost">{r.won} slot{r.won === 1 ? '' : 's'} · {credits(r.spent)}</span>{/if}
 						{#if r.reading}
-							<span class="reading"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span> reading the answer</span>
+							<span class="reading" title="Reading the answer"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="rt">{r.won > 0 ? 'reading' : 'reading the answer'}</span></span>
 						{:else if r.say}
 							<span class="say" title={r.say}>“{r.say}”</span>
 						{:else}
@@ -250,10 +250,18 @@
 		display: inline-flex;
 		align-items: center;
 		gap: 0.35rem;
+		min-width: 0;
 		color: var(--text-3);
+		white-space: nowrap;
+	}
+	.rt {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
 	}
 	.dots {
 		display: inline-flex;
+		flex: none;
 		gap: 2px;
 	}
 	.dots i {
