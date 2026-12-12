@@ -1,9 +1,12 @@
 # Stop Hunt
 
-**Status: design.** The format is defined in [Games.md](../../Games.md#2-stop-hunt). This page is
-how botshot builds it on the [architecture](../architecture.md), whose
-[vocabulary](../architecture.md#3-vocabulary) it uses. Every number below is a starting value to
-be fixed in rehearsal.
+**Status: the first stage runs.** The format is defined in
+[Games.md](../../Games.md#2-stop-hunt). This page is how botshot builds it on the
+[architecture](../architecture.md), whose [vocabulary](../architecture.md#3-vocabulary) it uses.
+A bracket of Trader models on a volatile scripted practice market, with liquidation as the
+knockout, is built ([README](../../README.md#status)); Hunters, the sandbox and MTX markets for
+this game are not. Every number below is a starting value to be fixed in rehearsal. Nothing in
+this game is on chain ([architecture](../architecture.md#55-no-chain-the-record-is-the-proof)).
 
 ## The game in one paragraph
 
@@ -70,7 +73,8 @@ A knockout decides. Account value decides when knockouts do not.
 3. **If knockouts are level**, including none at all and both Traders liquidated in the same
    leg, the higher total account value across both legs wins.
 4. **If that is level too**, a sudden-death leg on a spare seed committed in advance. If still
-   level, the team whose model hash was committed on-chain first goes through.
+   level, the team whose entry was recorded first goes through: the earlier entry in the match
+   record.
 
 Scenarios for this game set no drawdown stop-out, so liquidation is the only way a session ends
 early.
@@ -137,10 +141,10 @@ Entries are data files run by the organizer's runner
 - **Qualification.** Before the bracket every entry is loaded and run on a practice scenario:
   it must stay inside the cap, answer inside the deadline, and produce valid actions. An entry
   that fails does not start.
-- **Commitment.** Each team posts the SHA-256 of its model files by Memo, signed by its own
-  wallet, before the bracket is drawn. The runner checks the hash of the bytes it actually
-  loads. After the event the files are published, or handed to a third party, so that anyone
-  can check them against the hashes.
+- **Commitment.** The SHA-256 of each uploaded model file is written to the match record when
+  the file arrives, and again when the bracket is drawn and the entries lock. The runner checks
+  the hash of the bytes it actually loads. After the event the files are published, or handed
+  to a third party, so that anyone can check them against the hashes.
 
 The observation and action are fixed-size numeric arrays whose layout is part of the published
 rules and is versioned.
@@ -176,7 +180,8 @@ anything private. The remaining budget is shown on screen next to the opponent's
 worth nothing, and losses inside the loss cap cost the team nothing. Only the two Traders'
 results decide the match.
 
-How it gets into the opponent's world:
+How it gets into the opponent's world (the wallets here are accounts inside MTX's simulated
+chain, not real ones):
 
 - **With U8**, MTX funds a wallet for it before the session starts and builds it as an actor
   with a redacted view.
@@ -218,16 +223,17 @@ answer: its liquidations come from the scripted path and the Trader's own levera
 
 ## Proofs
 
-| What | When | Who | How |
-| --- | --- | --- | --- |
-| Model file hashes | Before the bracket is drawn | Each team | Memo, signed by the team's wallet |
-| Scenarios and a seed commitment per match, with spares | Before entries open | Organizer | Digests by Memo |
-| The record's chain head | At the end of each match | Organizer | Memo |
-| Seeds and scenarios | After each match | Organizer | Published |
-| Model files | After the event | Each team | Published or held by a third party |
+Everything is in the match record. Nothing is posted anywhere else.
 
-Games.md gives Solana bracket prediction markets, pot escrow and payouts. With play money those
-become picks with play balances, recorded off-chain with anchored roots.
+| What | When | How |
+| --- | --- | --- |
+| Model file hashes | On upload, and at the lock when the bracket is drawn | `entry_submitted`, `entry_locked` |
+| The bracket and the seed it was drawn with | At the first lock | `bracket_drawn` |
+| Each round's seed | Sealed at the lock; public when the round ends | `seed_committed`, `seed_revealed` |
+| Model files | After the event | Published by each team, or held by a third party |
+
+Games.md gives bracket prediction markets, pot escrow and payouts. With play money those become
+picks with play balances, kept by the host in the match record.
 
 ## What must be checked before the format is announced
 

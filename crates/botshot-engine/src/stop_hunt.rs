@@ -169,6 +169,20 @@ pub fn game_info(registry: &Registry) -> GameInfo {
         entry_kind: EntryKind::Model,
         settings: fields(registry),
         presets: presets(),
+        engine: crate::api::Engine::Arena,
+        number: GameId::StopHunt.number(),
+        tagline: "Leveraged Trader models, one against one: survive the hunt.".into(),
+        seats: crate::api::SeatRange { min: 2, max: 64 },
+        entry: None,
+        crowd: None,
+        house: crate::trader::house_traders()
+            .into_iter()
+            .map(|trader| crate::api::HouseOption {
+                id: trader.id,
+                label: trader.label,
+                description: trader.description,
+            })
+            .collect(),
     }
 }
 

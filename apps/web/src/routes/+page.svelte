@@ -1,7 +1,12 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { describeFailure, getStatus, listMatches } from '#lib/api/client.ts';
-	import type { MatchSummary, Status } from '#lib/api/types.ts';
+	import type { Catalog, MatchSummary, Status } from '#lib/api/types.ts';
+	import { loadCatalog } from '#lib/catalog.ts';
+	import { GAMES, SLATE, type GameMeta } from '#lib/games/meta.ts';
+	import { Headlines } from '#lib/runs/headlines.svelte.ts';
+	import RunCard from '#lib/runs/RunCard.svelte';
+	import { isRun } from '#lib/runs/runs.ts';
 	import Empty from '#lib/components/Empty.svelte';
 	import ErrorBox from '#lib/components/ErrorBox.svelte';
 	import Icon from '#lib/components/Icon.svelte';
@@ -16,11 +21,14 @@
 	/** Shortens a commit hash; anything else (a tag, or a note that there is none) is shown whole. */
 	const revision = (r: string) => (/^[0-9a-f]{13,}$/i.test(r) ? r.slice(0, 12) : r);
 	let statusError = $state<string | null>(null);
+	let catalog = $state.raw<Catalog | null>(null);
+	const headlines = new Headlines();
 
 	async function load() {
 		matchesError = null;
 		try {
 			matches = await listMatches();
+			headlines.want(recentRuns);
 		} catch (error) {
 			matchesError = error;
 		}
@@ -28,6 +36,10 @@
 
 	onMount(() => {
 		load();
+		loadCatalog().then(
+			(c) => (catalog = c),
+			() => {}
+		);
 		getStatus().then(
 			(s) => (status = s),
 			(e) => (statusError = describeFailure(e))
@@ -37,7 +49,14 @@
 	});
 
 	const order: Record<string, number> = { running: 0, paused: 0, locked: 1, intermission: 1, registration: 2, finished: 3, cancelled: 4 };
-	const sorted = $derived([...(matches ?? [])].sort((a, b) => (order[a.phase] ?? 5) - (order[b.phase] ?? 5) || b.updated_at.localeCompare(a.updated_at)));
+	const sorted = $derived([...(matches ?? [])].filter((m) => !isRun(m)).sort((a, b) => (order[a.phase] ?? 5) - (order[b.phase] ?? 5) || b.updated_at.localeCompare(a.updated_at)));
+	const recentRuns = $derived([...(matches ?? [])].filter(isRun).sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 4));
+	const built = $derived(new Set(catalog?.games.map((g) => g.id) ?? []));
+	/** The newest match of a game that is worth watching: running first, then the latest. */
+	function watchable(id: string) {
+		return sorted.find((m) => m.game === id) ?? null;
+	}
+	const devGames = $derived(GAMES.filter((g) => g.family === 'dev' && built.has(g.id)));
 </script>
 
 <svelte:head><title>botshot</title></svelte:head>
@@ -60,7 +79,7 @@
 	</div>
 
 	<section class="watch" aria-labelledby="watch-h">
-		<h2 id="watch-h">Matches to watch</h2>
+		<h2 id="watch-h">Live and upcoming</h2>
 		{#if matchesError && !matches}
 			<ErrorBox error={matchesError} title="Could not load matches" retry={load} />
 		{:else if !matches}
@@ -83,6 +102,28 @@
 		{/if}
 	</section>
 
+	{#if recentRuns.length}
+		<section class="runs" aria-labelledby="runs-h">
+			<div class="spread">
+				<h2 id="runs-h">Recent recorded runs</h2>
+				<a class="small" href="/runs">All runs →</a>
+			</div>
+			<div class="run-grid">
+				{#each recentRuns as run (run.id)}<RunCard {run} headline={headlines.map[run.id] ?? null} />{/each}
+			</div>
+		</section>
+	{/if}
+
+	<section class="slate" aria-labelledby="slate-h">
+		<h2 id="slate-h">The slate</h2>
+		<p class="muted small">Twelve formats. The ones this server can run are lit.</p>
+		<ul class="cards">
+			{#each [...SLATE, ...devGames] as g (g.id)}
+				{@render card(g)}
+			{/each}
+		</ul>
+	</section>
+
 	<footer class="status tiny muted" aria-label="Server status">
 		{#if status}
 			Server {status.version}{status.revision ? ` (${status.revision.slice(0, 8)})` : ''} · {status.stage} · up {clock(status.uptime_seconds)}
@@ -96,7 +137,116 @@
 	</footer>
 </div>
 
+{#snippet card(g: GameMeta)}
+	{@const live = built.has(g.id)}
+	{@const watch = live ? watchable(g.id) : null}
+	<li class={['game', { live }]} style:--game={g.accent}>
+		<div class="ghead">
+			<span class="glyph" aria-hidden="true">
+				<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">{@html g.glyph}</svg>
+			</span>
+			<span class="no" aria-label={g.number ? `Format ${g.number}` : 'Development'}>{g.number ? String(g.number).padStart(2, '0') : 'DEV'}</span>
+		</div>
+		<h3>{g.name}</h3>
+		<p class="tagline">{g.tagline}</p>
+		<p class="brings tiny">{g.brings}</p>
+		<div class="gfoot">
+			{#if live}
+				<a class="button small primary" href={`/admin?new=${g.id}`} aria-label={`Create a ${g.name} match`}><Icon name="plus" size={14} /> Create</a>
+				{#if watch}<a class="button small" href={`/watch/${watch.id}`} aria-label={`Watch ${watch.name}`}><Icon name="eye" size={14} /> Watch</a>{/if}
+			{:else}
+				<span class="soon tiny">Not built yet</span>
+			{/if}
+		</div>
+	</li>
+{/snippet}
+
 <style>
+	.runs,
+	.slate {
+		margin-top: 2.2rem;
+	}
+	.run-grid {
+		display: grid;
+		grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+		gap: 1rem;
+	}
+	.cards {
+		list-style: none;
+		padding: 0;
+		margin: 0.8rem 0 0;
+		display: grid;
+		grid-template-columns: repeat(auto-fill, minmax(15.5rem, 1fr));
+		gap: 0.9rem;
+	}
+	.game {
+		position: relative;
+		display: grid;
+		grid-template-rows: auto auto 1fr auto auto;
+		gap: 0.3rem;
+		padding: 0.95rem 1rem 0.9rem;
+		border-radius: var(--radius);
+		border: 1px solid var(--border);
+		background: var(--surface);
+		color: var(--text-3);
+		overflow: hidden;
+	}
+	.game.live {
+		color: var(--text);
+		border-color: color-mix(in srgb, var(--game) 45%, var(--border));
+		background:
+			radial-gradient(140% 80% at 100% 0%, color-mix(in srgb, var(--game) 16%, transparent), transparent 55%),
+			var(--surface);
+		box-shadow: inset 0 3px 0 var(--game);
+	}
+	.ghead {
+		display: flex;
+		justify-content: space-between;
+		align-items: flex-start;
+	}
+	.glyph {
+		color: var(--text-3);
+	}
+	.live .glyph {
+		color: var(--game);
+	}
+	.no {
+		font: 800 1.5rem/1 var(--display);
+		font-variant-numeric: tabular-nums;
+		letter-spacing: -0.02em;
+		opacity: 0.35;
+	}
+	.live .no {
+		opacity: 0.6;
+	}
+	.game h3 {
+		margin: 0.15rem 0 0;
+		font-size: 1.08rem;
+	}
+	.tagline {
+		margin: 0;
+		font-size: 0.88rem;
+		color: var(--text-2);
+	}
+	.game:not(.live) .tagline {
+		color: var(--text-3);
+	}
+	.brings {
+		margin: 0.2rem 0 0;
+		color: var(--text-3);
+	}
+	.gfoot {
+		display: flex;
+		gap: 0.4rem;
+		margin-top: 0.55rem;
+		min-height: 1.9rem;
+		align-items: center;
+	}
+	.soon {
+		border: 1px dashed var(--border-strong);
+		border-radius: 999px;
+		padding: 0.1rem 0.55rem;
+	}
 	.hero {
 		padding: 1.5rem 0 1rem;
 	}

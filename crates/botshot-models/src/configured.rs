@@ -126,7 +126,10 @@ impl fmt::Debug for ConfiguredModel {
 
 impl ConfiguredModel {
     pub fn new(config: LlmConfig) -> Result<Self, String> {
+        // The same user agent as the gateway: some endpoints sit behind filters that refuse
+        // requests without one (HTTP 403).
         let client = reqwest::Client::builder()
+            .user_agent(crate::USER_AGENT)
             .build()
             .map_err(|error| format!("could not build an HTTP client: {error}"))?;
         let gcp = (config.auth == LlmAuth::Gcp).then(|| GcpTokens::new(client.clone()));
@@ -341,7 +344,7 @@ fn read_response(http_status: u16, bytes: &[u8]) -> Sent {
 }
 
 /// Bearer tokens from the Google metadata server.
-struct GcpTokens {
+pub(crate) struct GcpTokens {
     client: reqwest::Client,
     url: String,
     cached: Mutex<Option<(String, Instant)>>,
@@ -351,7 +354,7 @@ struct GcpTokens {
 const REFRESH_MARGIN: Duration = Duration::from_secs(300);
 
 impl GcpTokens {
-    fn new(client: reqwest::Client) -> Self {
+    pub(crate) fn new(client: reqwest::Client) -> Self {
         // GCE_METADATA_HOST is the variable Google's own client libraries read to find the
         // metadata server somewhere other than its usual name, as an emulator does.
         let host = std::env::var("GCE_METADATA_HOST")
@@ -367,7 +370,7 @@ impl GcpTokens {
         }
     }
 
-    async fn token(&self) -> Result<String, String> {
+    pub(crate) async fn token(&self) -> Result<String, String> {
         let mut cached = self.cached.lock().await;
         if let Some((token, expires)) = cached.as_ref()
             && expires.saturating_duration_since(Instant::now()) > REFRESH_MARGIN
@@ -516,6 +519,7 @@ mod tests {
     #[derive(Clone, Default)]
     struct Fake {
         seen_auth: Arc<StdMutex<Vec<Option<String>>>>,
+        seen_agent: Arc<StdMutex<Vec<Option<String>>>>,
     }
 
     async fn fake_completions(
@@ -523,12 +527,14 @@ mod tests {
         headers: HeaderMap,
         body: String,
     ) -> (StatusCode, String) {
-        fake.seen_auth.lock().unwrap().push(
+        let header = |name: &str| {
             headers
-                .get("authorization")
+                .get(name)
                 .and_then(|value| value.to_str().ok())
-                .map(str::to_string),
-        );
+                .map(str::to_string)
+        };
+        fake.seen_auth.lock().unwrap().push(header("authorization"));
+        fake.seen_agent.lock().unwrap().push(header("user-agent"));
         let request: Value = serde_json::from_str(&body).unwrap();
         let user = request["messages"][1]["content"].as_str().unwrap();
         let answer = r#"{"actions":[{"type":"target","position":0.5,"urgency":"normal"}],"memo":"m","say":"s"}"#;
@@ -612,6 +618,15 @@ mod tests {
         assert_eq!(refused.status, CallStatus::Refused);
         assert_eq!(refused.http_status, Some(400));
         assert_eq!(model.call(ask("CUT")).await.status, CallStatus::CutOff);
+
+        // Every request names botshot, so a filter that refuses requests without a user agent
+        // lets it through.
+        let agents = fake.seen_agent.lock().unwrap().clone();
+        assert_eq!(agents.len(), 4);
+        for agent in agents {
+            assert_eq!(agent.as_deref(), Some(crate::USER_AGENT));
+        }
+        assert!(crate::USER_AGENT.starts_with("botshot/"));
 
         let started = Instant::now();
         let slow = model.call(ask("SLOW")).await;

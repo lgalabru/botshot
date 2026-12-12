@@ -11,12 +11,19 @@
 	import PhaseBadge from '#lib/components/PhaseBadge.svelte';
 	import { ago } from '#lib/format.ts';
 	import { gameName } from '#lib/phase.ts';
+	import { page } from '$app/state';
+	import { onMount } from 'svelte';
 
 	let matches = $state<MatchSummary[] | null>(null);
 	let error = $state<unknown>(null);
 	let catalog = $state<Catalog | null>(null);
 	let catalogError = $state<unknown>(null);
 	let creating = $state(false);
+	// `/admin?new=<game id>`: the home page's "Create" opens the form on that game.
+	const preselect = page.url.searchParams.get('new');
+	onMount(() => {
+		if (preselect) openNew();
+	});
 
 	async function load(key: string | null) {
 		error = null;
@@ -54,7 +61,7 @@
 			{#if creating}
 				<section class="card">
 					{#if catalog}
-						<NewMatch {catalog} adminKey={key} oncancel={() => (creating = false)} />
+						<NewMatch {catalog} adminKey={key} initialGame={preselect} oncancel={() => (creating = false)} />
 					{:else if catalogError}
 						<ErrorBox error={catalogError} title="Could not load the games" retry={openNew} />
 					{:else}

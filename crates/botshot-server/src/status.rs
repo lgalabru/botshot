@@ -2,6 +2,7 @@
 
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use botshot_engine::api::GatewayModel;
 use serde::Serialize;
 
 /// Facts fixed when the process starts.
@@ -31,8 +32,9 @@ impl Build {
         }
     }
 
-    /// `admin_open`: whether everyone who can reach the server is an organizer.
-    pub fn status(&self, admin_open: bool) -> Status {
+    /// `admin_open`: whether everyone who can reach the server is an organizer. `models`: the
+    /// model gateway's menu, as module games see it.
+    pub fn status(&self, admin_open: bool, models: Vec<GatewayModel>) -> Status {
         Status {
             service: "botshot",
             stage: STAGE,
@@ -43,6 +45,7 @@ impl Build {
             uptime_seconds: self.started.elapsed().as_secs(),
             runs_matches: true,
             admin_auth: if admin_open { "open" } else { "required" },
+            models,
             runtime: Runtime {
                 cloud_run_service: self.cloud_run_service.clone(),
                 cloud_run_revision: self.cloud_run_revision.clone(),
@@ -74,6 +77,8 @@ pub struct Status {
     pub runs_matches: bool,
     /// `open`: anyone who can reach the server is an organizer.
     pub admin_auth: &'static str,
+    /// The model gateway's menu, the default first. Never the endpoint or a key.
+    pub models: Vec<GatewayModel>,
     pub runtime: Runtime,
 }
 

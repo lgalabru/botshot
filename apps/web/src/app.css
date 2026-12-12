@@ -40,6 +40,29 @@
 	--series-7: #9887ef;
 	--series-8: #eb6263;
 	--reference: #8590a0;
+	/* Seat identity: twelve slots, always shown with a glyph and a name (src/lib/show/seats.ts). */
+	--seat-0: #4c9aff;
+	--seat-1: #ff8a3d;
+	--seat-2: #2fc5a0;
+	--seat-3: #f2c037;
+	--seat-4: #e66bb0;
+	--seat-5: #6cc644;
+	--seat-6: #a68bff;
+	--seat-7: #ff6b6b;
+	--seat-8: #3dc7e8;
+	--seat-9: #c9a26b;
+	--seat-10: #b5e05a;
+	--seat-11: #cfd6e2;
+	/* The show kit: broadcast surfaces and moments. */
+	--stage-bg: #090c11;
+	--stage-panel: rgba(22, 27, 34, 0.86);
+	--stage-line: rgba(255, 255, 255, 0.08);
+	--gold: #f5c542;
+	--gold-ink: #241a00;
+	--up: #3fd07a;
+	--down: #ff6b61;
+	--glow: 0 0 0 1px rgba(255, 255, 255, 0.04), 0 10px 30px rgba(0, 0, 0, 0.45);
+	--display: 'Inter Tight', 'Segoe UI Variable Display', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
 
 	--radius: 8px;
 	--radius-sm: 5px;
@@ -85,6 +108,26 @@
 	--series-8: #ec4647;
 	--reference: #6e7781;
 	--shadow: 0 1px 2px rgba(20, 30, 40, 0.06), 0 6px 18px rgba(20, 30, 40, 0.08);
+	--seat-0: #1f6fd6;
+	--seat-1: #d0590a;
+	--seat-2: #0b8f74;
+	--seat-3: #a87f00;
+	--seat-4: #c2408a;
+	--seat-5: #3d8a1a;
+	--seat-6: #6c4bd6;
+	--seat-7: #d23b3b;
+	--seat-8: #0b87a8;
+	--seat-9: #8c6630;
+	--seat-10: #5f8f0c;
+	--seat-11: #5a6578;
+	--stage-bg: #eef1f5;
+	--stage-panel: rgba(255, 255, 255, 0.92);
+	--stage-line: rgba(20, 30, 40, 0.09);
+	--gold: #b8860b;
+	--gold-ink: #ffffff;
+	--up: #1a7f37;
+	--down: #cf222e;
+	--glow: 0 1px 2px rgba(20, 30, 40, 0.06), 0 6px 18px rgba(20, 30, 40, 0.1);
 }
 
 *,

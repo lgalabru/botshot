@@ -56,8 +56,10 @@ const snapshot = (seq: number): FeedMessage => ({
 	seq,
 	tier: 'seat',
 	seat_id: 's1',
+	spectator_id: null,
 	match: match(),
-	live: live()
+	live: live(),
+	doc: null
 });
 
 describe('FeedClient', () => {

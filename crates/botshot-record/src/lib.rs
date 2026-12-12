@@ -73,8 +73,9 @@ impl<'de> Deserialize<'de> for Visibility {
     }
 }
 
-/// What a frame records. The table in `docs/architecture.md` section 5.3, without `anchor`
-/// (nothing is posted on-chain yet), plus the control-plane changes that table leaves implicit.
+/// What a frame records. The table in `docs/architecture.md` section 5.3, plus the control-plane
+/// changes that table leaves implicit. There is no `anchor` kind: the record is checked by its
+/// hash chain alone, and nothing is ever posted anywhere else.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Kind {
@@ -114,6 +115,16 @@ pub enum Kind {
     /// A stage's final results and each arena's report digest. The name follows the
     /// architecture's table, where a stage is a heat.
     HeatClosed,
+    /// Somebody joined a match's crowd.
+    SpectatorJoined,
+    /// An action a seat, a spectator or an organizer sent to a running module game, and the
+    /// game's answer.
+    Action,
+    /// A module game's own frame: its live document's events and whatever it records. The body
+    /// names the game's kind.
+    Game,
+    /// A file stored with the match: a run's video, its summary.
+    MediaStored,
 }
 
 /// The part of a frame that is hashed as JSON. Field order is part of the format.

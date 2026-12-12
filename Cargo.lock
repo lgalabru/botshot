@@ -1249,6 +1249,7 @@ name = "botshot-engine"
 version = "0.0.0"
 dependencies = [
  "botshot-engine",
+ "botshot-kit",
  "botshot-models",
  "botshot-proto",
  "botshot-record",
@@ -1262,10 +1263,38 @@ dependencies = [
 ]
 
 [[package]]
+name = "botshot-exchange"
+version = "0.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "botshot-games"
+version = "0.0.0"
+dependencies = [
+ "botshot-kit",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "botshot-kit"
+version = "0.0.0"
+dependencies = [
+ "botshot-kit",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+]
+
+[[package]]
 name = "botshot-models"
 version = "0.0.0"
 dependencies = [
  "axum",
+ "botshot-kit",
  "botshot-proto",
  "reqwest",
  "serde",
@@ -1332,6 +1361,8 @@ version = "0.0.0"
 dependencies = [
  "axum",
  "botshot-engine",
+ "botshot-games",
+ "botshot-kit",
  "botshot-models",
  "botshot-mtx",
  "botshot-practice",

@@ -6,7 +6,15 @@ import type { FeedHello } from '../api/types.ts';
 import { FeedClient, feedUrl, type FeedStatus } from './client.ts';
 import { emptyFeedState, type FeedState } from './reducer.ts';
 
-export class LiveFeed {
+/** What a live view draws from: the live feed, or a replay playing through the same reducer. */
+export interface FeedSource {
+	readonly data: FeedState;
+	readonly status: FeedStatus;
+	readonly problem: string | null;
+	reconnect(): void;
+}
+
+export class LiveFeed implements FeedSource {
 	data: FeedState = $state.raw(emptyFeedState());
 	status: FeedStatus = $state('connecting');
 	problem: string | null = $state(null);

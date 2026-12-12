@@ -1,0 +1,135 @@
+// The interface each game's scenario implements (apps/harness/src/games/<game_id>.ts). A scenario
+// says how to set up a match of its game and what to check; the runner (run.ts) does the rest:
+// the server, the match lifecycle, feeds, the crowd, puppets, recording, common checks, artefacts.
+
+import type { Api, AnyCatalog } from './api.ts';
+import type { AnyGameInfo, AnyMatchAdminView, AnyMatchView, Json, PendingDoc, Settings } from './contract.ts';
+import type { Feed } from './feed.ts';
+import type { Llm } from './llm.ts';
+import type { Log } from './log.ts';
+import type { Persona } from './personas.ts';
+import type { Rng } from './rng.ts';
+
+export interface RunOptions {
+	game: string;
+	preset: string;
+	/** The trading model a game's settings should use, when it has one. */
+	model: string | null;
+	seats: number | null;
+	crowd: number | null;
+	video: boolean;
+	pov: 'seat' | 'admin' | null;
+	seed: number;
+	writerModel: string;
+}
+
+/** A seat the harness controls. */
+export interface SimSeat {
+	seat_id: string;
+	name: string;
+	/** Null for a seat the organizer added (house seats have no token). */
+	token: string | null;
+	persona: Persona | null;
+	how: 'joined' | 'house';
+	/** The entry text per stage, as submitted, for the summary. */
+	entries: { stage: number; summary: string; text: string | null; source: string; note: string | null }[];
+}
+
+export interface Ctx {
+	api: Api;
+	catalog: AnyCatalog;
+	game: AnyGameInfo;
+	opts: RunOptions;
+	rng: Rng;
+	llm: Llm | null;
+	log: Log;
+	matchId: string;
+	joinCode: string | null;
+	seats: SimSeat[];
+	/** The public feed the runner records. */
+	feed: Feed;
+	/** The latest organizer view. */
+	admin(): Promise<AnyMatchAdminView>;
+	/** Scenario-specific numbers and notes that go into summary.json under `scenario`. */
+	notes: Record<string, Json>;
+	sleep(ms: number): Promise<void>;
+	/** Resolves when the match reaches one of these phases; rejects after the timeout. */
+	untilPhase(phases: string[], timeoutMs: number): Promise<AnyMatchAdminView>;
+	/** True once the match is finished or cancelled, or the run is stopping. */
+	done(): boolean;
+}
+
+/** What one spectator sees when its behaviour runs. */
+export interface SpectatorView {
+	spectator_id: string;
+	name: string;
+	match: AnyMatchView | null;
+	doc: PendingDoc | null;
+	/** The spectator's own part of the doc (its balance, its stakes). */
+	mine: Json | null;
+	rng: Rng;
+}
+
+export type ActionBody = { type: string; [k: string]: Json };
+
+export interface CrowdBehaviour {
+	/** Mean time between a spectator's turns, jittered ±50%. */
+	everyMs: number;
+	/** Zero or more actions to send now. */
+	act(view: SpectatorView): ActionBody[];
+}
+
+/** A live role: a seat's human or the organizer acting during stages. */
+export interface Puppet {
+	name: string;
+	role: 'seat' | 'admin';
+	/** For a seat puppet: which simulated seat, by index into ctx.seats. */
+	seatIndex?: number;
+	run(p: PuppetCtx): Promise<void>;
+}
+
+export interface PuppetCtx {
+	ctx: Ctx;
+	/** The seat this puppet plays, or null for the organizer. */
+	seat: SimSeat | null;
+	/** The puppet's own feed connection, at its tier. */
+	feed: Feed;
+	act(action: ActionBody): Promise<Json>;
+}
+
+/** A moment worth a still: the runner asks on every public feed message and phase change. */
+export type MomentEvent =
+	| { kind: 'phase'; phase: string; stage: number; match: AnyMatchView }
+	| { kind: 'feed'; msg: { type: string; [k: string]: unknown } };
+
+export interface CheckResult {
+	name: string;
+	status: 'pass' | 'fail' | 'skip';
+	message: string;
+}
+
+export interface Scenario {
+	game: string;
+	/** The harness presets this scenario knows; the first is the default. */
+	presets: string[];
+	defaultSeats: number;
+	defaultCrowd: number;
+	/** The match settings for a preset. */
+	settings(opts: RunOptions, catalog: AnyCatalog, game: AnyGameInfo): Settings;
+	/** Fills the seats and writes the first stage's entries. Registration is open. */
+	setup(ctx: Ctx): Promise<void>;
+	/** Runs in intermission after each stage, before the runner locks the next one. */
+	between?(ctx: Ctx, finishedStage: number): Promise<void>;
+	crowd?: CrowdBehaviour;
+	puppets?(ctx: Ctx): Puppet[];
+	/** A name for a still, or null. Each name is shot once. */
+	moment?(event: MomentEvent, ctx: Ctx): string | null;
+	/** How long one stage may take before the run gives up. */
+	stageTimeoutMs(settings: Settings): number;
+	/** When to take the poster after the middle stage starts. */
+	posterDelayMs?(settings: Settings): number;
+	/** Extra checks, run after the match ends with everything the run collected. */
+	checks?(ctx: Ctx, final: AnyMatchAdminView): Promise<CheckResult[]>;
+	/** A one-line headline for the gallery, from the final match. */
+	headline?(final: AnyMatchAdminView): string;
+}

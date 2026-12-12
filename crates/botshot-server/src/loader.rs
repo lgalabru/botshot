@@ -3,7 +3,8 @@
 use std::time::Duration;
 
 use botshot_engine::catalog::{SampleModel, TraderLoader};
-use botshot_proto::policy::TraderPolicy;
+use botshot_kit::{Loader, Policy};
+use botshot_proto::policy::{TRADER_OBSERVATION_LEN, TraderPolicy};
 
 pub struct RunnerLoader;
 
@@ -41,5 +42,41 @@ impl TraderLoader for RunnerLoader {
                 bytes: sample.bytes,
             })
             .collect()
+    }
+}
+
+/// The same runner, given to module games as the kit's [`Loader`]. Its models take the Trader
+/// observation and give `[target, urgency]`.
+impl Loader for RunnerLoader {
+    fn max_model_bytes(&self) -> u64 {
+        botshot_runner::MAX_MODEL_BYTES as u64
+    }
+
+    fn load(&self, bytes: &[u8], deadline: Duration) -> Result<Box<dyn Policy>, String> {
+        botshot_runner::load(bytes, deadline)
+            .map(|trader| Box::new(RunnerPolicy(Box::new(trader))) as Box<dyn Policy>)
+            .map_err(|error| error.to_string())
+    }
+}
+
+struct RunnerPolicy(Box<dyn TraderPolicy>);
+
+impl Policy for RunnerPolicy {
+    fn call(&mut self, input: &[f32]) -> Result<Vec<f32>, String> {
+        let observation: &[f32; TRADER_OBSERVATION_LEN] = input.try_into().map_err(|_| {
+            format!(
+                "this model takes {TRADER_OBSERVATION_LEN} numbers, not {}",
+                input.len()
+            )
+        })?;
+        let action = self
+            .0
+            .decide(observation)
+            .map_err(|error| error.to_string())?;
+        Ok(vec![action.target as f32, action.urgency as f32])
+    }
+
+    fn reset(&mut self) {
+        self.0.reset();
     }
 }

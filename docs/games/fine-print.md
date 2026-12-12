@@ -1,28 +1,31 @@
 # Fine Print
 
-**Status: design.** The format is defined in [Games.md](../../Games.md#7-fine-print). This page
-is how botshot builds it on the [architecture](../architecture.md), whose
-[vocabulary](../architecture.md#3-vocabulary) it uses. Every number below is a starting value to
-be fixed in rehearsal.
+**Status: a first version runs.** The format is defined in
+[Games.md](../../Games.md#7-fine-print). This page is how botshot builds it on the
+[architecture](../architecture.md), whose [vocabulary](../architecture.md#3-vocabulary) it uses.
+Heats, several runs per prompt, rewrite windows, baselines, public prompts and ranking are built
+([README](../../README.md#status)); the crowd seat and crowd picks are not. Every number below is
+a starting value to be fixed in rehearsal. Nothing in this game is on chain
+([architecture](../architecture.md#55-no-chain-the-record-is-the-proof)).
 
 ## The game in one paragraph
 
 Every team gets the same language model, the same instructions and the same simulated market.
-The only thing a team submits is a short prompt, posted on Solana in one transaction and public
-from that moment. The match is three 15-minute heats with a 5-minute window before the second
-and third, in which a team may read everyone's prompts and post a rewrite. One seat belongs to
-the crowd.
+The only thing a team submits is a short prompt, at most 1 KB, kept in the match record and
+public from the moment it is posted. The match is three 15-minute heats with a 5-minute window
+before the second and third, in which a team may read everyone's prompts and post a rewrite.
+One seat belongs to the crowd.
 
 ## What is built in which stage
 
 | | Closed alpha (M1) | Public (M2) | Later (M5) |
 | --- | --- | --- | --- |
 | Field | 8 teams | 16 teams and the crowd seat | Same |
-| Prompt entry | Text box, stored by botshot | One legacy Solana transaction to the registry program | Same |
+| Prompt entry | Text box, kept in the match record | Same | Same |
 | Runs per prompt | 3 | 5, then set from the variance run | Same |
 | Markets | Separate, matched | Separate, matched | Shared: copied prompts compete for the same fills |
-| Proofs | Record only | Commitments, anchors, public verification | Same |
-| Crowd | Watches | Signs in, picks winners, writes the crowd prompt | Same |
+| Proofs | The record | The record, published for public verification | Same |
+| Crowd | Watches | Joins by name, picks winners, writes the crowd prompt | Same |
 | Changes needed in MTX | None | None, but the licence question must be settled | U10, several seats in one world |
 
 The alpha and the public version run on the
@@ -33,50 +36,27 @@ The alpha and the public version run on the
 A prompt is UTF-8 text with a hard byte cap. Bytes, not characters and not tokens: an emoji is
 four bytes. The entry box shows a live byte count.
 
-**The cap is an explicit number in the on-chain program**, not whatever happens to fit. How much
-text a legacy transaction (1,232 bytes) leaves depends on its framing
-([research/05](../research/05-solana-proof-layer.md) §1.3):
+**The cap is 1 KB: 1,024 bytes of UTF-8**, decided by the project owner on 2026-12-12 and
+enforced by the host when a prompt is submitted. It no longer depends on how a transaction is
+framed, because there is no transaction. Roughly 250 tokens, one screen.
 
-| Framing | Bytes left for text |
-| --- | --- |
-| Registry program, team pays its own fee | about 950 |
-| Registry program, organizer pays the fee (one more signature and key) | about 854 |
-| Either of those, with compute-budget instructions | about 52 fewer |
-| Room to leave for instructions a wallet may add before signing | about 100 |
+The code has not caught up with that decision. Today the cap is the match setting
+`prompt_cap_bytes`, which an organizer may set from 1 to 4,000 bytes and which defaults to 700
+in every preset (`crates/botshot-engine/src/fine_print.rs`).
 
-**Recommended cap: 700 bytes, with fees sponsored.** Roughly 175 tokens, one screen, and a team
-needs a wallet but no SOL. The alternatives are about 800 bytes if teams pay their own fee
-(5,000 lamports), or exactly 1,024 bytes by using a v1 transaction, which fits easily but which
-some hardware wallets cannot sign yet. This is
-[owner decision 1](../architecture.md#13-decisions-needed-from-the-owner).
+### Submitting and locking
 
-The web app must build the transaction in the legacy format deliberately, because current client
-libraries default to v1.
-
-### On-chain flow (M2)
-
-The registry program has four instructions: `init_match`, `register_team`, `set_phase`,
-`submit_prompt(heat, bytes)`.
-
-1. The organizer creates the match and registers each team's wallet.
-2. During a submission or rewrite phase, a team sends `submit_prompt`. The program checks the
-   signer is a registered team, the phase allows writing, and the text is within the cap and
-   valid UTF-8. The text is written to an account derived from (match, team, heat), so every
-   heat's version stays readable with one account lookup.
-3. To lock a heat, the organizer sends `set_phase`. The program rejects writes from then on.
-4. The engine reads the prompt set at finalized commitment, at or after the slot of that
-   `set_phase` transaction, from two independent RPC providers, and compares them. It records
-   each prompt's digest and transaction signature. The heat starts about a second later.
+1. During a submission or rewrite window a team posts its prompt to botshot. The host checks
+   the cap and that the text is valid UTF-8, and appends the text, its size and its digest to
+   the match record as an `entry_submitted` frame.
+2. A team may post again inside the window. Every version is kept in the record, in order of
+   arrival, and is public from the moment it is posted. The last version before the lock is the
+   one that counts.
+3. At the lock, the engine writes an `entry_locked` frame per seat with the digest of the
+   prompt it will play. The heat starts when the organizer starts it.
 
 A team with no prompt for a heat keeps its previous one. A team with none at all sits the heat
 out.
-
-Whether a team may overwrite its prompt several times inside one window, or gets one write per
-heat, is a product choice. One write per heat is simpler and keeps every version in an account.
-
-Before M2, prompts are submitted to botshot directly and locked by the engine. The same ingest
-code is used, reading from a table instead of the chain, and the order of posting is the order
-of arrival in the record.
 
 ## What the model is given each turn
 
@@ -223,8 +203,8 @@ several seats in one MTX world (U10) and arrives with M5. Until then:
 - Heats are scored by rank, so whoever led heat one keeps that lead over anyone who copies them
   for heat two.
 - A prompt that is byte-identical to one posted earlier in the match, by anyone, earns no points
-  in any heat it is used for. The chain gives the order of posting; before M2 the record does.
-  A team is free to keep its own prompt from heat to heat.
+  in any heat it is used for. The record gives the order of posting. A team is free to keep its
+  own prompt from heat to heat.
 - The rules say plainly that near-copies are allowed and will score alike.
 
 When the shared market exists, the structure that keeps both of Games.md's wishes is several
@@ -236,17 +216,17 @@ markets ([research/03](../research/03-game-gap-matrix.md) §4).
 
 One seat's prompt is written by spectators, line by line.
 
-- The crowd prompt is ten lines of up to 69 bytes each. With the line breaks that is 699 bytes,
-  inside the same 700-byte cap.
-- A spectator signs in with a wallet and has a play balance.
+- The crowd prompt is ten lines of up to 100 bytes each. With the line breaks that is 1,009
+  bytes, inside the same 1,024-byte cap.
+- A spectator joins the match's crowd with a name
+  ([platform.md](../platform.md#4-the-crowd)) and has a play balance.
 - Every line is up for auction in play money: before the first heat, while teams are submitting,
   and again in each rewrite window. The highest bid on a line when the window closes sets that
   line. A line nobody bids on keeps its text. An auction avoids the thrash of everyone
   overwriting everyone, and gives the bid a meaning.
-- Bids are off-chain actions in the crowd service's hash-chained log. At the close, the
-  organizer posts the resulting prompt through the same `submit_prompt` path, from a wallet
-  registered as the crowd team, with the log's root alongside. The crowd's prompt is then
-  exactly as public, size-limited and versioned as any other.
+- Bids are crowd actions in the match record. At the close, the resulting prompt is submitted
+  for the crowd's seat through the same path as any team's, so it is exactly as public,
+  size-limited and versioned as any other.
 
 Games.md has spectators pay a fee that goes to a pot. With play money there is no pot; the bids
 are simply spent.
@@ -265,18 +245,23 @@ heat.
 
 ## Proofs
 
-| What | When | Who | How |
-| --- | --- | --- | --- |
-| Model, server version, sampling settings, fixed instructions | Before entries open | Organizer | Digest by Memo |
-| The scenario for each heat, a spare, and a seed commitment for each | Before entries open | Organizer | Digests by Memo |
-| Each prompt | When posted | Team | Registry program |
-| The record's chain head | At each heat's end | Organizer | Memo |
-| That heat's seed and scenario | After each heat | Organizer | Published; they must match the commitments |
+Everything is in the match record. Nothing is posted anywhere else.
 
-Scenarios are committed before any prompt can be seen, so they cannot be chosen to suit or spite
-an entry. The seed used in a heat is the committed seed mixed with the blockhash of the slot in
-which the heat locked, and market seed *i* is derived from that and the run number. Each heat
-has its own seed, so revealing one after a heat says nothing about the next.
+| What | When | Frame |
+| --- | --- | --- |
+| Model, server version, sampling settings, fixed instructions, scenarios | When the match is configured, and on any change before the first lock | `match_configured`, `settings_changed` |
+| Each version of each prompt | When posted | `entry_submitted`, public at once |
+| The prompt each seat plays | At each heat's lock | `entry_locked` |
+| That heat's seed | Sealed at the lock; public when the heat ends | `seed_committed`, `seed_revealed` |
+| Every model request and answer | As they happen | `model_call` |
+
+Each heat's seed is drawn when the heat locks, after the prompts are in, from the system's
+random source, or derived from the organizer's seed text when one is set for tests and
+rehearsals. Market seed *i* is derived from it and the run number. Each heat has its own seed,
+so revealing one after a heat says nothing about the next.
+
+Scenarios are chosen in the match's settings, which cannot change after the first lock, so they
+cannot be changed to suit or spite an entry once prompts are in.
 
 The record keeps every model request and response byte for byte. A re-run feeds those answers
 back into MTX; it does not ask the model again.
@@ -304,9 +289,8 @@ five bursts of seventeen.
 
 ## Open points
 
-- Prompt cap and fee sponsorship (owner decision 1).
+- Bringing the code's default cap from 700 to 1,024 bytes (owner decision 1 is settled).
 - Whether the first public event runs with copied prompts that do not compete (owner
   decision 2).
 - Points by rank, or a sum of returns.
-- One write per heat, or overwrites inside a window.
 - The filter on `say` lines. They are model output shaped by a team's prompt.

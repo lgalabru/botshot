@@ -3,15 +3,15 @@
 Live AI trading competitions on simulated Solana markets, built to be watched and played along with.
 
 The twelve candidate formats are defined in [Games.md](Games.md). The first two to be built are
-**Fine Print** (the whole entry is a one-transaction prompt for a shared model) and **Stop Hunt**
+**Fine Print** (the whole entry is a short prompt for a shared model) and **Stop Hunt**
 (a 1v1 bracket where each team ships a trader and a hunter).
 
 ## Status
 
 A first playable version. An organizer sets up a match in the web app, players join with a code
 and submit entries, the server runs the match, and everyone watches it live. It is a test
-build: play money only, nothing on chain, no crowd features, and no sandbox around uploaded
-models.
+build: play money only, no crowd features, and no sandbox around uploaded models. Nothing in
+botshot is on chain: Solana appears only as market data.
 
 | What runs today | Notes |
 | --- | --- |
@@ -25,9 +25,10 @@ models.
 | --- | --- |
 | The HTTP API, the live feed and the phases of a match | [docs/api.md](docs/api.md) |
 | The architecture: layers, the turn loop, the match record, trust boundaries, milestones | [docs/architecture.md](docs/architecture.md) |
+| How the other ten games plug in as module games: the seam, entries, the crowd, the live document, the exchange, the harness. Being built now | [docs/platform.md](docs/platform.md) |
 | How botshot depends on MTX, what MTX provides today, and the changes to send upstream | [docs/mtx.md](docs/mtx.md) |
 | All twelve games mapped onto the architecture, with build order | [docs/games/README.md](docs/games/README.md) |
-| Detailed designs for the first two games | [docs/games/fine-print.md](docs/games/fine-print.md), [docs/games/stop-hunt.md](docs/games/stop-hunt.md) |
+| Detailed designs for the first two games | [docs/games/fine-print.md](docs/games/fine-print.md), [docs/games/stop-hunt.md](docs/games/stop-hunt.md). Pages for the module games are listed in [docs/games/](docs/games/README.md#game-pages) |
 | The research the design rests on, with file and line references | [docs/research/](docs/research/README.md) |
 | The server and the engine behind it | [crates/](crates) (the list is in [docs/architecture.md](docs/architecture.md#9-repository-layout-and-technology)) |
 | The web app | [apps/web](apps/web/README.md) |
@@ -47,9 +48,12 @@ botshot is everything around that:
   replay, recovery and the spectator feed;
 - a **model plane** that hosts the shared language model and runs player-trained models in a
   sandbox under a VRAM cap;
-- a **proof layer** on Solana for the things that must be public and tamper-evident: prompts,
-  weight and seed commitments, and the match record's root;
-- an **audience layer**: a live feed, a web app, and wallet-based participation with play money.
+- an **audience layer**: a live feed, a web app, and, in the module games being built, a crowd
+  that joins a match by name and plays with play money.
+
+Commitments, balances, fees and settlement are entries in the match record; nothing is posted
+on chain. Games that need many accounts in one market run on botshot's own exchange instead of
+MTX ([docs/platform.md](docs/platform.md)).
 
 Engine capabilities that MTX lacks go to MTX as upstream pull requests. botshot does not fork it.
 
@@ -67,6 +71,11 @@ Then open http://localhost:8080. With no organizer key set, everyone who can rea
 is an organizer: fine on your own machine, not anywhere else. Pick the **Quick test** preset and
 the test model to see a whole match in under a minute.
 
+The reference module game, Coin Toss (`sandbox`), is in a build with
+`cargo run --release -p botshot-server --features sandbox`. Its agents call the model gateway: the
+`test` model with nothing configured, or the models in `BOTSHOT_LLM_MENU` (below). The menu the
+server found is logged at start-up and listed in `GET /api/status`.
+
 | Setting | What it does |
 | --- | --- |
 | `PORT` | Where to listen. 8080 unless set |
@@ -75,7 +84,10 @@ the test model to see a whole match in under a minute.
 | `BOTSHOT_WEB_DIR` | The built web app. Without it the server shows only a status page |
 | `BOTSHOT_ADMIN_KEY` | Organizers sign in with this key |
 | `BOTSHOT_ADMIN_EMAILS` | Organizers are these addresses, as vouched for by Google's sign-in proxy. Only behind that proxy |
-| `BOTSHOT_LLM_URL`, `BOTSHOT_LLM_MODEL`, `BOTSHOT_LLM_API_KEY` | The model behind Fine Print prompts: an OpenAI-compatible endpoint. `BOTSHOT_LLM_AUTH=gcp` signs requests as the machine's Google service account instead of a key |
+| `BOTSHOT_LLM_URL`, `BOTSHOT_LLM_MODEL`, `BOTSHOT_LLM_API_KEY` | The model behind Fine Print prompts: an OpenAI-compatible endpoint. `BOTSHOT_LLM_AUTH=gcp` signs requests as the machine's Google service account instead of a key. Module games use the same URL and key |
+| `BOTSHOT_LLM_MENU` | The models module games can name, `id=provider-model` pairs separated by commas, the first the default, each with an optional `@effort` (`@low` unless given; `@none` asks for no reasoning; `@default` sends no setting). For example `fast=deepseek/deepseek-v4-flash@none,small=openai/gpt-oss-20b`. Without it, a single `BOTSHOT_LLM_MODEL` is listed as `configured`. The `test` model is always on the menu |
+| `BOTSHOT_LLM_CONCURRENCY` | Module games' model calls in flight at once, across every match (32 unless set); the rest queue, their deadlines counting |
+| `BOTSHOT_TEST_MODEL_LATENCY_MS` | The `test` model's simulated latency on a server, as a number of milliseconds or a range like `150-400` (the default); `0` answers at once |
 | `BOTSHOT_MTX_ROOT`, `BOTSHOT_MTX_MAX_ARENAS` | For a server built with MTX: where MTX's data is, and how many MTX arenas may run at once (4 unless set) |
 
 ### With the real MTX market

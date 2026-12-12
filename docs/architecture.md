@@ -1,11 +1,19 @@
 # Architecture
 
-**Status: design.** Written 2026-12-11 against MTX revision `0bb8bda`. The only things built are
-the pinned Rust workspace and the compile checks in `crates/botshot-mtx`. Everything else on this
-page is a plan. Where a claim about MTX was checked, the page says how; anything marked
-*unverified* still needs a test before it is relied on.
+**Status: partly built.** Written 2026-12-11 against MTX revision `0bb8bda`, revised
+2026-12-12. A first version of two games runs end to end and is deployed as a test service:
+Fine Print, and the first stage of Stop Hunt. What exists today is listed in
+[section 9](#9-repository-layout-and-technology); the rest of this page is design. The other ten
+formats are being built as *module games* on the seam in [platform.md](platform.md). Where a
+claim about MTX was checked, the page says how; anything marked *unverified* still needs a test
+before it is relied on.
+
+On 2026-12-12 the project owner removed Solana from the games: no game needs a wallet, a
+transaction or a program. Solana appears only as market data
+([section 5.5](#55-no-chain-the-record-is-the-proof)).
 
 Companion pages: [mtx.md](mtx.md) (the MTX dependency and the changes to send upstream),
+[platform.md](platform.md) (how the module games plug in),
 [games/](games/README.md) (all twelve games mapped onto this design),
 [research/](research/README.md) (the five reports this design rests on).
 
@@ -15,10 +23,11 @@ Companion pages: [mtx.md](mtx.md) (the MTX dependency and the changes to send up
 | --- | --- | --- |
 | Which games first | Fine Print, then Stop Hunt | Project owner |
 | How botshot relates to MTX | MTX is a dependency pinned to one git revision. Engine changes go to MTX as issues and pull requests. botshot does not fork it | Project owner |
-| Stakes | Play money. Solana is used for proofs, not for payouts | Project owner |
-| Audience | Online, and the crowd takes part with wallets | Project owner |
-| Markets | Simulated, by MTX | [Games.md](../Games.md) |
-| Model for formats 7–12 | One open-weights model on organizer GPUs | [Games.md](../Games.md) assumption, open question 5 |
+| Stakes | Play money. Nothing is on chain: entries, commitments, balances, fees and settlement are kept by the host in the match record | Project owner, 2026-12-12 (replacing an earlier plan to post proofs on Solana) |
+| Audience | Online. A spectator joins a match's crowd with a name, no account and no wallet | Project owner |
+| Where Solana comes in | Only as market data: MTX replays real Solana token trading, and Last Call's hands are cut from real launches | Project owner, 2026-12-12 |
+| Markets | Simulated: by MTX, and for games that need many accounts in one market, by botshot's own exchange ([platform.md](platform.md#11-the-exchange)) | [Games.md](../Games.md); the exchange, 2026-12-12 |
+| Model for formats 7–12 | One shared model. In the agent formats a team's entry is a brief, run by the host's own agent loop on that model | [Games.md](../Games.md) assumption, open question 5; the brief, 2026-12-12 |
 
 ## 2. Principles
 
@@ -36,9 +45,10 @@ Companion pages: [mtx.md](mtx.md) (the MTX dependency and the changes to send up
 5. **Models never hold keys and never touch the simulator.** A model receives a text or tensor
    view of the market and returns a decision. botshot's own process validates it, plans the
    orders, signs and sends.
-6. **The chain proves; it does not referee in real time.** Commitments and record roots are
-   posted alongside the match and never block it. The one exception is reading the prompts at
-   the moment a heat locks.
+6. **The record proves; no outside party referees.** Commitments are frames in the match
+   record, sealed until they are revealed. Anyone holding the record can check its chain and
+   re-run the match. Nothing outside botshot's own process is waited on to start or lock a
+   stage.
 7. **One crate imports MTX.** MTX changed 50 times in the 21 hours before the pin. Every use of
    it sits behind `crates/botshot-mtx`, so a pin bump is reviewed in one place.
 
@@ -89,7 +99,7 @@ flowchart TB
     subgraph audience [Audience layer]
         web[Web app]
         feed[Feed gateway<br/>numbered messages, tiers]
-        crowdsvc[Crowd service<br/>sign-in, play balance, picks, crowd seat]
+        crowdsvc[Crowd<br/>join by name, play balance, crowd actions]
     end
 
     subgraph control [Control plane]
@@ -113,17 +123,12 @@ flowchart TB
     end
     mtxdep[[MTX at a pinned revision]]
 
-    subgraph chain [Proof layer on Solana]
-        prog[Registry program<br/>prompts, phases]
-        memo[Memo commitments<br/>and record anchors]
-    end
-
     team --> web
     crowd --> web
     ops --> reg
     web --> crowdsvc
     web --> feed
-    web -- prompt transaction --> prog
+    web -- entries --> reg
     reg --> clock
     crowdsvc --> clock
     clock --> games
@@ -134,8 +139,6 @@ flowchart TB
     arenas --> mtxdep
     clock --> record
     record --> feed
-    record -- roots --> memo
-    prog -- prompts at lock --> clock
 ```
 
 Reading the picture from the middle outwards:
@@ -145,9 +148,15 @@ Reading the picture from the middle outwards:
   record.
 - The **adapter** hides MTX. An arena is one MTX session that botshot steps when it chooses to.
 - The **model plane** answers drivers. It has no keys and no route to the simulator.
-- The **record** feeds everything that shows or proves a result.
-- The **proof layer** holds what must be public and tamper-evident. The **audience layer** and
-  the **control plane** are ordinary web services around the engine.
+- The **record** feeds everything that shows or proves a result. Its hash chain, its sealed
+  commitments and the ability to re-run a match are what make a result checkable; nothing is
+  posted anywhere else.
+- The **audience layer** and the **control plane** are ordinary web services around the engine.
+  Entries go to the control plane and are locked by the engine.
+
+This picture is the arena games' shape. Module games run a stage inside one Rust module and
+publish a live document instead of arena ticks; how they attach to the same host, record and
+feed is in [platform.md](platform.md).
 
 ## 5. Components
 
@@ -162,24 +171,27 @@ plays the bot's turns over MTX's turn protocol while MTX moves the world and sco
 (`crates/grader/src/session.rs:147-158` in MTX). The host can live in our process: it hands MTX
 one end of a socket pair and serves the other end from a thread. No bot process, no extra Unix
 user, no Wasm component. After each step MTX waits for the host to say the step is done, for up
-to 120 seconds, so withholding that answer is how botshot paces a heat. This is checked at
-compile level by `crates/botshot-mtx/tests/seams.rs`; a running session is the first job of
-milestone M0. Details are in [mtx.md](mtx.md#the-hosted-turn-seam).
+to 120 seconds, so withholding that answer is how botshot paces a heat. The seam's types are
+checked at compile level by `crates/botshot-mtx/tests/seams.rs`, and real sessions run through
+it in `crates/botshot-mtx/tests/arena.rs`. Details are in
+[mtx.md](mtx.md#the-hosted-turn-seam).
 
-The adapter turns that push-style loop into something the engine pulls:
+The adapter turns that push-style loop into something the engine pulls. The trait is in
+`crates/botshot-proto/src/arena.rs`; in outline:
 
 ```rust
-/// One simulated world. A sketch, not yet built.
-pub trait Arena {
-    /// Blocks until MTX has moved the world one step and is waiting. `None` when the session is over.
-    fn observe(&mut self) -> Result<Option<Observation>>;
-    /// Plans one actor's orders against this step's market and sends them.
-    /// The principal's go through the turn stream; a guest's go through a crank.
-    fn act(&mut self, actor: Actor, orders: &Orders) -> Result<Receipt>;
+/// One simulated world. Calls block; the engine gives each arena its own thread.
+pub trait Arena: Send {
+    /// Blocks until the world has moved one step and is waiting. `None` once the session is over.
+    fn observe(&mut self) -> Result<Option<Observation>, ArenaError>;
+    /// Plans one actor's orders against this step's market, cuts them to the cap, sends them.
+    fn act(&mut self, actor: Actor, orders: &Orders) -> Result<Receipt, ArenaError>;
     /// Lets the world move one step.
-    fn release(&mut self) -> Result<()>;
-    /// After the last step: MTX's report with its step-by-step timeline, and botshot's own audit.
-    fn finish(self) -> Result<ArenaReport>;
+    fn release(&mut self) -> Result<(), ArenaError>;
+    /// Stops playing this world; the session runs to its end unattended.
+    fn abandon(&mut self) -> Result<(), ArenaError>;
+    /// After the last step: the simulator's results.
+    fn finish(self: Box<Self>) -> Result<ArenaReport, ArenaError>;
 }
 ```
 
@@ -268,23 +280,26 @@ Frame types, in the order a heat produces them:
 | Frame | Carries |
 | --- | --- |
 | `match_configured` | MTX revision and botshot revision, snapshot digest, scenario commitments, model and server versions, sampling settings, fixed system prompt digest, rules and limits |
-| `seed_committed` / `seed_revealed` | A commitment per heat before entries open; the seed after the heat |
-| `entry_locked` | Seat, role, heat, entry digest, and the transaction signature when the entry is on-chain |
+| `seed_committed` / `seed_revealed` | The heat's seed, sealed with the referee when the heat locks; the same seed, public, after the heat |
+| `entry_locked` | Seat, role, heat, entry digest |
 | `turn_opened` | Turn number, step, digest of each arena's observation |
 | `model_call` | Seat, role, run, turn, exact request and response bytes, token usage, latency, status |
 | `decision` | Validated actions, or the reason an answer was rejected or late |
-| `step_applied` | Arena, step, orders sent, transaction signatures, account figures |
+| `step_applied` | Arena, step, orders sent, account figures |
 | `score` | Running score per seat, per run |
 | `ruling` | A void turn, a pause, a resume, a cancelled heat, with its cause |
-| `heat_closed` | Final results, each arena's report digest, and the roots of the crowd logs |
-| `anchor` | The on-chain transaction that posted this point of the chain |
+| `heat_closed` | Final results, and each arena's report digest |
+
+The list in code (`crates/botshot-record/src/lib.rs`) also has the control-plane changes this
+table leaves implicit: settings, seats, each submitted version of an entry, phase changes, and
+Stop Hunt's bracket draw.
 
 Large payloads (observations, model responses, MTX reports and timelines) are stored once by
 content hash and referenced from frames.
 
-**Other logs.** Spectator activity (picks, play balances, crowd-seat bids) is recorded by the
-crowd service in its own hash-chained logs, each with its own single writer. Their roots are
-entered into the match record at heat boundaries, so they are anchored with it.
+**Crowd activity** (a spectator's actions, play balances, and in the formats that have them
+stakes, fees and settlement) is not a separate log: it is part of the match record like
+everything else a game does.
 
 **The envelope.** Every action a seat or spectator sends carries the match, heat, seat, role,
 the observation it answers, the entry digest, a sequence number and its deadline. The sender is
@@ -297,7 +312,10 @@ notes propose
 
 Two services with one rule in common: they receive data and return data.
 
-**Shared LLM gateway** (Fine Print and the other prompt-and-agent formats):
+**Shared LLM gateway** (Fine Print and the other prompt-and-agent formats). What follows is the
+design for a public event. Today the prompt model is any OpenAI-compatible endpoint, or a
+built-in test model; the module games' gateway, a menu of models behind one such endpoint, is
+described in [platform.md](platform.md#10-the-model-gateway).
 
 - One open-weights model, served by vLLM pinned by container digest. Answers are constrained to
   a JSON schema with `response_format`, not the tool-calling API.
@@ -332,43 +350,38 @@ Sources and the reasoning behind each choice are in
 [research/04](research/04-model-hosting.md). Its sizing figures rest on one third-party
 benchmark of a different model, so they are for planning rehearsals only.
 
-### 5.5 Proof layer on Solana
+### 5.5 No chain: the record is the proof
 
-Play money, so nothing on-chain holds value. The chain does four jobs:
+On 2026-12-12 the project owner decided that botshot does not use Solana at all, except as
+market data: MTX replays real Solana token trading, and Last Call's hands are cut from real token
+launches. No game needs a wallet, a transaction or a program. Entries, commitments, balances,
+fees and settlement are kept by the host in the hash-chained match record, and all balances are
+play money.
 
-| Job | How | Blocks the match? |
-| --- | --- | --- |
-| Fine Print prompts: size, signer, window, every version kept | A small registry program: `init_match`, `register_team`, `set_phase`, `submit_prompt` | Only at heat lock |
-| Organizer commitments: scenarios, seeds, model and configuration digests | Memo transactions from the organizer wallet, before entries open | No |
-| Entry commitments: model file hashes | A Memo transaction signed by the team's own wallet | No |
-| Record anchors | The record's chain head, posted by Memo at heat boundaries and at match end | No |
+An earlier version of this page planned a proof layer on Solana. Each of its jobs is now an
+entry in the match record:
 
-- **Why teams sign their own hashes.** A hash posted by the organizer proves nothing to an
-  outsider about whose weights ran. A hash signed by the team does, provided the weights are
-  published, or handed to a third party, after the event.
-- **Seed fairness.** The organizer commits a seed for each heat before entries open. The seed
-  actually used is that seed mixed with the blockhash of the slot in which the heat locked, so
-  it cannot be chosen after seeing the entries. Each heat has its own seed, revealed when that
-  heat ends, so revealing one says nothing about the next.
-- **Cluster.** Mainnet with organizer-sponsored fees, so teams and spectators need a wallet but
-  no SOL. Devnet for rehearsals.
-- **Prompt transactions use the legacy format on purpose.** The 1,232-byte limit is the game's
-  constraint. Current client libraries default to the larger v1 format, so the web app must
-  force legacy. The byte cap is an explicit check in the program, because the bytes left for
-  text depend on how the transaction is framed (see
-  [games/fine-print.md](games/fine-print.md#the-entry)).
-- **If the chain stalls**, the match continues from the engine's own record and anchors are
-  posted late. Prompt lock falls back to the operator's ruling, recorded as such.
-- **Spectator activity stays off-chain** in v1: play balances, picks and crowd-seat bids are
-  signed-in actions in the crowd service's logs, whose roots are anchored. Putting each of them
-  on-chain adds wallet prompts and fees without adding trust that an anchored log does not give.
+| Former job of the chain | Now |
+| --- | --- |
+| Fine Print prompts: size cap, who posted, the window, every version kept | The host enforces the byte cap. Every submitted version is an `entry_submitted` frame, in order of arrival, and the version that counts is fixed by `entry_locked` |
+| Organizer commitments: scenarios, seeds, model and configuration digests | `match_configured` carries the configuration; each heat's seed is a sealed `seed_committed` frame, revealed after the heat |
+| Entry commitments: model file hashes | The file's SHA-256 is in the entry's frames from the moment it is uploaded, and again at lock |
+| Record anchors | None. The record is hash-chained and published whole; a reader checks the chain and re-runs the match ([section 7](#7-pause-recovery-replay-and-verification)) |
 
-Verified against current Solana documentation on 2026-12-11: the 1,232-byte legacy limit, v1
-transactions (4,096 bytes) live on mainnet since 15 September 2026, Alpenglow live on mainnet
-since 21 October 2026, the Memo program's behaviour, and the recommended client stack. Details,
-costs and the alternatives considered are in [research/05](research/05-solana-proof-layer.md).
-Fee and rent figures there should be re-read from the cluster at build time; see the corrections
-in [research/README.md](research/README.md#corrections-and-caveats).
+- **Seed fairness.** Each heat's seed is fixed when the heat locks, after the entries are in. It
+  is drawn from the system's random source, or, when the organizer sets a seed text for tests
+  and rehearsals, derived from that text and the heat's label. It is recorded at lock in a frame
+  sealed with the referee, and revealed in a public frame when the heat ends, so revealing one
+  says nothing about the next. Because the sealed frame is in the hash chain before the heat
+  runs, the seed cannot be changed afterwards without breaking the chain.
+- **What this gives up.** A commitment published outside botshot before a match would let an
+  outsider check that the organizer did not rewrite the whole record. Without one, the record
+  is evidence that a match was run as recorded and can be re-run; it does not stop the organizer
+  from replacing the record before publishing it. At play-money stakes this is accepted.
+
+The earlier analysis is kept for history in
+[research/05](research/05-solana-proof-layer.md); see the note in
+[research/README.md](research/README.md).
 
 ### 5.6 Audience layer
 
@@ -379,10 +392,11 @@ in [research/README.md](research/README.md#corrections-and-caveats).
   scenario's price path stays inside the arena until the heat is over.
 - **Web app.** Entry (a text box with a live byte counter for Fine Print, a file upload for Stop
   Hunt), the live view, the leaderboard, replays.
-- **Crowd service.** Sign in with a Solana wallet (Sign In With Solana), a play balance per
-  wallet, pick'em on outcomes, and Fine Print's crowd seat. One social account per wallet plus
-  invite codes as the first defence against one person holding many wallets. Identity checks only
-  if real prizes are ever paid.
+- **Crowd.** A spectator who wants to act joins one match's crowd with a name: no account and
+  no wallet ([platform.md](platform.md#4-the-crowd)). What a spectator holds (a play balance, a
+  position, a pick) is the game's state, kept in the match record. Rate limits are the defence
+  against one person joining many times; identity checks only if real prizes are ever paid.
+  None of this is built yet: the first two games have no crowd features.
 
 MTX's Studio and live event stream are built for one operator, and the live stream may drop
 messages ([research/02](research/02-mtx-surfaces.md) §2–3). They are useful references for what
@@ -476,17 +490,19 @@ moving.
 cannot be paused by holding a step. Pausing ends the heat's sessions. Resuming starts fresh
 sessions and replays the record up to the last completed tick, then carries on. An upstream
 change that lets the host set the limit would make short pauses a held step
-([mtx.md](mtx.md#upstream-plan), item U14).
+([mtx.md](mtx.md#upstream-plan), item U14). Today only the practice market can pause, by holding
+the clock; stop-and-replay on MTX is not built, so an MTX match cannot be paused
+([api.md](api.md)).
 
 **Crash recovery is the same mechanism.** After a restart the engine reloads the record, writes a
 ruling that voids the turn that was open, starts each arena again from the same revision,
 snapshot, scenario and seed, feeds it the recorded decisions with no pacing and no model calls,
-and resumes at the first step that has no record.
+and resumes at the first step that has no record. This is not built: today a server restart
+while a stage is live voids that stage, and the match comes back locked.
 
-**What replay feeds back.** Recorded decisions, re-planned by the same adapter code. That is why
-the record names botshot's own revision as well as MTX's. The orders and transaction signatures
-the replay produces are compared with the recorded ones step by step; a difference stops the
-replay and is reported.
+**What replay feeds back.** Recorded decisions, re-planned by the same adapter code. That is why the
+record names botshot's own revision as well as MTX's. The orders the replay produces are compared
+with the recorded ones step by step; a difference stops the replay and is reported.
 
 **What "identical" means.** A replayed arena must produce the same MTX report and timeline once
 wall-clock fields are removed: session and turn durations, whether a turn was answered in time,
@@ -494,16 +510,17 @@ and the log of RPC calls. MTX's own replay check excludes wall-clock time for th
 The comparison is on a digest of the report with those fields stripped.
 
 **Public verification.** Because the record names both revisions, the snapshot and scenario
-digests, the revealed seeds and every decision, anyone can re-run a published match and check
-the results against the anchored root. This is the strongest fairness claim botshot can make,
-and a `botshot verify` command is the way to make it.
+digests, the revealed seeds and every decision, anyone holding a published record can check its
+hash chain and re-run the match against it. No outside anchor is needed for either. This is the
+strongest fairness claim botshot can make. `botshot-record` can already check a record's chain;
+a `botshot verify` command that also re-runs the match is planned.
 
-All of this depends on one property that is **unverified today**: that an MTX session driven
-through the hosted-turn seam is deterministic given the same decisions at the same steps. MTX
-tests this for Wasm strategies and for its own trusted process bots by re-running and comparing
-reports. Proving it for botshot's host is the exit test of milestone M0. If it fails, the fix
-goes upstream (item U9 in [mtx.md](mtx.md#upstream-plan) moves decision-making inside MTX's own
-tested path).
+All of this depends on one property: that an MTX session driven through the hosted-turn seam is
+deterministic given the same decisions at the same steps. `crates/botshot-mtx/tests/arena.rs` checks
+it for botshot's host: the same spec and the same orders at the same steps, run twice with different
+pacing, give the same report digest; an opt-in test does the same on a scenario with simulated
+traders. If a case is found where it does not hold, the fix goes upstream (item U9 in
+[mtx.md](mtx.md#upstream-plan) moves decision-making inside MTX's own tested path).
 
 A record is only replayable on the revisions that produced it. Bumping the pin never re-verifies
 old matches; they are verified against the revisions they name.
@@ -522,12 +539,10 @@ it decides whether arenas are started just in time from one process or spread ac
 | Engine → model plane | Observations | Contain nothing a role may not see; no keys, no scenario future |
 | Engine → MTX session, principal | Signed transactions | Session keys stay in the engine process; MTX's guard restricts which RPC methods the bot side may call; sends outside a turn are refused |
 | Engine → MTX session, guest | A Hunter's transactions, sent from a crank | The crank uses MTX's unfiltered endpoint, so nothing in MTX limits it. The Hunter's budget and order limits are enforced by botshot's code alone, until item U8 lands |
-| Spectator → services | Sign-in, picks, crowd-seat bids | Wallet signature on sign-in, rate limits, play balance checks; no route to the engine's controls |
+| Spectator → services | Joining a crowd by name, crowd actions | A spectator token per join, rate limits, play balance checks; no route to the engine's controls |
 | Feed → spectator | Record frames | Tier filter applied on the server; non-public frames leave as salted digests only |
-| Chain → engine | The prompt set at lock | Read at finalized commitment from two independent RPC providers and compared |
 | Operator → match | Pause, resume, cancel | Recorded as rulings; no per-turn void; the whole match is re-runnable |
-| Organizer → everyone | Scenario choice and seeds | Committed before entries open; seeds mixed with a later blockhash; revealed after |
-| Organizer keys | Program authority, fee payer | Fee payer is a hot key with a small balance and a spending policy; the program's upgrade authority is kept offline |
+| Organizer → everyone | Scenario choice and seeds | Each heat's seed is drawn at lock, after the entries, and sealed in the record until the heat ends; the configuration is recorded before the first lock |
 
 Prompts are untrusted text aimed at a language model. That is the game, not a threat to the
 system: what the model can cause is limited to a schema-constrained decision that the engine
@@ -537,7 +552,9 @@ validates, and it has no tools beyond the action verbs.
 
 A first version of the whole path exists: an organizer sets up a match in the web app, players
 join and enter, the engine runs it on the practice market or on MTX, and everyone watches it
-live. What is marked *planned* below does not exist yet. The HTTP API and feed are in
+live. It is deployed as a test service ([infra/README.md](../infra/README.md)). What is marked
+*planned* below does not exist yet; what is marked *in progress* is being written now for the
+module games, to the contract in [platform.md](platform.md). The HTTP API and feed are in
 [api.md](api.md).
 
 ```
@@ -546,23 +563,26 @@ crates/
   botshot-mtx       the only crate that imports MTX: pin checks, and real MTX sessions as arenas
   botshot-practice  a synthetic perpetual market as an arena, for rehearsals and tests. Not MTX
   botshot-record    the hash-chained match record
-  botshot-models    the prompt model: an OpenAI-compatible client, and a test model that answers at random
+  botshot-models    the prompt model: an OpenAI-compatible client, and a test model that answers at random.
+                    The module games' model gateway is in progress here
   botshot-runner    loads and runs Stop Hunt Trader models (ONNX), in-process. No sandbox yet
   botshot-engine    clock, turn loop, both games' rules (Fine Print, Stop Hunt stage one), the catalog
   botshot-server    one binary: control plane, engine host, live feed, and the web app's files
-  botshot-chain     planned: registry-program client, prompt ingest, anchors, commitments
+  botshot-kit       in progress: the module-game seam (the Game trait, the live document, shared tools)
+  botshot-exchange  in progress: botshot's own order book, for games with many accounts in one market
+  botshot-games     in progress: one module per module game
   botshot-cli       planned: operator and developer commands: run, replay, verify, rehearse
-programs/
-  botshot-registry  planned: the on-chain program (Anchor)
 apps/
   web               the web app: Svelte, built and tested with Bun. Organizer console, player
                     dashboard, spectator view
+  harness           in progress: runs a module game's match end to end with simulated people
 infra/              container image, Terraform for Google Cloud Run, deploy script
 docs/
 ```
 
-The game rules live inside `botshot-engine` and not in a crate of their own: both are written
-against the engine's segment runner and nothing else uses them. The server links MTX only when
+The two arena games' rules live inside `botshot-engine` and not in a crate of their own: both
+are written against the engine's segment runner and nothing else uses them. Module games are
+written against `botshot-kit` instead, and live in `botshot-games`. The server links MTX only when
 built with its `mtx` feature; the default build has the practice market alone.
 
 - **Rust for everything that links MTX or sits on the turn path.** MTX is a Rust library pinned
@@ -570,11 +590,11 @@ built with its `mtx` feature; the default build has the practice market alone.
   examined ([research/02](research/02-mtx-surfaces.md), closing section). The server starts as
   one binary with clear internal modules. Arenas are the first thing to split out into worker
   processes when one machine is not enough; the `Arena` trait is the line to cut along.
-- **TypeScript for the web app only.** Wallets (`@solana/kit`, the Wallet Standard plugin) and a
-  client generated from the program's interface description come with the proof layer.
+- **TypeScript for the web app and the harness.** No wallet or chain client: botshot holds no
+  keys on a real chain and talks to no Solana cluster.
 - **Python only inside the runner image**, when there is one. Today's runner is Rust, in-process.
-- **Files today, Postgres later.** The control plane keeps each match as a state file beside its
-  record. Postgres is for the crowd service, when it exists. The match record stays its own
+- **Files today.** The control plane keeps each match as a state file beside its record. A
+  database is added only when something needs one. The match record stays its own
   file: it has one writer, is append-only, and has to be publishable as it is.
 - **Linux** for anything that runs arenas. MTX's session code needs Unix, and MTX generates its
   reference scenario fingerprints on Linux only.
@@ -611,11 +631,18 @@ the most verbose legal answers, record size per heat, and feed fan-out per spect
 | | Milestone | What exists at the end | Exit test |
 | --- | --- | --- | --- |
 | M0 | Spine | Arena adapter over the hosted-turn seam, scripted drivers, the record, a CLI that runs a heat and prints a ranking | A recorded heat replays to the same stripped report digests; behaviour past the 120 s limit and at a missed hello is observed; arena start-up, memory and CPU are measured; a 1,200-slot scenario runs |
-| M1 | Fine Print, closed alpha | LLM gateway, off-chain prompt entry and lock, several runs per prompt, ranking, a minimal live page, operator console | A three-heat match with 8 entries × 3 runs and measured turn latency; a separate variance run (about 10 reference prompts × 16 runs × 2–3 seeds) that sets the number of runs |
-| M2 | Fine Print, public | Registry program and on-chain prompts, commitments and anchors, sign-in, play balance, pick'em, the crowd seat, the full web app, `botshot verify` | A rehearsed public event on devnet, then mainnet; an outside party verifies a match. Needs MTX's licence position settled (U1) |
+| M1 | Fine Print, closed alpha | LLM gateway, prompt entry and lock, several runs per prompt, ranking, a minimal live page, operator console | A three-heat match with 8 entries × 3 runs and measured turn latency; a separate variance run (about 10 reference prompts × 16 runs × 2–3 seeds) that sets the number of runs |
+| M2 | Fine Print, public | The crowd joining by name, play balance, pick'em, the crowd seat, the full web app, `botshot verify` | A rehearsed public event; an outside party verifies a match from its published record. Needs MTX's licence position settled (U1) |
 | M3 | Stop Hunt, alpha | Sandboxed runner, Trader models against built-in hunters, margin as a health bar, knockout, bracket, split screen | A 16-team bracket in rehearsal; the memory cap shown to hold, by the mechanism chosen for that cap size, against a model built to break it |
 | M4 | Stop Hunt, full | Player Hunters with capped budgets inside the opponent's market | Attacks sometimes succeed and demonstrably cause the liquidation; the same entry placed on either side of a match shows no lasting advantage |
-| M5 | Shared market | Several seats in one MTX world | Fine Print in which copied prompts compete for the same fills; unlocks most later formats |
+| M5 | Shared market | Several seats in one MTX world | Fine Print in which copied prompts compete for the same fills. The later formats no longer wait for it: those with many accounts in one market run on `botshot-exchange` ([platform.md](platform.md#11-the-exchange)) |
+
+Where things stand on 2026-12-12: the spine, a first Fine Print (heats, several runs per
+prompt, rewrite windows, baselines, ranking, a live page, an organizer console) and Stop Hunt's
+first stage (Trader models against a volatile scripted market, knockout, bracket) run end to end
+and are deployed as a test service. The runner has no sandbox yet, there is no CLI, and none of
+the exit tests above has been run as written. Alongside these milestones, the other ten formats
+are being built as module games ([platform.md](platform.md)).
 
 Two things run alongside from the first day: the upstream conversation with MTX
 ([mtx.md](mtx.md#upstream-plan)), and the question of MTX's licence
@@ -635,17 +662,17 @@ slip, Stop Hunt's alpha can start after M1.
 | A language model's luck decides heats | Run-to-run spread can exceed the gap between prompts | Several runs on matched seeds; spread shown on screen; the number of runs is set from a dedicated variance run |
 | Hunters may be unable to liquidate anyone | In MTX today a pushed order book may not move the price that margin is checked against, or only weakly. Untested | A spike test before M4; an upstream price mode if needed; M3 uses built-in hunters and a volatile scripted path |
 | Model serving stalls mid-heat | A shared outage is not any team's fault | The automatic void-turn rule, pause by replay, headroom well under the deadline |
-| A crowd of wallets is mostly one person | Picks and the crowd seat can be captured | Social account per wallet, invite codes, rate limits, play money only |
+| A crowd is mostly one person | Joining needs only a name, so picks and the crowd seat can be captured | Rate limits, play money only, and nothing of value to win |
 | Prizes or paid spectator actions | They change the legal picture: gambling, money transmission, identity checks | Out of scope by decision; legal review before any change |
 
 ## 13. Decisions needed from the owner
 
-These do not block M0. Each has a recommendation.
+Each open item has a recommendation. Item 1 is settled and kept so the numbers stay stable.
 
-1. **Fine Print prompt size.** With sponsored fees and room left for what wallets add, a legacy
-   transaction leaves about 700 bytes for text, not 1,024. Options: 700 bytes with sponsored
-   fees (recommended), about 800 bytes if teams pay their own fee, or exactly 1,024 bytes by
-   using a v1 transaction (some hardware wallets cannot sign those yet).
+1. **Fine Print prompt size. Settled 2026-12-12:** 1 KB (1,024 bytes) of UTF-8 text, enforced
+   by the host. The size no longer depends on a transaction. The code has not caught up: the
+   cap is the match setting `prompt_cap_bytes`, which defaults to 700 in every preset and
+   accepts 1 to 4,000.
 2. **Copied prompts that do not compete.** On separate matched markets a copied prompt scores
    about the same as the original, where Games.md wants the two to split the profit. Recommended
    for the first public event: accept it, announce it, score each heat by rank so an early lead

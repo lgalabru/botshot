@@ -19,7 +19,9 @@ import type {
 	StageRow,
 	Standing
 } from '../src/lib/api/types.ts';
-import { broadcastTick } from './feed.ts';
+import { broadcastTick, startRecording } from './feed.ts';
+import { runSandbox } from './sandbox.ts';
+import { speedOf } from './speed.ts';
 import {
 	entryFor,
 	finishStage,
@@ -36,11 +38,7 @@ import {
 } from './store.ts';
 import { gauss, now, rng, sha256 } from './util.ts';
 
-/** How many times faster than the settings say every stage clock runs, for tests. */
-let SPEED = 1;
-export function setSpeed(speed: number): void {
-	SPEED = Math.max(0.1, Number.isFinite(speed) ? speed : 1);
-}
+export { setSpeed } from './speed.ts';
 
 const START_EQUITY = 10_000;
 const START_PRICE = 142;
@@ -150,7 +148,7 @@ function runFinePrint(m: MockMatch): void {
 	const scenarios = (m.settings.scenarios as string[]) ?? [];
 	const scenario = scenarios[stage] ?? 'trend';
 	const seed = sha256(`${m.id}/${stage}/${Date.now()}`).slice(0, 16);
-	const stepMs = Math.max(20, (num(m, 'step_seconds') * 1000) / SPEED);
+	const stepMs = Math.max(m.speed ? 5 : 20, (num(m, 'step_seconds') * 1000) / speedOf(m));
 	const maxPosition = 60;
 
 	const paths = Array.from({ length: runs }, (_, r) => pricePath(scenario, `${seed}/${r + 1}`, steps));
@@ -407,8 +405,8 @@ function runStopHunt(m: MockMatch): void {
 	const round = m.bracket!.rounds[stage];
 	const pairings = round.pairings.filter((p) => p.winner == null && p.seats[0] && p.seats[1]);
 	const legSteps = num(m, 'leg_steps');
-	const stepMs = Math.max(20, (num(m, 'step_seconds') * 1000) / SPEED);
-	const breakMs = (num(m, 'break_seconds') * 1000) / SPEED;
+	const stepMs = Math.max(m.speed ? 5 : 20, (num(m, 'step_seconds') * 1000) / speedOf(m));
+	const breakMs = (num(m, 'break_seconds') * 1000) / speedOf(m);
 	const scenario = str(m, 'scenario');
 	const leverage = num(m, 'leverage');
 	const minExposure = num(m, 'min_exposure');
@@ -667,6 +665,8 @@ function runStopHunt(m: MockMatch): void {
 }
 
 export function startStage(m: MockMatch): void {
-	if (m.game === 'fine_print') runFinePrint(m);
+	startRecording(m);
+	if (m.game === 'sandbox') runSandbox(m);
+	else if (m.game === 'fine_print') runFinePrint(m);
 	else runStopHunt(m);
 }

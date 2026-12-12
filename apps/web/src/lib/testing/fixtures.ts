@@ -49,7 +49,14 @@ export function game(): GameInfo {
 		presets: [
 			{ id: 'short', label: 'Short', description: '', settings: { heats: 1, runs: 1 } },
 			{ id: 'long', label: 'Long', description: '', settings: { heats: 4 } }
-		]
+		],
+		engine: 'arena',
+		number: 7,
+		tagline: '',
+		seats: { min: 2, max: 16 },
+		entry: null,
+		crowd: null,
+		house: []
 	};
 }
 
@@ -69,9 +76,13 @@ export function match(partial: Partial<MatchView> = {}): MatchView {
 		results: [],
 		standings: [],
 		bracket: null,
+		module_results: [],
 		record_head: null,
 		created_at: '2026-12-01T00:00:00Z',
 		updated_at: '2026-12-01T00:00:00Z',
+		has_replay: false,
+		media: [],
+		tags: [],
 		...partial
 	};
 }

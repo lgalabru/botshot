@@ -1,0 +1,313 @@
+//! The `Game` trait and the values that cross it (`docs/platform.md`, section 9).
+
+use std::collections::BTreeMap;
+use std::fmt;
+use std::path::PathBuf;
+use std::sync::{Arc, OnceLock};
+use std::time::Duration;
+
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+
+use crate::ctx::StageCtx;
+use crate::models::Models;
+use crate::wire::{CheckStatus, GameId, GameInfo, ResultRow, SeatKind, Settings, Standing};
+
+pub use crate::wire::ModuleStageResult as StageResult;
+
+/// A module game. The host keeps one value per game for the life of the server and calls it
+/// from many threads, so a game keeps no match state in `self`: a stage's state lives in
+/// `run_stage`, and what must outlive a stage goes into [`StageEnd`].
+pub trait Game: Send + Sync + 'static {
+    fn id(&self) -> GameId;
+    fn info(&self, env: &Env) -> GameInfo;
+    /// Checks the organizer's settings and fills in defaults. `Err` is shown to the organizer.
+    fn settings(&self, raw: &Settings, env: &Env) -> Result<Settings, String>;
+    fn stage_count(&self, settings: &Settings, seats: usize) -> u32;
+    /// Checks one seat's entry. Called on every change, off the stage thread. The host has
+    /// already checked the text's size, the options against the entry's form and each file
+    /// against its slot.
+    fn check_entry(&self, settings: &Settings, entry: &EntryDraft, env: &Env) -> EntryCheck;
+    /// What stops the next stage from locking, in words. The host adds its own: too few seats,
+    /// entries that have not passed their check.
+    fn blockers(&self, settings: &Settings, seats: &[SeatBrief]) -> Vec<String>;
+    /// Runs one stage to its end.
+    fn run_stage(&self, ctx: &mut StageCtx) -> StageEnd;
+    fn standings(
+        &self,
+        settings: &Settings,
+        seats: &[SeatBrief],
+        results: &[StageResult],
+    ) -> Vec<Standing>;
+}
+
+/// What the server has, for every game.
+#[derive(Clone)]
+pub struct Env {
+    /// The model gateway: its menu and its calls.
+    pub models: Arc<dyn Models>,
+    /// Runs player-trained models, when the build has the runner.
+    pub loader: Option<Arc<dyn Loader>>,
+    /// The server's data directory, for games that keep fixed data of their own.
+    pub data_dir: Option<PathBuf>,
+}
+
+impl fmt::Debug for Env {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Env")
+            .field("models", &self.models.menu().len())
+            .field("loader", &self.loader.is_some())
+            .field("data_dir", &self.data_dir)
+            .finish()
+    }
+}
+
+/// Loads a player's model file as a pure function. The server implements it with the ONNX
+/// runner Stop Hunt uses, whose models take one observation vector and give one action vector.
+pub trait Loader: Send + Sync {
+    fn max_model_bytes(&self) -> u64;
+    fn load(&self, bytes: &[u8], deadline: Duration) -> Result<Box<dyn Policy>, String>;
+}
+
+/// A loaded model.
+pub trait Policy: Send {
+    /// One call: an observation in, an action out.
+    fn call(&mut self, input: &[f32]) -> Result<Vec<f32>, String>;
+    /// Forgets whatever the model carries between calls.
+    fn reset(&mut self);
+}
+
+/// One uploaded file of an entry. Its bytes are read when first asked for.
+#[derive(Clone)]
+pub struct FileData {
+    pub slot: String,
+    pub filename: String,
+    pub size: u64,
+    /// Lowercase hex SHA-256 of the bytes.
+    pub digest: String,
+    source: Arc<Source>,
+}
+
+struct Source {
+    path: Option<PathBuf>,
+    bytes: OnceLock<Result<Arc<[u8]>, String>>,
+}
+
+impl FileData {
+    /// A file held in memory, as tests make them.
+    pub fn from_bytes(slot: &str, filename: &str, bytes: impl Into<Vec<u8>>) -> Self {
+        let bytes: Vec<u8> = bytes.into();
+        let cell = OnceLock::new();
+        let digest = sha256_hex(&bytes);
+        let size = bytes.len() as u64;
+        let _ = cell.set(Ok(Arc::from(bytes)));
+        Self {
+            slot: slot.into(),
+            filename: filename.into(),
+            size,
+            digest,
+            source: Arc::new(Source {
+                path: None,
+                bytes: cell,
+            }),
+        }
+    }
+
+    /// A file stored on disk, as the host keeps them.
+    pub fn from_path(slot: &str, filename: &str, size: u64, digest: &str, path: PathBuf) -> Self {
+        Self {
+            slot: slot.into(),
+            filename: filename.into(),
+            size,
+            digest: digest.into(),
+            source: Arc::new(Source {
+                path: Some(path),
+                bytes: OnceLock::new(),
+            }),
+        }
+    }
+
+    /// The file's bytes.
+    pub fn bytes(&self) -> Result<Arc<[u8]>, String> {
+        self.source
+            .bytes
+            .get_or_init(|| match &self.source.path {
+                Some(path) => std::fs::read(path)
+                    .map(Arc::from)
+                    .map_err(|error| format!("the stored file could not be read: {error}")),
+                None => Err("the file has no contents".into()),
+            })
+            .clone()
+    }
+
+    /// The bytes as UTF-8 text, for slots that hold text or JSON.
+    pub fn text(&self) -> Result<String, String> {
+        String::from_utf8(self.bytes()?.to_vec())
+            .map_err(|_| format!("{} is not UTF-8 text", self.filename))
+    }
+}
+
+impl fmt::Debug for FileData {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("FileData")
+            .field("slot", &self.slot)
+            .field("filename", &self.filename)
+            .field("size", &self.size)
+            .field("digest", &self.digest)
+            .finish()
+    }
+}
+
+impl PartialEq for FileData {
+    fn eq(&self, other: &Self) -> bool {
+        self.slot == other.slot && self.filename == other.filename && self.digest == other.digest
+    }
+}
+
+/// A seat's entry as a game reads it.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct EntryDraft {
+    pub text: Option<String>,
+    /// Already checked against the entry's form, defaults filled in.
+    pub options: Settings,
+    pub files: Vec<FileData>,
+    /// The built-in entry an organizer seated, instead of the above.
+    pub house_id: Option<String>,
+}
+
+impl EntryDraft {
+    pub fn text(text: &str) -> Self {
+        Self {
+            text: Some(text.into()),
+            ..Self::default()
+        }
+    }
+
+    pub fn house(house_id: &str) -> Self {
+        Self {
+            house_id: Some(house_id.into()),
+            ..Self::default()
+        }
+    }
+
+    pub fn option(mut self, key: &str, value: Value) -> Self {
+        self.options.insert(key.into(), value);
+        self
+    }
+
+    pub fn with_file(mut self, file: FileData) -> Self {
+        self.files.retain(|f| f.slot != file.slot);
+        self.files.push(file);
+        self
+    }
+
+    /// The file in `slot`, if one was uploaded.
+    pub fn file(&self, slot: &str) -> Option<&FileData> {
+        self.files.iter().find(|file| file.slot == slot)
+    }
+
+    /// SHA-256 over the text, the options, each file's slot and digest, and the house id.
+    pub fn digest(&self) -> String {
+        let files: Vec<(&str, &str)> = self
+            .files
+            .iter()
+            .map(|file| (file.slot.as_str(), file.digest.as_str()))
+            .collect();
+        entry_digest(
+            self.text.as_deref(),
+            &self.options,
+            &files,
+            self.house_id.as_deref(),
+        )
+    }
+}
+
+/// What a game says of an entry.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EntryCheck {
+    pub status: CheckStatus,
+    /// One line: "Brief, 412 bytes · thinks every 3rd step".
+    pub summary: String,
+    /// Why it failed, or what was measured.
+    pub detail: Option<String>,
+}
+
+impl EntryCheck {
+    pub fn passed(summary: impl Into<String>) -> Self {
+        Self {
+            status: CheckStatus::Passed,
+            summary: summary.into(),
+            detail: None,
+        }
+    }
+
+    pub fn failed(summary: impl Into<String>, detail: impl Into<String>) -> Self {
+        Self {
+            status: CheckStatus::Failed,
+            summary: summary.into(),
+            detail: Some(detail.into()),
+        }
+    }
+}
+
+/// One seat as a game sees it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SeatBrief {
+    pub id: String,
+    pub name: String,
+    pub kind: SeatKind,
+    /// The entry the seat plays with, if it has one.
+    pub entry: Option<EntryDraft>,
+    /// What the game carried over for this seat from earlier stages; `null` before any.
+    pub carry: Value,
+    /// Knocked out at the end of an earlier stage.
+    pub eliminated: bool,
+}
+
+/// How a stage ended, as the game reports it.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct StageEnd {
+    /// The stage's name in results, "Round 1". The host uses `<stage_label> <n>` when `None`.
+    pub label: Option<String>,
+    pub rows: Vec<ResultRow>,
+    pub summary: Value,
+    /// Per seat: handed back in the next stage's `ctx.seats()` as `carry`. A seat left out
+    /// keeps what it carried before.
+    pub carry: BTreeMap<String, Value>,
+    /// Seats out from now on.
+    pub eliminated: Vec<String>,
+    /// What the game carries over that belongs to no seat: the crowd's balances, a market's
+    /// state. Handed back in the next stage's `ctx.match_carry()`. `null` keeps what was
+    /// carried before.
+    pub match_carry: Value,
+}
+
+impl StageEnd {
+    /// What a stage returns after [`crate::Flow::Stop`]: the host discards it.
+    pub fn stopped() -> Self {
+        Self::default()
+    }
+}
+
+/// An entry's digest, as `ModuleEntry.digest` shows it: SHA-256 over the text, the options,
+/// each file's slot and digest, and the house id.
+pub fn entry_digest(
+    text: Option<&str>,
+    options: &Settings,
+    files: &[(&str, &str)],
+    house_id: Option<&str>,
+) -> String {
+    let mut files = files.to_vec();
+    files.sort();
+    let body = serde_json::json!({
+        "text": text, "options": options, "files": files, "house_id": house_id,
+    });
+    sha256_hex(body.to_string().as_bytes())
+}
+
+pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}

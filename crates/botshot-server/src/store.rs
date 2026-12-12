@@ -4,7 +4,10 @@
 //! ```text
 //! <data>/matches/<id>/match.json     the match's state, replaced atomically
 //! <data>/matches/<id>/record.jsonl   the match record
+//! <data>/matches/<id>/replay.jsonl   the feed, as the public and admin tiers received it
 //! <data>/matches/<id>/models/<sha256>.onnx
+//! <data>/matches/<id>/files/<sha256> module entries' files, by digest
+//! <data>/matches/<id>/media/<name>   files stored with the match: a run's video, its summary
 //! ```
 
 use std::fs::{self, File};
@@ -41,6 +44,18 @@ impl Store {
             .join(format!("{digest}.onnx"))
     }
 
+    pub fn replay_path(&self, id: &str) -> PathBuf {
+        self.match_dir(id).join("replay.jsonl")
+    }
+
+    pub fn files_dir(&self, id: &str) -> PathBuf {
+        self.match_dir(id).join("files")
+    }
+
+    pub fn media_dir(&self, id: &str) -> PathBuf {
+        self.match_dir(id).join("media")
+    }
+
     /// Every match directory that has a state file.
     pub fn match_ids(&self) -> io::Result<Vec<String>> {
         let mut ids = Vec::new();
@@ -57,7 +72,9 @@ impl Store {
     }
 
     pub fn create_match_dir(&self, id: &str) -> io::Result<()> {
-        fs::create_dir_all(self.match_dir(id).join("models"))
+        fs::create_dir_all(self.match_dir(id).join("models"))?;
+        fs::create_dir_all(self.files_dir(id))?;
+        fs::create_dir_all(self.media_dir(id))
     }
 
     pub fn remove_match(&self, id: &str) -> io::Result<()> {

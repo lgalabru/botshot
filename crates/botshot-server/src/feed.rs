@@ -4,16 +4,25 @@
 //! Messages are built once per change and shared by every connection; each connection's task
 //! cuts them down to its tier and numbers them, so `seq` is per connection and nothing a tier
 //! may not see is ever serialized for it.
+//!
+//! The feed is also recorded: every message, as the `public` and the `admin` tiers receive it,
+//! goes to the match's `replay.jsonl` with the time it was sent (`docs/platform.md`, section 8).
 
+use std::fs::{File, OpenOptions};
+use std::io::Write;
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use botshot_engine::api::{
-    AnyMatchView, ArenaLive, ErrorCode, FeedMessage, FeedTier, Live, LiveEvent, MatchAdminView,
-    MatchView,
+    AnyMatchView, ArenaLive, Entry, ErrorCode, FeedMessage, FeedTier, Live, LiveEvent,
+    MatchAdminView, MatchView,
 };
 use botshot_engine::segment::{EventDraft, SegmentStart, TickData};
 use botshot_engine::util::now_iso;
+use botshot_kit::doc::{DocPatch, DocState, Viewer as DocViewer};
+use serde::Serialize;
 use tokio::sync::mpsc;
 
 /// How many messages may wait for one connection before it is dropped as too slow.
@@ -29,6 +38,7 @@ pub enum Outgoing {
         public: Arc<MatchView>,
         admin: Arc<MatchAdminView>,
         live: Option<Arc<Live>>,
+        doc: Option<Arc<DocState>>,
     },
     Match {
         public: Arc<MatchView>,
@@ -36,6 +46,8 @@ pub enum Outgoing {
     },
     Tick(Arc<TickData>),
     Event(Arc<LiveEvent>),
+    /// A module game published.
+    Doc(Arc<DocPatch>),
     /// The match is gone; the connection closes.
     Closed(String),
 }
@@ -45,6 +57,7 @@ pub enum Outgoing {
 pub enum Viewer {
     Public,
     Seat(String),
+    Spectator(String),
     Admin,
 }
 
@@ -53,6 +66,7 @@ impl Viewer {
         match self {
             Self::Public => FeedTier::Public,
             Self::Seat(_) => FeedTier::Seat,
+            Self::Spectator(_) => FeedTier::Spectator,
             Self::Admin => FeedTier::Admin,
         }
     }
@@ -64,13 +78,30 @@ impl Viewer {
         }
     }
 
+    fn spectator_id(&self) -> Option<&str> {
+        match self {
+            Self::Spectator(id) => Some(id),
+            _ => None,
+        }
+    }
+
+    /// The same viewer, as the live document's fan-out knows it.
+    pub fn doc_viewer(&self) -> DocViewer {
+        match self {
+            Self::Public => DocViewer::Public,
+            Self::Seat(id) => DocViewer::Seat(id.clone()),
+            Self::Spectator(id) => DocViewer::Spectator(id.clone()),
+            Self::Admin => DocViewer::Admin,
+        }
+    }
+
     /// An event as this viewer may see it: a decision's memo and raw answer go to its own seat
     /// and to organizers only.
     pub fn event(&self, event: &LiveEvent) -> LiveEvent {
         let sees_private = match self {
             Self::Admin => true,
             Self::Seat(id) => event.seat_id.as_deref() == Some(id),
-            Self::Public => false,
+            Self::Public | Self::Spectator(_) => false,
         };
         let mut event = event.clone();
         if !sees_private {
@@ -79,34 +110,60 @@ impl Viewer {
         event
     }
 
+    /// The match as this viewer sees it. A seat sees its own module entry in full, which the
+    /// organizer's view holds.
     fn view(&self, public: &Arc<MatchView>, admin: &Arc<MatchAdminView>) -> AnyMatchView {
         match self {
             Self::Admin => AnyMatchView::Admin(Box::new((**admin).clone())),
+            Self::Seat(id) => {
+                let mut view = (**public).clone();
+                for entry in &mut view.entries {
+                    if let Entry::Module(module) = entry
+                        && &module.seat_id == id
+                        && let Some(own) = admin.view.entries.iter().find(|own| {
+                            matches!(own, Entry::Module(m) if &m.seat_id == id && m.stage == module.stage)
+                        })
+                    {
+                        *entry = own.clone();
+                    }
+                }
+                AnyMatchView::Public(Box::new(view))
+            }
             _ => AnyMatchView::Public(Box::new((**public).clone())),
         }
     }
 
-    /// The message this viewer is sent for `outgoing`, numbered `seq`.
-    pub fn message(&self, outgoing: &Outgoing, seq: u64) -> FeedMessage {
-        match outgoing {
+    /// The message this viewer is sent for `outgoing`, numbered `seq`, or `None` when nothing
+    /// in it is this viewer's to see.
+    pub fn message(&self, outgoing: &Outgoing, seq: u64) -> Option<FeedMessage> {
+        Some(match outgoing {
             Outgoing::Snapshot {
                 public,
                 admin,
                 live,
+                doc,
             } => FeedMessage::Snapshot {
                 seq,
                 tier: self.tier(),
                 seat_id: self.seat_id().map(str::to_string),
+                spectator_id: self.spectator_id().map(str::to_string),
                 match_view: self.view(public, admin),
                 live: live.as_ref().map(|live| {
                     let mut live = (**live).clone();
                     live.events = live.events.iter().map(|e| self.event(e)).collect();
                     Box::new(live)
                 }),
+                doc: doc
+                    .as_ref()
+                    .map(|doc| Box::new(doc.snapshot(&self.doc_viewer()))),
             },
             Outgoing::Match { public, admin } => FeedMessage::Match {
                 seq,
                 match_view: self.view(public, admin),
+            },
+            Outgoing::Doc(patch) => FeedMessage::Doc {
+                seq,
+                update: patch.cut(&self.doc_viewer())?,
             },
             Outgoing::Tick(tick) => FeedMessage::Tick {
                 seq,
@@ -125,6 +182,69 @@ impl Viewer {
                 code: ErrorCode::NotFound,
                 message: message.clone(),
             },
+        })
+    }
+}
+
+/// One line of `replay.jsonl`: a message as one tier received it, and when.
+#[derive(Debug, Clone, Serialize)]
+pub struct ReplayRecord {
+    /// Wall-clock milliseconds since the Unix epoch.
+    pub wall_ms: u64,
+    pub tier: FeedTier,
+    pub msg: FeedMessage,
+}
+
+/// Appends the feed, as the `public` and `admin` tiers receive it, to `replay.jsonl`. Each tier
+/// is numbered on its own, from 1, as a connection that saw the whole match would have been.
+pub struct Replay {
+    file: File,
+    seq: [u64; 2],
+}
+
+impl Replay {
+    /// Opens the file for appending. A server that restarts carries on numbering where the
+    /// file left off.
+    pub fn open(path: &Path) -> std::io::Result<Self> {
+        let mut seq = [0u64; 2];
+        if let Ok(text) = std::fs::read_to_string(path) {
+            for line in text.lines() {
+                if let Ok(record) = serde_json::from_str::<serde_json::Value>(line) {
+                    let i = usize::from(record["tier"] == "admin");
+                    seq[i] = seq[i].max(record["msg"]["seq"].as_u64().unwrap_or(0));
+                }
+            }
+        }
+        let file = OpenOptions::new().create(true).append(true).open(path)?;
+        Ok(Self { file, seq })
+    }
+
+    pub fn write(&mut self, outgoing: &Outgoing) {
+        if matches!(outgoing, Outgoing::Closed(_)) {
+            return;
+        }
+        let wall_ms = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |since| since.as_millis() as u64);
+        for (i, viewer) in [Viewer::Public, Viewer::Admin].iter().enumerate() {
+            let Some(msg) = viewer.message(outgoing, self.seq[i] + 1) else {
+                continue;
+            };
+            self.seq[i] += 1;
+            let record = ReplayRecord {
+                wall_ms,
+                tier: viewer.tier(),
+                msg,
+            };
+            let mut line = match serde_json::to_vec(&record) {
+                Ok(line) => line,
+                Err(_) => continue,
+            };
+            line.push(b'\n');
+            // A replay is a convenience beside the record: a failed write is logged, not fatal.
+            if let Err(error) = self.file.write_all(&line) {
+                tracing::warn!(%error, "a feed message was not written to the replay");
+            }
         }
     }
 }
@@ -145,13 +265,52 @@ pub struct Subscription {
 #[derive(Default)]
 pub struct Feed {
     live: Option<Live>,
+    /// A module game's document: the stage in progress, or the last one until the next starts.
+    doc: Option<DocState>,
     subscribers: Vec<Subscriber>,
     next_event_id: u64,
+    replay: Option<Replay>,
 }
 
 impl Feed {
+    pub fn with_replay(replay: Option<Replay>) -> Self {
+        Self {
+            replay,
+            ..Self::default()
+        }
+    }
+
     pub fn live(&self) -> Option<Arc<Live>> {
         self.live.clone().map(Arc::new)
+    }
+
+    pub fn doc(&self) -> Option<Arc<DocState>> {
+        self.doc.clone().map(Arc::new)
+    }
+
+    /// Writes a message to the replay only: the snapshot a replay starts from.
+    pub fn record_only(&mut self, outgoing: Outgoing) {
+        if let Some(replay) = self.replay.as_mut() {
+            replay.write(&outgoing);
+        }
+    }
+
+    /// A module game's stage starts with an empty document.
+    pub fn doc_started(&mut self, stage: u32) {
+        self.doc = Some(DocState::new(stage));
+    }
+
+    /// A module game published.
+    pub fn doc_patch(&mut self, patch: DocPatch) {
+        if let Some(doc) = self.doc.as_mut() {
+            doc.apply(&patch);
+        }
+        self.broadcast(Outgoing::Doc(Arc::new(patch)));
+    }
+
+    /// The stage was voided: its document goes.
+    pub fn clear_doc(&mut self) {
+        self.doc = None;
     }
 
     /// Adds a connection. The caller sends it a snapshot through [`Feed::send_to_last`]
@@ -175,6 +334,9 @@ impl Feed {
     /// Sends to every connection. A connection whose queue is full is dropped: it is told why
     /// and can reconnect for a fresh snapshot.
     pub fn broadcast(&mut self, outgoing: Outgoing) {
+        if let Some(replay) = self.replay.as_mut() {
+            replay.write(&outgoing);
+        }
         let outgoing = Arc::new(outgoing);
         self.subscribers.retain(
             |subscriber| match subscriber.tx.try_send(outgoing.clone()) {

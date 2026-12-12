@@ -2,7 +2,7 @@
 // and it reports MTX and a configured model as unavailable, which is what a development machine
 // without either looks like.
 
-import type { Catalog, Choice, ScenarioInfo, SettingField } from '../src/lib/api/types.ts';
+import type { Catalog, Choice, GameInfo, ScenarioInfo, SettingField } from '../src/lib/api/types.ts';
 
 const practiceScenarios: ScenarioInfo[] = [
 	{ id: 'trend', label: 'Trend', description: 'A steady drift with ordinary noise.', max_steps: null, fixed_steps: false, has_margin: false },
@@ -87,6 +87,74 @@ const stopHuntSettings: SettingField[] = [
 	f({ key: 'min_exposure', label: 'Minimum exposure', kind: 'float', group: 'Position', min: 0, max: 1, step: 0.05, default: 0.25, help: 'Below this share of the starting position a Trader pays a charge each step.' })
 ];
 
+// --- Sandbox: "Coin Toss", the module game the mock runs (mock/sandbox.ts) ---
+
+const sandboxSettings: SettingField[] = [
+	f({ key: 'rounds', label: 'Rounds per stage', kind: 'int', group: 'Shape', min: 2, max: 40, step: 1, default: 10, help: 'Each round every seat calls the coin and stakes part of its stack.' }),
+	f({ key: 'round_seconds', label: 'Round length', kind: 'float', group: 'Clock', min: 1, max: 60, step: 0.5, unit: 's', default: 8, help: 'Calls are open for the first two thirds of a round.' }),
+	f({ key: 'start_stack', label: 'Starting stack', kind: 'int', group: 'Shape', min: 100, max: 100_000, step: 100, unit: 'chips', default: 1000 }),
+	f({ key: 'crowd_balance', label: 'Crowd balance', kind: 'int', group: 'Crowd', min: 0, max: 10_000, step: 50, unit: 'chips', default: 500, help: 'Play chips each member of the crowd starts with.' }),
+	f({ key: 'chatty', label: 'Table talk', kind: 'bool', group: 'Crowd', default: true, help: 'Seats trash-talk in the chat between flips.' }),
+	f({ key: 'max_seats', label: 'Most seats', kind: 'int', group: 'Shape', min: 2, max: 12, step: 1, default: 8 })
+];
+
+const sandboxInfo: GameInfo = {
+	id: 'sandbox',
+	name: 'Coin Toss',
+	summary: 'The platform’s worked example: every round each seat calls a coin and stakes part of its stack; the crowd backs seats with play chips. Two stages; the shortest stack after stage 1 is out.',
+	stage_label: 'Stage',
+	entry_kind: 'module',
+	engine: 'module',
+	number: 0,
+	tagline: 'Call it, stake it, survive the cut.',
+	seats: { min: 2, max: 12 },
+	entry: {
+		text: { label: 'Table persona', help: 'A line or two the seat says at the table. Public when the match ends.', max_bytes: 280, placeholder: 'Never bet against the house. Unless the house is me.' },
+		options: [
+			f({
+				key: 'risk',
+				label: 'Risk',
+				kind: 'choice',
+				group: 'Strategy',
+				choices: [
+					{ value: 'cautious', label: 'Cautious', note: 'Stakes a tenth of the stack.', available: true },
+					{ value: 'balanced', label: 'Balanced', note: 'Stakes a fifth.', available: true },
+					{ value: 'bold', label: 'Bold', note: 'Stakes a third.', available: true }
+				],
+				default: 'balanced'
+			}),
+			f({
+				key: 'bias',
+				label: 'Calls',
+				kind: 'choice',
+				group: 'Strategy',
+				choices: [
+					{ value: 'heads', label: 'Always heads', note: null, available: true },
+					{ value: 'tails', label: 'Always tails', note: null, available: true },
+					{ value: 'alternate', label: 'Alternate', note: null, available: true },
+					{ value: 'random', label: 'Random', note: null, available: true }
+				],
+				default: 'random'
+			})
+		],
+		files: [{ slot: 'notes', label: 'Scouting notes', help: 'Optional text file the seat may consult. The mock only checks its size.', max_bytes: 4096, required: false, accept: '.txt,.md,text/plain' }],
+		rewrite_between_stages: true,
+		public: false
+	},
+	crowd: { summary: 'Back a seat each round with play chips: double up if it calls the coin right.', start_balance: 500 },
+	house: [
+		{ id: 'heads_hunter', label: 'Heads Hunter', description: 'Always heads, balanced stakes.' },
+		{ id: 'contrarian', label: 'Contrarian', description: 'Calls the opposite of the last flip.' },
+		{ id: 'martingale', label: 'Martingale', description: 'Doubles its stake after every loss.' }
+	],
+	settings: sandboxSettings,
+	presets: [
+		{ id: 'show', label: 'Show', description: 'Ten 8-second rounds per stage: about three minutes in all.', settings: { rounds: 10, round_seconds: 8 } },
+		{ id: 'demo', label: 'Demo', description: 'Six 5-second rounds per stage, for recorded runs.', settings: { rounds: 6, round_seconds: 5 } },
+		{ id: 'quick_test', label: 'Quick test', description: 'Three 1.5-second rounds per stage: under twenty seconds.', settings: { rounds: 3, round_seconds: 1.5, chatty: false } }
+	]
+};
+
 export const catalog: Catalog = {
 	games: [
 		{
@@ -95,6 +163,13 @@ export const catalog: Catalog = {
 			summary: 'The whole entry is a short prompt for a shared model. Prompts are public.',
 			stage_label: 'Heat',
 			entry_kind: 'prompt',
+			engine: 'arena',
+			number: 7,
+			tagline: 'The whole entry is a prompt of at most 1 KB.',
+			seats: { min: 2, max: 32 },
+			entry: null,
+			crowd: null,
+			house: [],
 			settings: finePrintSettings,
 			presets: [
 				{
@@ -117,6 +192,13 @@ export const catalog: Catalog = {
 			summary: 'A one-against-one bracket of Trader models in volatile markets. Liquidation knocks you out.',
 			stage_label: 'Round',
 			entry_kind: 'model',
+			engine: 'arena',
+			number: 2,
+			tagline: 'A 1v1 bracket where each team brings a trader and a hunter.',
+			seats: { min: 2, max: 16 },
+			entry: null,
+			crowd: null,
+			house: [],
 			settings: stopHuntSettings,
 			presets: [
 				{
@@ -132,7 +214,8 @@ export const catalog: Catalog = {
 					settings: { market: 'mtx', leg_steps: 360, step_seconds: 0.5, break_seconds: 60 }
 				}
 			]
-		}
+		},
+		sandboxInfo
 	],
 	markets: [
 		{ id: 'practice', label: 'Practice market', description: 'botshot’s own synthetic market: fast and repeatable.', available: true, note: null, scenarios: practiceScenarios },

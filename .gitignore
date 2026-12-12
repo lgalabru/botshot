@@ -23,3 +23,6 @@ apps/web/build
 apps/web/.svelte-kit
 apps/web/test-results
 apps/web/playwright-report
+
+# Recorded harness runs: videos, records and stills. Large, and not for the repository.
+/runs

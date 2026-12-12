@@ -28,7 +28,8 @@ export default defineConfig({
 				env: {
 					BOTSHOT_MOCK_PORT: String(port),
 					BOTSHOT_ADMIN_KEY: 'e2e-organizer-key',
-					BOTSHOT_MOCK_SPEED: '5'
+					BOTSHOT_MOCK_SPEED: '5',
+					BOTSHOT_MOCK_SEED: '0'
 				}
 			}
 });

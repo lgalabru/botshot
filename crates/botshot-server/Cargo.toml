@@ -10,10 +10,15 @@ publish.workspace = true
 # default: it adds about a thousand crates to the build, and at run time it needs a checkout of
 # MTX's data (BOTSHOT_MTX_ROOT) and about 1 GiB of memory for every arena.
 mtx = ["dep:botshot-mtx"]
+# Registers Coin Toss, the reference module game (`botshot-games`, `src/sandbox`). Off by
+# default; the server's own tests turn it on.
+sandbox = ["botshot-games/sandbox"]
 
 [dependencies]
 axum = { workspace = true, features = ["ws"] }
 botshot-engine = { path = "../botshot-engine" }
+botshot-games = { path = "../botshot-games" }
+botshot-kit = { path = "../botshot-kit" }
 botshot-models = { path = "../botshot-models" }
 botshot-mtx = { path = "../botshot-mtx", optional = true }
 botshot-practice = { path = "../botshot-practice" }
@@ -27,13 +32,14 @@ serde.workspace = true
 serde_json.workspace = true
 sha2 = "0.10"
 subtle = "2.6"
-tokio = { workspace = true, features = ["sync"] }
+tokio = { workspace = true, features = ["fs", "io-util", "sync"] }
 tower-http = { version = "0.6", features = ["fs"] }
 tracing.workspace = true
 tracing-subscriber.workspace = true
 
 [dev-dependencies]
 botshot-engine = { path = "../botshot-engine", features = ["testing"] }
+botshot-games = { path = "../botshot-games", features = ["sandbox"] }
 futures-util = "0.3"
 tempfile = "3"
 tokio-tungstenite = "0.28"

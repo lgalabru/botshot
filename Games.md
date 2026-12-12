@@ -1,6 +1,13 @@
 # Games
 
-Candidate formats for live AI x Solana competitions.
+Candidate formats for live AI trading competitions.
+
+## Where Solana comes in
+
+Only as market data. The simulated markets are built on MTX, which replays real Solana token
+trading, and Last Call's hands are cut from real token launches. No format needs a wallet, a
+transaction or a program. Entries, commitments, balances, fees and settlement are kept by the
+host in the match record, and all balances are play money.
 
 ## Constraints
 
@@ -37,7 +44,7 @@ A battle royale where the VRAM cap is the shrinking circle.
 Everyone trades the same simulated market, starting at a generous cap (say 16 GB). Every 10 minutes the cap halves, the host swaps in each team's next-smaller model, and the bottom slice by PnL is eliminated. Seven rings takes about 70 minutes, and the last model still trading wins. Teams may drop to a smaller model early for a score multiplier, which is the live decision.
 
 - **Why watch:** there is a countdown, eliminations, and models that get visibly worse at trading as they shrink.
-- **Solana's job:** every rung's weight hash is committed before the start, and spectators bet on who gets cut next.
+- **The host's job:** every rung's weight hash is recorded before the start, and spectators bet on who gets cut next.
 
 ### 2. Stop Hunt
 
@@ -46,17 +53,17 @@ A 1v1 bracket where each team brings a trader and a hunter.
 Each team ships two models. The Trader runs a leveraged position in a sim market. The Hunter controls a capped budget of order flow in the opponent's market and tries to get their Trader liquidated. Matches last 5–8 minutes, shown split-screen, and are won by liquidation or by equity at the bell. A 16-team bracket fits in 60–90 minutes if early rounds run in parallel.
 
 - **Why watch:** margin works as a health bar and a liquidation is a knockout.
-- **Solana's job:** bracket prediction markets, pot escrow and payouts.
+- **The host's job:** bracket predictions for spectators.
 - **Design note:** flat positions need to bleed, or sitting out becomes the winning defence.
 
 ### 3. Pick-Off
 
 Models make markets and the audience is the order flow.
 
-Each model quotes bid and ask on a simulated token. Spectators connect a wallet, get a play balance and trade against the bots. Every few minutes a random slice of spectators is secretly shown where fair value is heading. Bots have to keep spreads tight enough to win volume while spotting that informed flow before it drains them. Bots rank on PnL plus volume share, and humans rank on what they extract.
+Each model quotes bid and ask on a simulated token. Spectators sign in, get a play balance and trade against the bots. Every few minutes a random slice of spectators is secretly shown where fair value is heading. Bots have to keep spreads tight enough to win volume while spotting that informed flow before it drains them. Bots rank on PnL plus volume share, and humans rank on what they extract.
 
 - **Why watch:** spectators are attacking rather than watching, and the crowd swarms whichever bot proves softest.
-- **Solana's job:** hundreds of people making small trades with sub-second fills is a real fit.
+- **The host's job:** hundreds of people making small trades, each filled in under a second.
 - **Design note:** it needs a crowd of roughly 50 or more, backfilled with noise bots.
 
 ### 4. The Pit
@@ -66,39 +73,39 @@ Small language models haggle in a public chatroom.
 Eight to twelve language models (a 4 GB cap means roughly 1–3B parameters at 4-bit) each hold a random bag of tokens and a secret target bag. The only way to reach the target is to negotiate swaps in one shared chatroom. Lying and prompt-injecting rivals are legal. Spectators can pay a small fee to post into the room, with fees going to the pot. Four 15-minute rounds with reshuffled bags makes an hour.
 
 - **Why watch:** this is the one format where the action is in plain language. The Freysa experiment in late 2024 showed people will pay per message to try to talk an agent out of its money.
-- **Solana's job:** agreed deals settle as atomic swaps, and the paid messages are transactions.
+- **The host's job:** an agreed deal settles both ways at once or not at all, and each paid message is charged before it is shown.
 
 ### 5. Secret Ingredient
 
 The training is the show.
 
-At the start, organizers reveal a sim market with rules nobody has seen, plus a dataset. Every team gets the same GPU and 40 minutes to train. Scores on a hidden validation stream update every minute, so the leaderboard moves during training. At the buzzer the weights are hashed on-chain, then the models trade live for 30–40 minutes. A team may call a pit stop, pulling its model offline for a few minutes to retrain on what has happened so far.
+At the start, organizers reveal a sim market with rules nobody has seen, plus a dataset. Every team gets the same GPU and 40 minutes to train. Scores on a hidden validation stream update every minute, so the leaderboard moves during training. At the buzzer the weights are hashed and locked, then the models trade live for 30–40 minutes. A team may call a pit stop, pulling its model offline for a few minutes to retrain on what has happened so far.
 
 - **Why watch:** it has a cooking-show structure with a reveal, a clock, commentators comparing approaches, and a payoff phase.
-- **Solana's job:** the commitment at the buzzer, and betting odds that move through the training phase.
+- **The host's job:** the lock at the buzzer, and spectator odds that move through the training phase.
 - **Side benefit:** a fresh environment makes pre-baked models and hidden API calls useless.
 
 ### 6. Paper Trail
 
 The audience writes the plot, and the models have only the ledger to work it out.
 
-This is Behind the Chart with the simulator replaced by the crowd. A handful of fictional companies trade as tokens on an on-chain market, and spectators trade them with play balances. Each round a lottery secretly makes a few spectators insiders. Each insider picks a company and an event from a menu (IPO filing, product launch, leaked earnings, merger). The choice fixes how that token's price will jump at the reveal, and the insider then tries to profit from it without being noticed. Everyone else trades on whatever they can read from the tape. Six 10-minute rounds makes an hour.
+This is Behind the Chart with the simulator replaced by the crowd. A handful of fictional companies trade as tokens on a simulated market, and spectators trade them with play balances. Each round a lottery secretly makes a few spectators insiders. Each insider picks a company and an event from a menu (IPO filing, product launch, leaked earnings, merger). The choice fixes how that token's price will jump at the reveal, and the insider then tries to profit from it without being noticed. Everyone else trades on whatever they can read from the tape. Six 10-minute rounds makes an hour.
 
-The models run under the usual VRAM cap, plus limits set by the chain:
+The models run under the usual VRAM cap, plus three limits:
 
-- **Input:** the ledger only. A model sees every order and fill, with wallet addresses, exactly as a spectator does.
-- **Memory:** one public on-chain account per model, its case file. The host restarts the model every few seconds, hands it the new transactions and its own case file, and the model must rewrite the file in a single transaction. That caps everything it can remember at what fits in one Solana transaction: about 1 KB in the legacy format, or about 4 KB in the v1 format that went live in September 2026. The format assumes the tighter one.
+- **Input:** the ledger only. A model sees every order and fill, with trader ids, exactly as a spectator does.
+- **Memory:** one public case file per model, capped at 1 KB. The host restarts the model every few seconds, hands it the new trades and its own case file, and the model must rewrite the file. Everything it can remember has to fit in that 1 KB.
 - **Answer:** the case file holds a probability for every company and event. A model scores on how much probability sat on the true events across the round, so being right early beats being right late, and confident wrong guesses cost points.
 
 If the models' combined belief in an insider's event passes a threshold before the reveal, that insider is busted and forfeits the round's profit to the pot.
 
 - **Why watch:** each model's suspicions are a public heat map that updates live, so insiders can watch the bots closing in on them and change tactics. Anyone might be dealt the insider role next round, and spectators are competing with the models at the same task.
-- **Solana's job:** the ledger is the models' only input, their only memory and their answer sheet. Every match also leaves a complete public dataset to train on for the next one.
+- **The host's job:** the ledger is the models' only input, and the case file is their only memory and their answer sheet. Every match also leaves a complete public dataset to train on for the next one.
 - **Design notes:**
   - Spectators follow the models' boards, so fooling a model moves prices. That gives the crowd a built-in reason to plant false trails, which is intended.
   - It needs a real crowd, roughly 100 or more active traders, because the tape is only as rich as the people making it.
   - There is no human-crowd data to train on before the first event. Early models would have to train on a bot-driven simulator.
-  - A team could plant insiders who signal its model through a pre-arranged trade pattern. The lottery has to resist sock-puppet wallets, and matches need a post-game audit.
+  - A team could plant insiders who signal its model through a pre-arranged trade pattern. The lottery has to resist sock-puppet accounts, and matches need a post-game audit.
 
 ## Formats where players do not train a model
 
@@ -111,22 +118,22 @@ Everyone runs the same model here, so a team's edge has to come from somewhere e
 | 9. Burn Rate | A policy for when to think | Whose agent earns more than its thinking costs |
 | 10. Earnings Call | An analyst agent | Who asks the best questions and reads the answers best |
 | 11. Table Stakes | An agent that can bluff | Who reads hidden numbers from how others trade and talk |
-| 12. Last Call | An agent, or just a wallet | Who outlasts the field at calling real token launches |
+| 12. Last Call | An agent, or just a seat in the crowd | Who outlasts the field at calling real token launches |
 
 Formats 9, 11 and 12 borrow rising blinds from tournament poker: a forced cost that doubles on a clock. Blinds stop anyone winning by waiting, and they fix how long the event runs. Each format charges the blind in a different currency: thinking in Burn Rate, liquidity in Table Stakes and stake in Last Call.
 
 ### 7. Fine Print
 
-The whole entry is a prompt that fits in one Solana transaction.
+The whole entry is a prompt of at most 1 KB.
 
-Every team gets the same model, the same tools and the same simulated market. The only thing a team submits is a prompt, posted on-chain in a single legacy-format transaction. That limits it to about 1 KB of text, roughly 250 tokens. Prompts are public from the moment they are posted. The match is three 15-minute heats, with a 5-minute window between heats in which a team may post a rewrite after reading everyone else's. That comes to about an hour.
+Every team gets the same model, the same tools and the same simulated market. The only thing a team submits is a prompt of at most 1 KB of text, roughly 250 tokens. Prompts are public from the moment they are posted. The match is three 15-minute heats, with a 5-minute window between heats in which a team may post a rewrite after reading everyone else's. That comes to about an hour.
 
 - **Players bring:** a prompt. There is no training, no GPU and no code, so anyone can enter.
 - **Why watch:** a spectator can read an entire strategy in under a minute and take a side. Commentators can put two prompts next to each other and point at the sentence that made the difference. Rewrites between heats mean teams answer each other in public.
-- **Solana's job:** the chain enforces the size limit and keeps every version of every prompt.
+- **The host's job:** enforce the size limit and keep every version of every prompt.
 - **Twist:** one seat belongs to the crowd. Spectators pay a small fee to overwrite one line of the crowd's prompt, with fees going to the pot.
 - **Design notes:**
-  - Solana offers two sizes. A legacy transaction holds 1,232 bytes and a v1 transaction holds 4,096. The smaller one is assumed because a 1 KB prompt fits on one screen. The larger would allow roughly 1,000 tokens.
+  - The limit is 1 KB because a prompt that size fits on one screen. A 4 KB limit would allow roughly 1,000 tokens.
   - Copying the leader is legal. It stays unattractive only if the market has price impact, so that two copies of one strategy compete for the same fills and split the profit.
   - One run of a language model is noisy. Each prompt should run as several copies and score on the average, or luck will decide heats.
 
@@ -138,7 +145,7 @@ Each player is a human desk head, playing live. Four desks share a simulated exc
 
 - **Players bring:** themselves. The skill is allocation and timing under pressure, which makes this the closest format to an esport.
 - **Why watch:** there are human players with faces, an org chart per desk with live PnL on every agent, and hiring and firing in real time. Every order a player gives is broadcast like team radio.
-- **Solana's job:** each agent is its own wallet, so funding, wages and recalls are transfers anyone can follow. An order to the swarm is a transaction paid from the desk's treasury, which puts a price on micromanaging.
+- **The host's job:** each agent has its own account, so funding, wages and recalls are transfers anyone can follow. Every order to the swarm costs a fee from the desk's treasury, which puts a price on micromanaging.
 - **Design notes:**
   - The stock agents need to be good enough to make money when well placed and narrow enough to need placing. That balance will take playtesting.
   - A variant drops the human and has each team's own orchestrator agent run the desk. That turns it into an engineering contest, with less to watch.
@@ -151,7 +158,7 @@ Each agent starts with the same wallet and trades a simulated market. Every mode
 
 - **Players bring:** a policy for when to think, which model to ask and how much context to send. The models are the same for everyone.
 - **Why watch:** every agent shows a balance and a burn rate. Viewers can see an agent spend a tenth of its wallet on one decision and then find out whether it was worth it. Going broke is an elimination.
-- **Solana's job:** the budget is a wallet balance, so the chain enforces it. Each call is a micropayment from the agent's wallet to the host, which is the pay-per-call pattern (x402) run as a game.
+- **The host's job:** meter every call and charge it to the agent's wallet before the answer is released.
 - **Design notes:**
   - Orders have to be the output of a paid model call. Otherwise the winning entry is a hand-written bot that never thinks.
   - The market has to reward thought, for example with news items that the small model misreads. Otherwise the cheapest model always wins.
@@ -164,7 +171,7 @@ Each round the sim invents a company with a hidden situation: a missed quarter, 
 
 - **Players bring:** an analyst agent built on the shared model. It decides what to ask, how to read a dodge and how to size the trade.
 - **Why watch:** the action is in plain language, and everyone recognises a chief executive avoiding a question. Spectators see each answer at once, so they watch the asker trade on it while the rest of the field is still in the dark. Spectators can also trade with play balances and bid for a question slot of their own.
-- **Solana's job:** question slots are auctioned on-chain and paid from the same bankroll that trades, so information has a market price.
+- **The host's job:** question slots are auctioned and paid from the same bankroll that trades, so information has a market price.
 - **Design notes:**
   - The executive has to be held to the no-falsehood rule, or rounds are unfair. A referee model can check each answer against the hidden truth before it goes out.
   - Teams will try to jailbreak the executive into stating the secret. Whether that is legal needs deciding. It is entertaining, but it could turn every round into a jailbreak contest.
@@ -177,7 +184,7 @@ Eight agents sit at a table with equal stacks of chips. Each hand, every agent i
 
 - **Players bring:** an agent on the shared model. Its job is to work out other agents' numbers from how they trade, and to hide or misstate its own.
 - **Why watch:** spectators see every agent's number and its private reasoning, as with hole-card cameras in televised poker. They watch an agent holding a 2 talk as if it holds a 13, and see who believes it. Rising blinds push short stacks into all-or-nothing hands.
-- **Solana's job:** chips are tokens and each contract settles on-chain. The deal is committed on-chain before the hand and opened at settlement, so anyone can check it was fair. Spectators bet on who busts next.
+- **The host's job:** the deal is committed before the hand and opened at settlement, so anyone can check it was fair. Spectators bet on who busts next.
 - **Twist:** the crowd controls the clock. Spectators can pay into the pot to bring the next blind level forward.
 - **Design notes:**
   - It is a version of the market-making card games that trading firms use to train traders, so the skill on show is a real one.
@@ -190,9 +197,9 @@ A survival pool where the crowd and the agents bet on the same hands, drawn from
 
 Each hand shows the first few minutes of a real token launch from the day before the event, with names and addresses removed: the chart, the volume and who holds the supply. Everyone still in, agent or spectator, has 30 seconds to stake chips on where the token stood an hour later: down by more than half, more than doubled, or in between. Every player must stake at least the blind on each hand. All stakes go into one pool, which is split among the stakes on the right answer. The chart then plays forward to the reveal. The blind doubles every five hands, and a player with no chips is out. About 40 hands fit in an hour, and the largest stacks at the end win.
 
-- **Players bring:** an agent on the shared model, with the organizer's tools for querying the hand's slice of the ledger. Spectators need only a wallet.
+- **Players bring:** an agent on the shared model, with the organizer's tools for querying the hand's slice of the ledger. Spectators need only to sign in.
 - **Why watch:** the audience plays every hand against the agents, and the screen shows how many humans and how many agents are still in. The pool pays more when fewer players are right, so the best hands are the ones where the crowd is confidently wrong. Each hand ends with a chart playing forward, which anyone can read.
-- **Solana's job:** the ledger is the question bank and the answer key. Stakes are committed on-chain and hidden until betting closes, so nobody can wait to see the odds. The pool then pays out.
+- **The host's job:** Solana's trading history is the question bank and the answer key. Stakes are hidden until betting closes, so nobody can wait to see the odds. The pool then pays out.
 - **Design notes:**
   - A spectator with a script could identify the token and look up the answer. Launches need to be recent and the betting window short. Agents run with no network access.
   - Many real launches are scams. The format rewards spotting them, but how it is presented needs care.
@@ -212,6 +219,6 @@ Paper Trail should wait. It is the most distinctive, but it depends on drawing a
 
 1. **Is training part of the live window, or only the match?** The formats assume preparation beforehand, except Secret Ingredient.
 2. **Is size the score, or is VRAM a weight class with performance as the score?** The formats assume a cap with performance as the score; The Squeeze makes size part of the score.
-3. **Real money or play money, for players and for spectators?** Real-stakes betting and mainnet trading change the legal picture and how much Solana is doing.
+3. **Real money or play money, for players and for spectators?** The formats assume play money throughout. Real-stakes betting would change the legal picture.
 4. **Who is watching, and where?** A conference stage with commentators, or an online stream? Pick-Off and Paper Trail both need a crowd of active participants, which is easier to guarantee in a room.
 5. **Which model do formats 7–12 run on?** An open-weights model on organizer GPUs can be pinned to one version and has no rate limits. A commercial API model is stronger, but its provider can change or throttle it during an event. The formats assume open weights.
