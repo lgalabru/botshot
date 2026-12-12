@@ -25,7 +25,8 @@
 		speed = 1,
 		autoplay = false,
 		adminTier = false,
-		broadcast = false
+		broadcast = false,
+		at = $bindable(null)
 	}: {
 		match: MatchView;
 		game?: GameInfo | null;
@@ -37,6 +38,8 @@
 		autoplay?: boolean;
 		adminTier?: boolean;
 		broadcast?: boolean;
+		/** The match as it stood at the moment being played, for a page header around the player. */
+		at?: MatchView | null;
 	} = $props();
 
 	const uid = $props.id();
@@ -117,6 +120,9 @@
 	}
 
 	const replayed = $derived(feed?.data.match ?? match);
+	$effect(() => {
+		at = replayed;
+	});
 	const act = $derived(makeAct(match.id, null, { replay: true }));
 </script>
 

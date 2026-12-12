@@ -262,9 +262,12 @@ one with a fake clock and scripted actions); it gives a running stage:
 | Player models | `ctx.loader()`: loads an ONNX file as a pure function, as the Stop Hunt runner does |
 
 Shared tools in the kit, used by more than one game: `Ledger` (integer balances, named
-transfers, a conservation check), `BlindClock` (a level that doubles on the show clock and can be
+transfers, a conservation check; `Ledger::batch` applies a list of transfers all or none, each
+checked against balances as they would stand), `BlindClock` (a level that doubles on the show clock and can be
 brought forward), `Commitment` (commit to a salted value, open it later, both recorded),
-`ChatRoom` (length caps, rate limits, text cleaned for the screen).
+`ChatRoom` (length caps, rate limits, text cleaned for the screen; `chat::defang` strips code
+fences, template tokens and role markers from a rival's or a spectator's text before it reaches a
+prompt, run before `chat::clean`).
 
 Where the host's behaviour is a choice the sections above leave open: the document of the last
 stage stays in the snapshot until the next stage starts (a voided stage clears it); `has_replay`
