@@ -8,6 +8,16 @@
 		/** Fill under the line (one line at a time looks best). */
 		fill?: boolean;
 	}
+
+	/** A flag at one x: a news item, a level change. Drawn as a thin vertical line with a label. */
+	export interface ChartMarker {
+		x: number;
+		/** Empty: the line alone. */
+		label: string;
+		color: string;
+		/** Drawn solid and bold: something already resolved. */
+		strong?: boolean;
+	}
 </script>
 
 <script lang="ts">
@@ -26,7 +36,8 @@
 		label,
 		yFormat = compact,
 		xFormat = (x: number) => showClock(x),
-		legend = false
+		legend = false,
+		markers = []
 	}: {
 		lines: PriceLine[];
 		height?: number;
@@ -35,6 +46,7 @@
 		yFormat?: (v: number) => string;
 		xFormat?: (x: number) => string;
 		legend?: boolean;
+		markers?: ChartMarker[];
 	} = $props();
 
 	let host: HTMLDivElement | undefined = $state();
@@ -69,6 +81,7 @@
 						{ stroke: ink, grid: { show: false }, ticks: { show: false }, font: '11px system-ui', size: 24, values: (_u, ticks) => ticks.map((t) => xf(t)) },
 						{ stroke: ink, grid: { stroke: grid, width: 1 }, ticks: { show: false }, font: '11px system-ui', size: 54, side: 1, values: (_u, ticks) => ticks.map((t) => fmt(t)) }
 					],
+					hooks: { draw: [(u: uPlot) => drawMarkers(u, el)] },
 					series: [
 						{ label: 'Time', value: (_u, v) => (v == null ? '—' : xf(v)) },
 						...lines.map((l) => {
@@ -100,8 +113,64 @@
 
 	$effect(() => {
 		void lines;
+		void markers;
 		untrack(() => chart?.setData(data()));
 	});
+
+	// Flags are drawn on the canvas after each redraw, so they move with the data and cost nothing
+	// when there are none.
+	function drawMarkers(u: uPlot, el: HTMLElement) {
+		if (!markers.length) return;
+		const ctx = u.ctx;
+		const { left, top, width, height } = u.bbox;
+		const dpr = devicePixelRatio || 1;
+		ctx.save();
+		ctx.font = `${Math.round(10 * dpr)}px system-ui, sans-serif`;
+		ctx.textBaseline = 'top';
+		// Labels that would overlap drop to a second or third row.
+		const rowEnds = [-Infinity, -Infinity, -Infinity];
+		const sorted = [...markers].sort((a, b) => a.x - b.x);
+		for (const m of sorted) {
+			const x = Math.round(u.valToPos(m.x, 'x', true));
+			if (x < left || x > left + width) continue;
+			const color = resolve(el, m.color);
+			ctx.strokeStyle = color;
+			ctx.globalAlpha = m.strong ? 0.85 : 0.55;
+			ctx.lineWidth = (m.strong ? 1.6 : 1) * dpr;
+			ctx.setLineDash(m.strong ? [] : [4 * dpr, 4 * dpr]);
+			ctx.beginPath();
+			if (!m.label) {
+				ctx.globalAlpha = 0.35;
+				ctx.lineWidth = dpr;
+				ctx.setLineDash([3 * dpr, 4 * dpr]);
+				ctx.beginPath();
+				ctx.moveTo(x, top);
+				ctx.lineTo(x, top + height);
+				ctx.stroke();
+				ctx.setLineDash([]);
+				ctx.globalAlpha = 1;
+				continue;
+			}
+			const w = ctx.measureText(m.label).width + 8 * dpr;
+			const lx = Math.min(Math.max(left, x - w / 2), left + width - w);
+			let row = rowEnds.findIndex((end) => lx >= end + 2 * dpr);
+			if (row === -1) row = rowEnds.indexOf(Math.min(...rowEnds));
+			rowEnds[row] = lx + w;
+			const ly = top + row * 15 * dpr;
+			ctx.moveTo(x, ly + 14 * dpr);
+			ctx.lineTo(x, top + height);
+			ctx.stroke();
+			ctx.setLineDash([]);
+			ctx.globalAlpha = 1;
+			ctx.fillStyle = color;
+			ctx.beginPath();
+			ctx.roundRect(lx, ly, w, 13 * dpr, 3 * dpr);
+			ctx.fill();
+			ctx.fillStyle = '#0b0f14';
+			ctx.fillText(m.label, lx + 4 * dpr, ly + 1.5 * dpr);
+		}
+		ctx.restore();
+	}
 
 	$effect(() => {
 		const el = host;

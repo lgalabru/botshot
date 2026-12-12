@@ -6,6 +6,7 @@
 import type { GameId } from '../api/types.ts';
 import ArenaLive from './arena/ArenaLive.svelte';
 import ArenaResults from './arena/ArenaResults.svelte';
+import burnRate from './burn_rate/index.ts';
 import GenericEntry from './generic/GenericEntry.svelte';
 import GenericLive from './generic/GenericLive.svelte';
 import GenericLobby from './generic/GenericLobby.svelte';
@@ -20,7 +21,8 @@ export type { EntryProps, GameUi, LiveProps, LobbyProps, ResultsProps, Viewer } 
 export const REGISTRY: Partial<Record<GameId, GameUi>> = {
 	fine_print: { id: 'fine_print', accent: '#4fb3a0', Live: ArenaLive, Results: ArenaResults },
 	stop_hunt: { id: 'stop_hunt', accent: '#e5484d', Live: ArenaLive, Results: ArenaResults },
-	sandbox
+	sandbox,
+	burn_rate: burnRate
 };
 
 type AnyComponent = GameUi['Live'] | NonNullable<GameUi['Entry']> | NonNullable<GameUi['Results']> | NonNullable<GameUi['Lobby']>;

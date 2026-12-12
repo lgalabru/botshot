@@ -104,6 +104,23 @@ export class Recorder {
 		}
 	}
 
+	/**
+	 * Waits until no full-width banner has been on the page for a second, at most `limitMs`.
+	 * Banners queue: a match that ends on several eliminations is still showing them, and then
+	 * the winner, seconds after it finishes. A final still or the end of the video taken at a
+	 * fixed delay would land on one of them.
+	 */
+	async quiet(limitMs: number): Promise<void> {
+		if (!this.main) return;
+		const end = Date.now() + limitMs;
+		let clear = 0;
+		while (Date.now() < end && clear < 4) {
+			const showing = await this.main.page.locator('.host .banner').count().catch(() => 0);
+			clear = showing === 0 ? clear + 1 : 0;
+			await Bun.sleep(250);
+		}
+	}
+
 	async poster(): Promise<void> {
 		if (!this.main || this.posterTaken) return;
 		try {

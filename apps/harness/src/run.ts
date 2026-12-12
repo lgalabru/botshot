@@ -259,8 +259,10 @@ export async function runScenario(scenario: Scenario, opts: RunOptions, flags: R
 
 		final = await api.adminMatch(matchId);
 		if (final.phase === 'finished' && recorder) {
-			// The final results on screen for five seconds, as an audience would see them.
+			// The last banners play out, then the final results stay on screen for five seconds,
+			// as an audience would see them.
 			await Bun.sleep(2000);
+			await recorder.quiet(25_000);
 			await recorder.shot('final');
 			await Bun.sleep(3000);
 			if (!recorder.posterTaken) await recorder.poster();

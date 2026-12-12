@@ -6,7 +6,21 @@
 	import Confetti from '../../show/Confetti.svelte';
 	import { docMoment, freshMoments, type Moment } from '../../show/moments.ts';
 
-	let { events, stage = null, seatName, confetti = true }: { events: DocEvent[]; stage?: number | null; seatName: (id: string | null) => string; confetti?: boolean } = $props();
+	let {
+		events,
+		stage = null,
+		seatName,
+		confetti = true,
+		pick = null
+	}: {
+		events: DocEvent[];
+		stage?: number | null;
+		seatName: (id: string | null) => string;
+		confetti?: boolean;
+		/** A game's own choice of moments among the events newer than `afterId`; the shared
+		 *  vocabulary (moments.ts) when left out. */
+		pick?: ((events: DocEvent[], afterId: number) => Moment[]) | null;
+	} = $props();
 
 	let banner: ReturnType<typeof Banner> | undefined = $state();
 	let fire = $state(0);
@@ -30,7 +44,7 @@
 			seen = last;
 			return;
 		}
-		for (const m of freshMoments(list, seen, (e) => docMoment(e, seatName))) banner?.push(m);
+		for (const m of pick ? pick(list, seen) : freshMoments(list, seen, (e) => docMoment(e, seatName))) banner?.push(m);
 		seen = last;
 	});
 

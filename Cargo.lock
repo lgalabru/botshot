@@ -1274,9 +1274,11 @@ dependencies = [
 name = "botshot-games"
 version = "0.0.0"
 dependencies = [
+ "botshot-exchange",
  "botshot-kit",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
 ]
 
 [[package]]
