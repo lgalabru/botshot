@@ -168,6 +168,7 @@ impl Game for EarningsCall {
                 start_balance: Some(settings::CROWD_BALANCE_DEFAULT as f64),
             }),
             house: entry::house_options(),
+            retired: false,
         }
     }
 

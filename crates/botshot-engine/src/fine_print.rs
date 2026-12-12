@@ -209,7 +209,7 @@ pub fn game_info(registry: &Registry) -> GameInfo {
         entry: None,
         crowd: None,
         house: Vec::new(),
-        retired: true,
+        retired: false,
     }
 }
 
