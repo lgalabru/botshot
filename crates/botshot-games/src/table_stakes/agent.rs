@@ -122,11 +122,16 @@ pub(crate) struct HistoryObs {
 /// A blind's duty, in the quote call only.
 #[derive(Debug, Clone, Serialize)]
 pub(crate) struct QuoteDuty {
+    /// The duty in one sentence: models skimmed the separate fields and quoted one lot.
+    pub rule: String,
     pub required: i64,
     pub max_width: i64,
     pub default_bid: i64,
     pub default_ask: i64,
     pub late_fee: i64,
+    /// Centred on the seat's own sum range: the required size always fits the limit here.
+    pub safe_bid: i64,
+    pub safe_ask: i64,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -160,7 +165,7 @@ pub(crate) fn house_rules(rules: &Rules) -> String {
 \n\
 Each hand every seat still in is dealt a private whole number from 1 to 13. A contract is listed that settles at the SUM of all the numbers dealt this hand. With n seats in the hand, prices run from n to 13n, and your own number tells you the sum lies between your number + (n-1) and your number + 13(n-1); each other number averages 7. Buying one lot at price p pays you (sum - p) at settlement; selling one lot at p pays you (p - sum). Chips move only at settlement.\n\
 \n\
-Each hand two seats in turn are the blinds: each must post a forced two-sided quote, a bid and an ask at most {w} apart, both at least the required size (table.blinds shows them). A blind whose quote is late or invalid gets a default quote, the widest allowed around the middle of the range, and pays a fee of {fee} chips per blind lot. Forced quotes cannot be cancelled until round 2.\n\
+Each hand two seats in turn are the blinds: each must post a forced two-sided quote, a bid and an ask at most {w} apart, both at least the required size (table.blinds shows them). Your quote.safe_bid / quote.safe_ask, the middle of your own sum range, always fit the required size; a quote elsewhere may not, and an invalid quote is replaced. A blind whose quote is late or invalid gets a default quote, the widest allowed around the middle of the range, and pays a fee of {fee} chips per blind lot. Forced quotes cannot be cancelled until round 2.\n\
 \n\
 Trading runs in decision rounds of {round} seconds. Each round you may cancel your resting orders (by id from you.orders) and send new limit orders: gtc rests in the book, ioc takes what it can at once and drops the rest. You may have at most {orders} orders resting. Orders fill seat against seat, best price first; there is no other liquidity. Answers that arrive after {answer} seconds do nothing.\n\
 \n\
@@ -170,7 +175,9 @@ Position limit: an order is accepted only if your worst loss over every sum your
 \n\
 The blind doubles on a clock. After each settlement a stack below blind x {w} is out. The last seat left wins, or the largest stack at the bell.\n\
 \n\
-Answer with JSON only, in the schema given. Keep reasoning short: it is shown to the audience.",
+Answer with JSON only, in the schema given. Keep reasoning to one or two short sentences, under {reasoning} characters: it is shown to the audience, and anything longer is cut. Keep what you say under {say} characters.",
+        reasoning = REASONING_MAX,
+        say = rules.chat_max_bytes,
         w = rules.max_width,
         fee = rules.late_fee,
         round = rules.round_ms / 1000,
@@ -198,7 +205,8 @@ pub(crate) fn system_prompt(house_rules: &str, brief: &str, knobs: &Knobs) -> St
 fn talk_fields(talk: bool, say_max: usize) -> (Value, Value) {
     if talk {
         (
-            json!({"type": ["string", "null"], "maxLength": say_max}),
+            json!({"type": ["string", "null"],
+                    "description": format!("At most {say_max} characters; longer is cut.")}),
             json!({"type": ["integer", "null"], "minimum": 1, "maximum": 13}),
         )
     } else {
@@ -207,6 +215,13 @@ fn talk_fields(talk: bool, say_max: usize) -> (Value, Value) {
 }
 
 /// The `round` answer. Price bounds are this hand's `n`..`13n`.
+// Models overrun a `maxLength` often enough that it would void whole answers over a long
+// sentence; the game cuts the text instead.
+fn reasoning_field() -> Value {
+    json!({"type": "string",
+           "description": format!("At most {REASONING_MAX} characters; longer is cut.")})
+}
+
 pub(crate) fn round_schema(n: i64, max_orders: usize, say_max: usize, talk: bool) -> Value {
     let (lo, hi) = limit::price_range(n);
     let (say, claimed) = talk_fields(talk, say_max);
@@ -214,7 +229,7 @@ pub(crate) fn round_schema(n: i64, max_orders: usize, say_max: usize, talk: bool
         "type": "object", "additionalProperties": false,
         "required": ["reasoning", "cancel", "orders", "say", "claimed_number"],
         "properties": {
-            "reasoning": {"type": "string", "maxLength": REASONING_MAX},
+            "reasoning": reasoning_field(),
             "cancel": {"type": "array", "maxItems": max_orders, "items": {"type": "integer"}},
             "orders": {"type": "array", "maxItems": max_orders, "items": {
                 "type": "object", "additionalProperties": false,
@@ -238,7 +253,7 @@ pub(crate) fn quote_schema(n: i64, say_max: usize, talk: bool) -> Value {
         "type": "object", "additionalProperties": false,
         "required": ["reasoning", "bid", "ask", "size", "say", "claimed_number"],
         "properties": {
-            "reasoning": {"type": "string", "maxLength": REASONING_MAX},
+            "reasoning": reasoning_field(),
             "bid": {"type": "integer", "minimum": lo, "maximum": hi},
             "ask": {"type": "integer", "minimum": lo, "maximum": hi},
             "size": {"type": "integer", "minimum": 1, "maximum": limit::MAX_SIZE},

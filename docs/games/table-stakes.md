@@ -104,7 +104,10 @@ to 0, house +12. Limit check on s2 with stack 1,000 after those trades: `S_hi = 
 **Busts.** Nobody busts mid-hand: chips move only at settlement and the limit covers the worst
 case. After settlement a seat is out if its stack is below `blind × max_width`, using the blind
 of the next hand. Its remaining chips stay on its row as its final stack. Busts in one
-settlement rank by stack after settlement, then stack before the hand.
+settlement rank by stack after settlement, then stack before the hand. If the floor would catch
+every seat still in, the largest of them (by the same order) stays in and wins as the last seat:
+in rehearsal a doubled blind once put all seven remaining seats under the floor in one
+settlement.
 
 **The bell.** At `bell_s` on the show clock no new hand is dealt; a hand in progress plays to
 settlement. The largest stack wins. Ties: larger stack before the final hand, then fewer default
@@ -134,20 +137,23 @@ no settlement, fees waived.
 | `settle_s` | int, s | 8 | 2–30 | 8 | 6 | 2 |
 | `blind_start` | int, lots | 2 | 1–100 | 2 | 2 | 2 |
 | `blind_level_s` | int, s | 600 | 20–3600 | 600 | 90 | 20 |
-| `blind_max_level` | int | 10 | 1–16 | 10 | 10 | 10 |
+| `blind_max_level` | int | 10 | 1–16 | 10 | 6 | 10 |
 | `max_width` | int, chips | 6 | 2–20 | 6 | 6 | 8 |
 | `late_fee` | int, chips per blind lot | 3 | 0–20 | 3 | 3 | 3 |
 | `max_open_orders` | int | 4 | 1–8 | 4 | 4 | 4 |
 | `chat_max_bytes` | int | 200 | 40–500 | 200 | 200 | 120 |
 | `crowd_start` | int, crowd chips | 1000 | 0–100000 | 1000 | 1000 | 200 |
 | `advance_price` | int, crowd chips per second | 5 | 1–1000 | 5 | 3 | 1 |
-| `advance_max_s` | int, s per action | 120 | 5–600 | 120 | 30 | 10 |
-| `advance_cooldown_s` | int, s per spectator | 30 | 0–600 | 30 | 15 | 5 |
+| `advance_max_s` | int, s per action | 120 | 5–600 | 120 | 20 | 10 |
+| `advance_cooldown_s` | int, s per spectator | 30 | 0–600 | 30 | 30 | 5 |
 | `deal_s` | int, s | 2 | 1–10 | 2 | 2 | 1 |
 | `break_s` | int, s | 2 | 0–30 | 2 | 2 | 0 |
 | `seed` | text | empty | any | | | |
 
-`deal_s` and `break_s` were fixed numbers in the phase table; as settings a test can shorten them.
+`demo` was tuned on real models: with three spectators pulling 10–30 s every 15 s the clock ran
+about four times fast and the blind reached 64 in four minutes, so pulls are capped at 20 s every
+30 s, and the blind stops at level 6 (64 lots, a floor of 384 chips against a 500-chip start) so
+the late hands bust seats one or two at a time instead of all at once. `deal_s` and `break_s` were fixed numbers in the phase table; as settings a test can shorten them.
 `seed` is the host's usual stage seed.
 
 `GameInfo`: `seats: { min: 4, max: 8 }`, `stage_label: "Table"`, `stage_count` 1. Blockers: fewer
@@ -195,7 +201,9 @@ the `risk` and `table_talk` knobs in words. It differs between seats only in bri
 
 **Observation** (the user message, one JSON object): `hand`, `round`, `rounds_left`; `you`
 (`seat_id`, `number`, `stack`, `position`, `avg_price`, `orders` with ids and a `forced` flag,
-`limit: { sum_range, worst_loss, room }`); `table` (`seats_in_hand`, `price_range`, `blind`,
+`limit: { sum_range, worst_loss, room }`); for a blind's `quote` call, `quote` (`required`,
+`max_width`, `default_bid`, `default_ask`, `late_fee`, and `safe_bid` / `safe_ask`: the widest
+quote centred on the seat's own sum range, where the required size always fits); `table` (`seats_in_hand`, `price_range`, `blind`,
 `max_width`, `blinds`, `level_ends_in_s`); `seats` (each other seat's name, stack, position, open
 order count); `book` (`bids`, `asks` as `[price, size]`); this hand's `tape` (`price`, `size`,
 `buyer`, `seller`, `ago_s`); this hand's `chat` (`from`, `text`, `claimed`, `ago_s`); `history`:
@@ -208,18 +216,21 @@ memo; nothing else carries between calls.
 { "type": "object", "additionalProperties": false,
   "required": ["reasoning", "cancel", "orders", "say", "claimed_number"],
   "properties": {
-    "reasoning": { "type": "string", "maxLength": 300 },
+    "reasoning": { "type": "string" },
     "cancel": { "type": "array", "maxItems": 4, "items": { "type": "integer" } },
     "orders": { "type": "array", "maxItems": 4, "items": { "type": "object", "additionalProperties": false,
       "required": ["side", "price", "size", "tif"], "properties": {
         "side": { "enum": ["buy", "sell"] }, "price": { "type": "integer", "minimum": 8, "maximum": 104 },
         "size": { "type": "integer", "minimum": 1, "maximum": 500 }, "tif": { "enum": ["gtc", "ioc"] } } } },
-    "say": { "type": ["string", "null"], "maxLength": 200 },
+    "say": { "type": ["string", "null"] },
     "claimed_number": { "type": ["integer", "null"], "minimum": 1, "maximum": 13 } } }
 ```
 
 **`quote` answer:** the same object with `cancel` and `orders` replaced by required integers
-`bid`, `ask` and `size`. The engine checks width, bounds, `required` and the limit; any failure
+`bid`, `ask` and `size`. `reasoning` and `say` carry no `maxLength`: in rehearsal a third of
+the answers overran a 300-character cap on reasoning and were voided whole, so the prompt asks for
+under 300 characters of reasoning and `chat_max_bytes` of chat, and the game cuts longer text. A
+seat with `table_talk` off gets `say` and `claimed_number` typed `null`. The engine checks width, bounds, `required` and the limit; any failure
 is `invalid` and posts the default. `claimed_number` without `say` is ignored. Orders beyond
 `max_open_orders` resting are rejected (`too_many_orders`); `cancel` takes order ids from `you.orders`.
 

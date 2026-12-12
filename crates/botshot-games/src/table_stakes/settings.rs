@@ -267,13 +267,13 @@ pub(crate) fn presets() -> Vec<Preset> {
         preset(
             "demo",
             "Demo",
-            "Eight minutes: 36-second hands of four rounds, the blind doubling every 90 seconds.",
+            "Eight minutes: 36-second hands of four rounds, the blind doubling every 90 seconds up to 64.",
             json!({"start_stack": 500, "bell_s": 480, "trading_s": 36, "round_s": 9,
                    "answer_ms": 7000, "settle_s": 6, "deal_s": 2, "break_s": 2,
-                   "blind_start": 2, "blind_level_s": 90, "blind_max_level": 10,
+                   "blind_start": 2, "blind_level_s": 90, "blind_max_level": 6,
                    "max_width": 6, "late_fee": 3, "max_open_orders": 4, "chat_max_bytes": 200,
-                   "crowd_start": 1000, "advance_price": 3, "advance_max_s": 30,
-                   "advance_cooldown_s": 15}),
+                   "crowd_start": 1000, "advance_price": 3, "advance_max_s": 20,
+                   "advance_cooldown_s": 30}),
         ),
         preset(
             "quick_test",

@@ -115,6 +115,14 @@ pub(crate) fn required(blind: i64, stack: i64, n: i64, max_width: i64) -> i64 {
     blind.min(stack.max(0) / ((divisor + 1) / 2)).max(0)
 }
 
+/// A blind's safest quote: the widest it may post, in the middle of its own sum range, where
+/// the required size always fits its stack.
+pub(crate) fn safe_prices(number: i64, n: i64, max_width: i64) -> (i64, i64) {
+    let (lo, _) = sum_range(number, n);
+    let bid = lo + (12 * (n - 1) - max_width).max(0) / 2;
+    (bid, bid + max_width)
+}
+
 /// The default quote's prices: the widest legal quote, centred on the middle of the range, so
 /// it says nothing about the seat's number.
 pub(crate) fn default_prices(n: i64, max_width: i64) -> (i64, i64) {
@@ -250,8 +258,9 @@ mod tests {
                     // The safest quote sits in the middle of the seat's own range.
                     for c in 1..=13 {
                         let (lo, hi) = sum_range(c, n);
-                        let bid = lo + (span - w) / 2;
-                        let worst = quote_worst(&Exposure::default(), (lo, hi), bid, bid + w, q);
+                        let (bid, ask) = safe_prices(c, n, w);
+                        assert_eq!(bid, lo + (span - w) / 2);
+                        let worst = quote_worst(&Exposure::default(), (lo, hi), bid, ask, q);
                         assert!(worst <= stack, "n {n} w {w} stack {stack} c {c}");
                     }
                 }

@@ -1062,3 +1062,26 @@ fn a_demo_offline_run_busts_seats_raises_the_blind_and_pays_the_pool() {
     assert!(run.results[0].rows.iter().any(|r| r.eliminated));
     assert!(stage.clock_ms <= 480_000 + 60_000, "the bell ends the demo");
 }
+
+#[test]
+fn a_floor_that_catches_every_seat_leaves_the_largest_stack_to_win() {
+    // A floor of 100 × 8 chips is above every 200-chip stack after the first hand.
+    let run = table("quick_test", 9)
+        .setting("blind_start", json!(100))
+        .run();
+    let stage = &run.stages[0];
+    audit(stage);
+    let end = stage.end.as_ref().unwrap();
+    assert_eq!(end.summary["by"], "last_seat");
+    assert_eq!(end.summary["hands"], 1);
+    assert!(
+        end.rows[0].headline.starts_with("Won · "),
+        "{}",
+        end.rows[0].headline
+    );
+    assert!(!end.rows[0].eliminated);
+    assert!(end.rows[1..].iter().all(|r| r.eliminated));
+    // The winner had the largest stack of the hand.
+    let best = end.rows.iter().map(|r| r.score as i64).max().unwrap();
+    assert_eq!(end.rows[0].score as i64, best);
+}

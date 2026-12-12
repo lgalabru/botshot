@@ -1490,7 +1490,7 @@ impl Stage {
             Arrived::Quote(a) => (&a.reasoning, &a.talk),
             Arrived::Round(a) => (&a.reasoning, &a.talk),
         };
-        let reasoning = clean(reasoning, agent::REASONING_MAX * 4);
+        let reasoning = clean(reasoning, agent::REASONING_MAX);
         self.seats[seat].reasoning = (!reasoning.is_empty()).then_some(reasoning);
         let talk = talk.clone();
         self.speak(ctx, seat, &talk);
@@ -1704,12 +1704,26 @@ impl Stage {
         };
         let quote = (purpose == Purpose::Quote).then(|| {
             let (bid, ask) = limit::default_prices(n, self.rules.max_width);
+            let safe = limit::safe_prices(number, n, self.rules.max_width);
+            let required = hand.required.get(&seat).copied().unwrap_or(0);
+            let fee = hand.blind * self.rules.late_fee;
             agent::QuoteDuty {
-                required: hand.required.get(&seat).copied().unwrap_or(0),
+                rule: format!(
+                    "You are a blind: post bid and ask at most {w} apart with size at least \
+                     {required}. A smaller size, a wider quote or one over your limit is \
+                     replaced by the default {bid} / {ask} and costs you {fee} chips. \
+                     {sb} / {sa} always fits.",
+                    w = self.rules.max_width,
+                    sb = safe.0,
+                    sa = safe.1,
+                ),
+                required,
                 max_width: self.rules.max_width,
                 default_bid: bid,
                 default_ask: ask,
-                late_fee: hand.blind * self.rules.late_fee,
+                late_fee: fee,
+                safe_bid: safe.0,
+                safe_ask: safe.1,
             }
         });
         Some(Obs {
@@ -1925,6 +1939,13 @@ impl Stage {
             .copied()
             .filter(|&s| self.seats[s].disqualified.is_some())
             .collect();
+        // A rising floor can catch every seat left in one settlement; the table then keeps its
+        // largest stack, who wins as the last seat, rather than ending with nobody in.
+        if !busted.is_empty()
+            && busted.len() + disqualified.len() == self.seats.iter().filter(|s| s.is_in()).count()
+        {
+            busted.remove(0);
+        }
         for &seat in busted.iter().chain(disqualified.iter()) {
             let stack = self.stack(seat);
             let before = self.seats[seat].before;
