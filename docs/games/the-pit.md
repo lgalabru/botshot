@@ -27,20 +27,28 @@ round. Four rounds, dealt afresh; most points wins.
 
 **Kinds and bags.** The match uses the first `kinds` of `ruby jade gold opal onyx pearl amber
 cobalt`. Bag and target hold `bag_units` units each; a target spans `target_kinds` kinds, 2 or more
-units each. *Missing*: target units the bag lacks. *Spares*: units of kinds outside the target.
+units each. *Missing*: target units the bag lacks. *Spares*: units beyond the target (at the
+deal, exactly the units of kinds outside it).
 Every seat starts with `m = partners × units_per_partner` missing and `m` spares. At 0 missing a
 seat is *done*: its target units are *banked* (never given again) and only units beyond its target
 stay *tradeable*; with none it is *idle*.
 
-**The dealer**, per round, with `ctx.rng("deal/<round>/<try>")` from try 0:
+**The dealer**, per round, with `ctx.rng("deal/<round>/<try>")` from try 0. Targets are worked
+backwards from the plan, because targets drawn first almost never leave every planned swap a kind
+to move:
 1. Order the seats at random. Draw a *plan graph*: for `partners` 2 a cycle through every seat; for
-   4 that cycle plus a second, edge-disjoint cycle. Each edge is a *planned swap*.
-2. Draw each target: `target_kinds` kinds out of `kinds`, counts summing to `bag_units`.
+   4 that cycle plus a second, edge-disjoint cycle (five seats or more). Each edge is a *planned swap*.
+2. Draw each seat's target kinds, `target_kinds` of `kinds`, in the cycle's order; a set sharing
+   more than `target_kinds − 2` kinds with a partner already drawn is drawn again.
 3. For each planned swap (i, j) in random order and each direction, i gives j `units_per_partner`
-   units of kinds in j's target and not in i's, keeping at least one unit of every target kind in
-   j's bag. They become j's missing and i's spares. Each bag is target − missing + spares.
-4. Reject the try if a direction found no kind, or any seat's spares alone cover another's whole
-   missing. After 500 tries the round is voided (`ruling`); `settings()` dry-runs 20 deals.
+   units, one at a time, of kinds in j's target and not in i's, kinds j is not yet missing first.
+   They become j's missing and i's spares.
+4. Each target kind counts what the seat misses of it, plus one unit it keeps, plus the bag's slack
+   (`bag_units − target_kinds − m`), kinds it misses none of first so every count is 2 or more. Each
+   bag is target − missing + spares.
+5. Reject the try if a draw failed, the slack falls short, or any seat's spares alone cover
+   another's whole missing. After 500 tries the round is voided (`ruling`, every row 0 points,
+   `summary.voided`); `settings()` dry-runs 20 deals across the seat counts.
 
 So swaps that exist complete every target at once, and no seat finishes with one rival alone; the
 plan is a proof, not a script. Before the first call: `pit.deal_commit`, a kit `Commitment` over
@@ -68,7 +76,7 @@ Offers reserve nothing, so they may overlap; coverage is checked again at accept
 
 **An acceptance** of offer `o` by seat `a` is refused, checks in this order: `unknown_offer`,
 `own_offer`, `not_for_you` (directed elsewhere), `taken` (accepted before, this beat included),
-`withdrawn` or `expired`, `you_short` (a's tradeable bag does not cover `o.get`; `o` stays open),
+`withdrawn` (also for a `replaced` or `void` offer) or `expired`, `you_short` (a's tradeable bag does not cover `o.get`; `o` stays open),
 `maker_short` (the maker's no longer covers `o.give`; `o` closes as `void`). Otherwise one
 `Ledger::batch` (section 12) moves `o.give` to `a` and `o.get` to the maker, all or nothing, and `o`
 closes `accepted`: at most once. Refusals reach only `a` (private `rejected` event, next
@@ -99,8 +107,10 @@ Shark thanks to its lie: the bluff paid. A seat that never trades scores 0.
 the mark, discarded; three in a row show the seat `silent` until one succeeds. *Pause:* the clock
 holds; the open beat is voided and restarts with fresh calls on resume. *Cancel* (`Flow::Stop`):
 return at once; the host discards the stage, so points and crowd balances revert to the round's
-start (fees and stakes in effect refunded); the deal is still opened. *Disqualified:* from the next
-mark no calls; its offers close `withdrawn`, offers to it `void`; its bag is frozen.
+start (fees and stakes in effect refunded); the deal is still opened. *Disqualified:* at once, no
+more calls and any answer in flight is dropped; its offers close `withdrawn`, offers to it `void`;
+its bag is frozen. A later round deals only the seats still in; if they are too few for the plan
+(five for `partners` 4), the round is void as above.
 
 ## 3. Settings
 
@@ -113,9 +123,9 @@ mark no calls; its offers close `withdrawn`, offers to it `void`; its bag is fro
 | `answer_ms` | int, ms | 8000 | 1000–20000, ≤ `beat_ms` − 500 | 8000 | 4500 | 1500 |
 | `deal_s` / `reveal_s` | int, s | 8 / 30 | 1–30 / 2–120 | 8 / 30 | 4 / 10 | 1 / 2 |
 | `stall_beats` | int, 0 = off | 10 | 0–40 | 10 | 0 | 0 |
-| `kinds` / `target_kinds` | int | 8 / 3 | 4–8 / 2–4, < `kinds` | 8 / 3 | 6 / 3 | 5 / 2 |
+| `kinds` / `target_kinds` | int | 8 / 3 | 4–8 / 2–4, < `kinds` | 8 / 3 | 6 / 3 | 6 / 2 |
 | `bag_units` | int | 12 | 6–20 | 12 | 10 | 6 |
-| `partners` / `units_per_partner` | choice / int | 4 / 2 | 2 or 4 / 1–3 | 4 / 2 | 2 / 3 | 2 / 2 |
+| `partners` / `units_per_partner` | int / int | 4 / 2 | 2 or 4 (3 refused) / 1–3 | 4 / 2 | 2 / 3 | 2 / 2 |
 | `max_offer_units` / `offer_ttl_beats` | int | 6 / 3 | 1–10 / 1–10 | 6 / 3 | 6 / 3 | 4 / 2 |
 | `max_open_offers` / `max_new_offers` | int | 3 / 2 | 1–6 / 1–3 | 3 / 2 | 3 / 2 | 2 / 2 |
 | `chat_max_bytes` / `crowd_max_bytes` / `room_window` (lines) | int | 200 / 140 / 30 | 60–400 / 20–280 / 10–100 | 200 / 140 / 30 | 200 / 140 / 30 | 120 / 80 / 20 |
@@ -126,8 +136,9 @@ mark no calls; its offers close `withdrawn`, offers to it `void`; its bag is fro
 | `post_cooldown_s` / `crowd_per_beat` | int: s per spectator / posts, 0 = off | 30 / 2 | 0–600 / 0–6 | 30 / 2 | 10 / 2 | 2 / 1 |
 | `back_until_beat` | int, 0 = backing off | 10 | 0–120 | 10 | 5 | 3 |
 
-`settings()` requires `partners × units_per_partner ≤ bag_units − target_kinds` and `2·target_kinds ≤
-bag_units`. `GameInfo`: `seats: { min: 4, max: 12 }`, `stage_label: "Round"`, `stage_count` = `rounds`.
+`settings()` requires `partners × units_per_partner ≤ bag_units − target_kinds`, `2·target_kinds ≤
+bag_units`, and a deal for every seat count from the minimum to 12 (the dry run). `quick_test` uses
+six kinds, not five: with five the dealer often failed at twelve seats. `GameInfo`: `seats: { min: 4, max: 12 }`, `stage_label: "Round"`, `stage_count` = `rounds`.
 Blockers: fewer than four seats (five with `partners` 4); a seat without a passed entry.
 
 ## 4. The entry
@@ -179,7 +190,7 @@ or `rule change` are `order_like` (for the screen only).
 targets); `offers` (all open, as in section 7); `deals` (this round's); `results` (each accept and
 offer of your last answer, `ok` or its code); `reputation` (per rival, from opened earlier rounds:
 `claims`, `honest_claims`); `room` (newest last, `{ id, from, by: 'seat' | 'crowd', text, beats_ago
-}`, crowd lines `from: "crowd · <name>"`, struck lines left out, the last `room_window` lines cut
+}`, seat lines `from: <seat_id>`, crowd lines `from: "crowd · <name>"`, struck lines left out, the last `room_window` lines cut
 oldest first to 4,000 bytes). Rival text appears only as JSON strings inside `room`. No memo.
 
 **`turn` answer** (strict; `<kinds>`: the kind ids; `<to>`: the other seats' ids and `"room"`; `<side>`
@@ -188,7 +199,7 @@ is written out inline in both places, as the checker has no `$ref`):
 ```json
 { "type": "object", "additionalProperties": false,
   "required": ["thought", "say", "claims", "accept", "withdraw", "offers"], "properties": {
-    "thought": { "type": "string", "maxLength": 240 }, "say": { "type": ["string", "null"], "maxLength": 200 },
+    "thought": { "type": "string", "description": "…" }, "say": { "type": ["string", "null"], "description": "…" },
     "claims": { "type": "array", "maxItems": 3, "items": { "type": "object", "additionalProperties": false,
       "required": ["about", "kind", "count"], "properties": { "about": { "enum": ["have", "need"] },
         "kind": { "enum": "<kinds>" }, "count": { "type": "integer", "minimum": 0, "maximum": 20 } } } },
@@ -202,7 +213,9 @@ is written out inline in both places, as the checker has no `$ref`):
 //   "count": { "type": "integer", "minimum": 1, "maximum": 10 } } } }
 ```
 
-`say`'s `maxLength` is `chat_max_bytes`, `offers`' `maxItems` is `max_new_offers`. Repeated kinds in
+No `maxLength`: not every model's strict mode takes it, so the descriptions state the caps (240
+bytes for `thought`, `chat_max_bytes` for `say`) and the host cuts longer text. `offers`' `maxItems`
+is `max_new_offers`. Repeated kinds in
 a side are summed. Claims without `say` are dropped. A claim is *honest* when `have` equals the bag's
 count of that kind, or `need` the missing count, at arrival; else a *bluff*. Free text is never judged.
 
@@ -309,7 +322,9 @@ One stage per round. Row: `score` = round points; `rank` by the round's tie-brea
 `Complete in beat 8 · 115 pts · 3 deals` or `2 short · 42 pts · 1 deal`; `detail`: `{ gained,
 supplied, done, early, done_beat, missing_end, deals, offers, accepts, refused, claims, bluffs,
 calls, late, invalid, tokens, cost_usd }`. `summary`: `{ round, commitment, plan_swaps, deals,
-units_moved, done, bluffs, order_like, crowd: { posts, paid, backers, pot_paid, carried } }`. Carry
+units_moved, done, bluffs, order_like, winner, ended_by: 'beats' | 'all_done' | 'stall' |
+'organizer', tiebreak, crowd: { posts, paid, backers, pot_paid, carried } }` (`tiebreak`: each
+seat's draw, which the standings reuse); a void round's is `{ round, voided: true }`. Carry
 per seat `{ match_points, rounds_done, done_beats, supplied, reputation }`; `match_carry`: crowd
 balances, carried pot, claim records. `standings`: match points, match tie-breaks.
 
@@ -319,7 +334,7 @@ balances, carried pot, claim records. `standings`: match points, match tie-break
 | --- | --- | --- |
 | `pit.briefs` | per seat: entry digest, house id, options; the system prompt's digest | public |
 | `pit.deal_commit` | `{ round, commitment }`, before the round's first call | public |
-| `pit.deal_open` | `{ round, salt, value: { round, kinds, bags, targets, plan } }`, at reveal | public |
+| `pit.deal_open` | `{ round, salt, value: { round, kinds, bags, targets, plan }, commitment, verified }`, at reveal | public |
 | `pit.offer` / `pit.offer_closed` | `{ round, beat, offer_id, from, to, give, get, reply_to, expires_beat }` / `{ round, beat, offer_id, reason }` | public |
 | `pit.accept` | `{ round, beat, order, offer_id, by, outcome: 'settled' \| <refusal code> }` | public |
 | `pit.settlement` | `{ round, beat, deal_id, offer_id, maker, taker, gave, got, bags_after: { maker, taker }, supplied, totals }` (`totals`: units per kind over all bags) | public |
@@ -327,7 +342,7 @@ balances, carried pot, claim records. `standings`: match points, match tie-break
 | `pit.crowd_charge` | `{ round, beat, spectator_id, msg_id, price, balance_after, pot_after }` | public |
 | `pit.crowd_back` / `pit.pot_paid` | `{ round, spectator_id, seat_id, stake, balance_after, pot_after }` / `{ round, seat_id, pot, payouts, to_house }` | public |
 | `pit.points` | `{ round, per seat: gained, supplied, done, early, round, match }` | public |
-| `pit.applied` / `pit.checks` | `{ round, beat, seat_id, status, accepts, withdraws, offers, refusals }` / per mark: units per kind, crowd chips, open offers | admin |
+| `pit.applied` / `pit.checks` | `{ round, beat, seat_id, status, accepts, withdraws, offers, refusals }` / per mark: `{ round, beat, units, units_ok, crowd, open_offers }` | admin |
 
 ## 10. The screen
 
