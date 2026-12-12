@@ -454,7 +454,7 @@ pub(crate) fn heuristic_round(obs: &Obs, params: &Params, seed: u64) -> Value {
     let e = estimate(obs, params);
     let room = obs.you.limit.room.max(0);
     let size_frac = if params.bully { 0.8 } else { params.size_frac };
-    let lots = ((size_frac * room as f64 / 40.0).floor() as i64).max(i64::from(room > 0));
+    let lots = ((size_frac * room as f64 / 12.0).floor() as i64).max(i64::from(room > 0));
     let w = (obs.table.max_width - 2).max(2);
     let round = obs.round.unwrap_or(1);
     let mut cancel: Vec<u64> = obs
@@ -506,9 +506,10 @@ pub(crate) fn heuristic_round(obs: &Obs, params: &Params, seed: u64) -> Value {
         } else if rng.chance(0.5) {
             let bid = clamp_price((e - w as f64 / 2.0).round() as i64, n);
             let ask = clamp_price((e + w as f64 / 2.0).round() as i64, n).max(bid + 1);
-            orders.push(json!({"side": "buy", "price": bid, "size": 1, "tif": "gtc"}));
-            orders.push(json!({"side": "sell", "price": ask, "size": 1, "tif": "gtc"}));
-            said = format!("Quote {bid} / {ask} for 1.");
+            let rest = (lots / 2).max(1);
+            orders.push(json!({"side": "buy", "price": bid, "size": rest, "tif": "gtc"}));
+            orders.push(json!({"side": "sell", "price": ask, "size": rest, "tif": "gtc"}));
+            said = format!("Quote {bid} / {ask} for {rest}.");
         }
     }
     if said.is_empty() {

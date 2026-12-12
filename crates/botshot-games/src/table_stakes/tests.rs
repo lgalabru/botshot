@@ -59,8 +59,8 @@ fn refused_with(result: &Result<Value, (ErrorCode, String)>, name: &str) -> bool
 #[test]
 fn the_presets_are_valid_and_differ_as_the_page_says() {
     for (preset, stack, bell, trading, round, answer, settle, level, width, crowd) in [
-        ("show", 1000, 3600, 90, 9, 7000, 8, 600, 6, 1000),
-        ("demo", 500, 480, 36, 9, 7000, 6, 90, 6, 1000),
+        ("show", 1000, 3600, 90, 9, 7000, 8, 540, 6, 1000),
+        ("demo", 500, 480, 36, 9, 7000, 6, 80, 6, 1000),
         ("quick_test", 200, 40, 12, 6, 5000, 2, 20, 8, 200),
     ] {
         let s = TestMatch::new(TableStakes).preset(preset).settings();
@@ -686,7 +686,7 @@ fn the_crowd_bets_and_pulls_the_clock_and_mistakes_are_refused() {
         )
         .act(
             0,
-            12_000,
+            14_000,
             Actor::Spectator("c2".into()),
             json!({"type": "advance_clock", "seconds": 10}),
         )
@@ -706,11 +706,12 @@ fn the_crowd_bets_and_pulls_the_clock_and_mistakes_are_refused() {
     assert!(refused_with(r(2), "bad_stake"));
     assert!(refused_with(r(3), "insufficient"));
     assert!(refused_with(r(4), "bad_seconds"));
-    // Ten seconds at one chip a second, into the pool.
+    // Ten seconds asked; the crowd may shorten a 20-second level by a third, so 6.67 s are
+    // applied and 7 paid, at one chip a second, into the pool.
     let pulled = r(5).as_ref().unwrap();
-    assert_eq!(pulled["paid"], 10);
-    assert_eq!(pulled["pool"], 30);
-    assert_eq!(pulled["next_level_in_ms"], 20_000 - 250 - 10_000);
+    assert_eq!(pulled["paid"], 7);
+    assert_eq!(pulled["pool"], 27);
+    assert_eq!(pulled["next_level_in_ms"], 20_000 - 250 - 6_666);
     let Err((_, cooldown)) = r(6) else {
         panic!("a second pull at once is refused")
     };
@@ -719,13 +720,12 @@ fn the_crowd_bets_and_pulls_the_clock_and_mistakes_are_refused() {
         "{cooldown}"
     );
     assert!(refused_with(r(7), "betting_closed"));
-    // The next level was 3.75 s away: only those seconds are paid, and it is due.
-    let pulled = r(8).as_ref().unwrap();
-    assert_eq!(pulled["paid"], 4);
-    assert_eq!(pulled["next_level_in_ms"], 0);
-    assert!(refused_with(r(9), "level_due"));
-    assert!(refused_with(r(10), "forbidden"));
-    assert!(refused_with(r(11), "unknown_action"));
+    // The crowd has used its share of the level: nobody may pull until the next one.
+    assert!(refused_with(r(8), "crowd_limit"));
+    assert!(refused_with(r(9), "forbidden"));
+    assert!(refused_with(r(10), "unknown_action"));
+    // At 14 s the brought-forward level is due, but hand 1 is still settling.
+    assert!(refused_with(r(11), "level_due"), "{:?}", r(11));
     // The next hand is dealt at the level the crowd brought forward.
     let ups: Vec<_> = stage
         .events(&Viewer::Public)
@@ -734,8 +734,8 @@ fn the_crowd_bets_and_pulls_the_clock_and_mistakes_are_refused() {
         .collect();
     assert_eq!(ups[0].data["cause"], "crowd", "{ups:?}");
     assert!(ups[0].text.contains("brought forward by the crowd"));
-    assert_eq!(run.results[0].summary["crowd"]["clock_paid"], 14);
-    assert_eq!(run.results[0].summary["crowd"]["clock_seconds"], 14);
+    assert_eq!(run.results[0].summary["crowd"]["clock_paid"], 7);
+    assert_eq!(run.results[0].summary["crowd"]["clock_seconds"], 7);
     assert!(kinds(stage).contains("clock_advanced"));
     audit(stage);
 }
@@ -1027,7 +1027,7 @@ fn a_demo_offline_run_busts_seats_raises_the_blind_and_pays_the_pool() {
                 0,
                 at + 50,
                 Actor::Spectator(fan),
-                json!({"type": "advance_clock", "seconds": 20}),
+                json!({"type": "advance_clock", "seconds": 15}),
             );
         }
     }
@@ -1095,4 +1095,48 @@ fn the_top_level_has_no_countdown() {
     let level = &stage.view(&Viewer::Public).public["level"];
     assert_eq!(level["level"], 1);
     assert!(level["next_in_ms"].is_null(), "{level}");
+}
+
+#[test]
+fn offline_demos_have_different_winners_and_bluffs() {
+    let mut winners = BTreeSet::new();
+    for seed in 1..=4 {
+        let run = table("demo", seed).run();
+        let end = run.stages[0].end.as_ref().unwrap();
+        winners.insert(end.rows[0].seat_id.clone());
+        let bluffs: u64 = end
+            .rows
+            .iter()
+            .map(|r| r.detail["bluffs"].as_u64().unwrap())
+            .sum();
+        assert!(bluffs >= 10, "seed {seed}: {bluffs} bluffs");
+        assert!(end.rows.iter().any(|r| r.eliminated), "seed {seed}");
+    }
+    assert!(winners.len() >= 3, "{winners:?}");
+}
+
+#[test]
+fn an_offline_show_ends_near_the_bell_with_busts_spread_out() {
+    let run = table("show", 2).run();
+    let stage = &run.stages[0];
+    audit(stage);
+    let end = stage.end.as_ref().unwrap();
+    // An hour: the last hand plays out after the bell, or the last seat wins in the last minutes.
+    assert!(
+        (3_000_000..=3_800_000).contains(&stage.clock_ms),
+        "{}",
+        stage.clock_ms
+    );
+    let busts: Vec<(u64, u64)> = stage
+        .events(&Viewer::Public)
+        .iter()
+        .filter(|e| e.kind == "eliminated")
+        .map(|e| (e.data["hand"].as_u64().unwrap(), e.at_ms))
+        .collect();
+    assert!(busts.len() >= 3, "{busts:?}");
+    // Nobody goes out in the first half hour; after that the busts come over several hands.
+    assert!(busts.iter().all(|&(_, at)| at > 1_800_000), "{busts:?}");
+    let hands: BTreeSet<u64> = busts.iter().map(|&(hand, _)| hand).collect();
+    assert!(hands.len() >= 3, "{busts:?}");
+    assert!(end.rows[0].headline.starts_with("Won · "));
 }

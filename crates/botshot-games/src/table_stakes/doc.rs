@@ -186,8 +186,21 @@ impl Stage {
                 "betting_open": self.betting_open(), "stakes": self.crowd.stakes(),
                 "bettors": self.crowd.bettors.len(), "advance_price": self.rules.advance_price,
                 "advance_max_s": self.rules.advance_max_s,
+                "advance_left_s": self.advance_left_s(),
             },
         })
+    }
+
+    /// Whole seconds the crowd may still pull before the next level; 0 when it is due or at
+    /// the top.
+    fn advance_left_s(&self) -> u64 {
+        let level = self.blinds.level(self.now_ms);
+        if level >= self.blinds.top() || level > self.hand_level() || self.phase == Phase::Over {
+            return 0;
+        }
+        let room = self.blinds.crowd_room_ms(level);
+        let until = self.blinds.ends_in_ms(self.now_ms).unwrap_or(0);
+        room.min(until) / 1000
     }
 
     fn seat_mine(&self, seat: usize) -> Value {

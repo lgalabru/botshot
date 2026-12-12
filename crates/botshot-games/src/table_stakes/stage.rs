@@ -265,6 +265,8 @@ impl Purpose {
 struct InFlight {
     purpose: Purpose,
     pending: Pending,
+    /// The host's pause count when the call went out.
+    pauses: u64,
 }
 
 /// An answer that arrived, waiting for the mark.
@@ -272,6 +274,10 @@ enum Arrived {
     Quote(QuoteAnswer),
     Round(RoundAnswer),
 }
+
+/// The share of a level the crowd may buy: a level is never shorter than two thirds of its
+/// length, so however large the crowd, the blind climbs across the whole match.
+pub(crate) const CROWD_SHARE: u64 = 3;
 
 /// The blind clock: the kit's clock, plus an origin and a record of what the crowd bought, so
 /// the organizer can set a level and a level brought forward can be told apart.
@@ -281,6 +287,8 @@ pub(crate) struct Blinds {
     origin_ms: u64,
     crowd_ms: u64,
     level_ms: u64,
+    /// What the crowd bought toward the end of each level, by level.
+    crowd_by_level: BTreeMap<u32, u64>,
 }
 
 impl Blinds {
@@ -291,6 +299,7 @@ impl Blinds {
             origin_ms: 0,
             crowd_ms: 0,
             level_ms: rules.blind_level_ms.max(1),
+            crowd_by_level: BTreeMap::new(),
         }
     }
 
@@ -323,9 +332,17 @@ impl Blinds {
         clock.level_at(self.input(now))
     }
 
-    pub fn advance_crowd(&mut self, ms: u64) {
+    /// What the crowd may still buy toward the end of `level`.
+    pub fn crowd_room_ms(&self, level: u32) -> u64 {
+        let bought = self.crowd_by_level.get(&level).copied().unwrap_or(0);
+        (self.level_ms / CROWD_SHARE).saturating_sub(bought)
+    }
+
+    /// The crowd buys `ms` toward the end of `level`.
+    pub fn advance_crowd(&mut self, level: u32, ms: u64) {
         self.clock.advance(ms);
         self.crowd_ms += ms;
+        *self.crowd_by_level.entry(level).or_insert(0) += ms;
     }
 
     /// Starts `level` (from 0) now.
@@ -1418,7 +1435,15 @@ impl Stage {
         let s = &mut self.seats[seat];
         s.usage.calls += 1;
         s.thinking = true;
-        self.calls.insert(seat, InFlight { purpose, pending });
+        let pauses = ctx.pauses();
+        self.calls.insert(
+            seat,
+            InFlight {
+                purpose,
+                pending,
+                pauses,
+            },
+        );
     }
 
     /// Takes every answer that has arrived: reasoning and chat reach the document at once; the
@@ -1434,6 +1459,17 @@ impl Stage {
                 continue;
             };
             let call = self.calls.remove(&seat).expect("a call in flight");
+            if call.pauses != ctx.pauses() {
+                // Asked before a pause: the phase is voided and asked again, so the answer and
+                // its chat line are discarded rather than said after the resume.
+                let s = &mut self.seats[seat];
+                s.thinking = false;
+                s.usage.tokens += result.usage.prompt_tokens + result.usage.completion_tokens;
+                if let Some(cost) = result.usage.cost_usd {
+                    *s.usage.cost_usd.get_or_insert(0.0) += cost;
+                }
+                continue;
+            }
             self.arrive(ctx, seat, call.purpose, result);
         }
     }

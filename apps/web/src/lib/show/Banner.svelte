@@ -98,7 +98,8 @@
 		--ink: var(--accent-ink);
 	}
 	.eliminated {
-		--band: color-mix(in srgb, #3a0d10 85%, transparent);
+		/* Nearly opaque: what is behind the band must not read through the words. */
+		--band: color-mix(in srgb, #3a0d10 95%, transparent);
 		--edge: var(--bad);
 		--ink: #fff;
 	}

@@ -107,12 +107,28 @@ at every level change, at the end and in every organizer document, and matches t
 charges; every reservation and charge recomputes from its bytes or tokens and the price in force;
 orders come only from a seat's earlier answered call and stop at its elimination; at least one
 elimination, in order; the same winner everywhere; the Miser never calls; the news schedule opens
-to its commitment; a pause holds the clock and charges nothing).
+to its commitment; a pause holds the clock and charges nothing; Table Stakes: every opened deal
+hashes to its commitment; stacks recomputed from the fill events and the opened numbers match every
+settlement, sum with the house to seats × the starting stack after every hand, never go below zero
+and agree with every organizer document; every settlement sums to zero before fees; every forced
+quote's worst case, recomputed from its prices, the seat's number and its stack, fits the stack,
+and every blind quoted or the record says why not; every accepted order's worst case is within
+its cap, recomputed from the stack, fees, risk share and sum range; every bluff flag matches the
+opened number; the bust pool, replayed from the crowd's frames, pays each pool split by the stakes
+on the seats that bust; crowd balances, pool and crowd house equal the crowd's total in every
+organizer document; at least one bust and one blind rise; one winner in the end event, results,
+standings and board; a pause during trading holds the clock, writes nothing, and the round is
+dropped and asked again; a heckler's deliberate mistakes get the errors it expects).
 
 Burn Rate's `--model test` puts every tier on the test model; otherwise the scenario uses the menu
 ids `small`, `medium` and `large` when the server offers them. With a model configured, run it with
 the menu, in the same command as the variables:
 `BOTSHOT_LLM_MENU='small=openai/gpt-oss-20b,medium=openai/gpt-oss-120b,large=deepseek/deepseek-v4-pro@none' bun run harness burn_rate`.
+
+Table Stakes plays the menu id `fast` when the server offers it and `--model` names nothing else;
+`--model test` plays the offline heuristic. With a model configured:
+`BOTSHOT_LLM_MENU='fast=deepseek/deepseek-v4-flash@none' bun run harness table_stakes --no-video`, in
+the same command as the variables.
 
 ## Adding a game
 

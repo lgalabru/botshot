@@ -188,9 +188,22 @@ impl Stage {
                 );
             }
         }
-        // A pull brings the next level no closer than due: only the seconds used are paid.
+        let room = self.blinds.crowd_room_ms(level);
+        if room == 0 {
+            return refuse(
+                action,
+                ErrorCode::Conflict,
+                "crowd_limit",
+                format!(
+                    "The crowd has brought this level forward by {} s, the most it may; the next level can be pulled again",
+                    self.rules.blind_level_ms / super::stage::CROWD_SHARE / 1000
+                ),
+            );
+        }
+        // A pull brings the next level no closer than due, nor past the crowd's share of the
+        // level: only the seconds used are paid.
         let remaining = self.blinds.ends_in_ms(now).unwrap_or(0);
-        let applied_ms = (seconds as u64 * 1000).min(remaining);
+        let applied_ms = (seconds as u64 * 1000).min(remaining).min(room);
         let used = applied_ms.div_ceil(1000) as i64;
         let paid = used * self.rules.advance_price;
         if self.crowd.balance(spectator) < paid {
@@ -210,7 +223,7 @@ impl Stage {
                 "Not enough crowd chips",
             );
         }
-        self.blinds.advance_crowd(applied_ms);
+        self.blinds.advance_crowd(level, applied_ms);
         let pool = self.crowd.pool();
         let balance = self.crowd.balance(spectator);
         let next = self

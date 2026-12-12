@@ -1,8 +1,11 @@
 # Table Stakes
 
-**Status: design.** The format is [Games.md](../../Games.md#11-table-stakes), format 11, built as a
-module game on [the platform contract](../platform.md). Numbers are starting values for
-rehearsal; keys, fields, kinds and event names are fixed.
+**Status: built**: the rules (`crates/botshot-games/src/table_stakes/`), the screens
+(`apps/web/src/lib/games/table_stakes/`) and the harness scenario
+(`apps/harness/src/games/table_stakes.ts`). The format is
+[Games.md](../../Games.md#11-table-stakes), format 11, built as a module game on
+[the platform contract](../platform.md). Numbers are values to fix in rehearsal; keys, fields,
+kinds and event names are fixed.
 
 ## 1. The format
 
@@ -136,24 +139,32 @@ no settlement, fees waived.
 | `answer_ms` | int, ms | 7000 | 2000–20000, ≤ `round_s`·1000 − 1000 | 7000 | 7000 | 5000 |
 | `settle_s` | int, s | 8 | 2–30 | 8 | 6 | 2 |
 | `blind_start` | int, lots | 2 | 1–100 | 2 | 2 | 2 |
-| `blind_level_s` | int, s | 600 | 20–3600 | 600 | 90 | 20 |
+| `blind_level_s` | int, s | 600 | 20–3600 | 540 | 80 | 20 |
 | `blind_max_level` | int | 10 | 1–16 | 10 | 6 | 10 |
 | `max_width` | int, chips | 6 | 2–20 | 6 | 6 | 8 |
 | `late_fee` | int, chips per blind lot | 3 | 0–20 | 3 | 3 | 3 |
 | `max_open_orders` | int | 4 | 1–8 | 4 | 4 | 4 |
 | `chat_max_bytes` | int | 200 | 40–500 | 200 | 200 | 120 |
 | `crowd_start` | int, crowd chips | 1000 | 0–100000 | 1000 | 1000 | 200 |
-| `advance_price` | int, crowd chips per second | 5 | 1–1000 | 5 | 3 | 1 |
-| `advance_max_s` | int, s per action | 120 | 5–600 | 120 | 20 | 10 |
-| `advance_cooldown_s` | int, s per spectator | 30 | 0–600 | 30 | 30 | 5 |
+| `advance_price` | int, crowd chips per second | 5 | 1–1000 | 5 | 10 | 1 |
+| `advance_max_s` | int, s per action | 120 | 5–600 | 60 | 15 | 10 |
+| `advance_cooldown_s` | int, s per spectator | 30 | 0–600 | 120 | 60 | 5 |
 | `deal_s` | int, s | 2 | 1–10 | 2 | 2 | 1 |
 | `break_s` | int, s | 2 | 0–30 | 2 | 2 | 0 |
 | `seed` | text | empty | any | | | |
 
-`demo` was tuned on real models: with three spectators pulling 10–30 s every 15 s the clock ran
-about four times fast and the blind reached 64 in four minutes, so pulls are capped at 20 s every
-30 s, and the blind stops at level 6 (64 lots, a floor of 384 chips against a 500-chip start) so
-the late hands bust seats one or two at a time instead of all at once. `deal_s` and `break_s` were fixed numbers in the phase table; as settings a test can shorten them.
+`demo` was tuned on real models. With three spectators pulling 20 s every 30 s the blind reached
+its top level by about four minutes in every rehearsal: a per-spectator cooldown does not bound a
+crowd. So the crowd may shorten each level by at most a third of its length, whatever its size
+(section 6), and a pull is priced as a decision: in `demo` at most 15 s for 150 crowd chips, once a
+minute per spectator, so two pulls use a level's share. With the crowd no longer racing the clock,
+90-second levels reached the top (64 lots, a floor of 384 chips against a 500-chip start) at 6:37
+in both real runs, leaving one or two hands for busts, so `demo` levels are 80 s: the top arrives
+by 6:40 on the clock alone, about 6:00 with the simulated audience, and no earlier than about 5:20
+however hard the crowd pulls; the late hands bust seats one or two at a time. `show` levels are
+nine minutes, not ten: on the offline model ten-minute levels left most seats in at the bell and
+put the busts in the last hand; nine minutes brings the first bust after about 35 minutes and
+spreads three to five over the rest of the hour. Its pulls are at most 60 s, every two minutes. `deal_s` and `break_s` were fixed numbers in the phase table; as settings a test can shorten them.
 `seed` is the host's usual stage seed.
 
 `GameInfo`: `seats: { min: 4, max: 8 }`, `stage_label: "Table"`, `stage_count` 1. Blockers: fewer
@@ -240,10 +251,12 @@ is `invalid` and posts the default. `claimed_number` without `say` is ignored. O
    claim. If the tape has trades, `E ← 0.7·E + 0.3·vwap(last 5)`.
 2. Quote: `bid = round(E − w/2 + u)`, `ask = bid + w`, `w = max(2, max_width − 2)`, `u` uniform
    in ±1, size `required`.
-3. Round: if best ask `< E − edge`, buy IOC at it, size `min(ask size, size_frac × room / 40)`;
-   if best bid `> E + edge`, sell the same way; else with probability 0.5 rest a 1-lot quote
-   at `E ± w/2`. Cancel orders more than 4 from `E`. A `bully` first hits a blind whose stack is
-   the table's smallest, with `size_frac` 0.8.
+3. Round: if best ask `< E − edge`, buy IOC at it, size `min(ask size, size_frac × room / 12)`;
+   if best bid `> E + edge`, sell the same way; else with probability 0.5 rest a quote of half
+   that size (at least one lot) at `E ± w/2`. Cancel orders more than 4 from `E`. A `bully` first
+   hits a blind whose stack is the table's smallest, with `size_frac` 0.8. The first draft took a
+   fortieth of the room and rested single lots: stacks barely spread, and every demo bust came in
+   the hand the blind reached its top.
 4. Talk with probability `talk_p` (canned lines); with probability `bluff_p` claim `14 − c`
    ("Holding a 12. Good luck."), else claim `c`. Reasoning: `Own 4, est 52. Ask 49 cheap: buy 3.`
 
@@ -254,7 +267,7 @@ No seat action exists: nobody acts for a seat during a stage.
 | Type | Who | Fields | Result | Errors |
 | --- | --- | --- | --- | --- |
 | `bet_bust` | spectator | `seat_id`, `stake` (int ≥ 1) | `{ bet_id, balance, pool }` | `betting_closed`, `unknown_seat`, `seat_out`, `bad_stake`, `insufficient` |
-| `advance_clock` | spectator | `seconds` (int, 5..`advance_max_s`) | `{ paid, balance, next_level_in_ms, pool }` | `cooldown` (with `retry_in_ms`), `bad_seconds`, `insufficient`, `level_due`, `max_level` |
+| `advance_clock` | spectator | `seconds` (int, 5..`advance_max_s`) | `{ paid, balance, next_level_in_ms, pool }` | `cooldown` (with `retry_in_ms`), `bad_seconds`, `insufficient`, `level_due`, `max_level`, `crowd_limit` |
 | `ruling` | organizer | `text`, `seat_id?` | `{ event_id }` | `bad_text` |
 | `void_hand` | organizer | none | `{ hand }` | `no_hand` (in `break`) |
 | `disqualify` | organizer | `seat_id`, `reason` | `{ seat_id, effective_hand }` | `unknown_seat`, `seat_out` |
@@ -271,7 +284,9 @@ pool carries to the next bust. At the end of the stage open stakes are refunded 
 money left in the pool goes to the crowd house. Only stack busts pay the pool; a disqualification
 decides no bets. **Advancing the clock** costs `seconds × advance_price`, paid into the pool, and
 shortens the time to the next level; at zero the level is due and starts with the next hand.
-Seconds past the next level are neither applied nor charged. A disqualified seat is out at the end of the current hand and
+The whole crowd together may shorten a level by at most a third of `blind_level_s`; past that a
+pull is refused (`crowd_limit`) until the next level starts, and `crowd.advance_left_s` shows what
+is left. Seconds past the next level or the crowd's share are neither applied nor charged. A disqualified seat is out at the end of the current hand and
 ranks below every busted seat.
 
 ## 7. The live document
@@ -294,7 +309,8 @@ interface TsPublic {
   settlement: { hand: number; sum: number; numbers: Record<string, number>;
                 deltas: Record<string, number>; fees: Record<string, number>; busts: string[] } | null;
   crowd: { pool: number; carried: number; betting_open: boolean; stakes: Record<string, number>;
-           bettors: number; advance_price: number; advance_max_s: number } }
+           bettors: number; advance_price: number; advance_max_s: number;
+           advance_left_s: number } }                    // what the crowd may still pull this level; 0 when due or at the top
 interface SeatPublic {
   seat_id: string; name: string; status: 'in' | 'out' | 'winner'; stack: number;
   entry: string; number: number | null;                  // entry summary; hole card, null in break
@@ -419,21 +435,41 @@ raw answers, ledger checks, usage) and buttons for `ruling`, `void_hand`, `disqu
 
 ## 11. The harness scenario
 
-`apps/harness/src/games/table_stakes.ts`, preset `demo`, model `test` unless `--model` is given.
+`apps/harness/src/games/table_stakes.ts`, preset `demo`. `--model test` plays the offline
+heuristic; otherwise the menu id `fast` when the server offers it, or the model `--model` names.
 
-- **Teams:** the six house options plus two team briefs, one patient ("trade only when the tape
-  and your card agree") and one loud, `risk: bold` ("talk constantly, claim high when short").
+- **Teams:** the six house options plus two team briefs written by the harness's writer model:
+  Slow Hand, patient ("trade only when the tape and your card agree"), and Big Mouth, loud,
+  `risk: bold` ("talk constantly, claim high when short").
 - **Crowd:** 20 spectators. In each betting window each bets 10–50 chips with probability 0.4,
-  mostly on the smallest stack. Three pull the clock 10–30 s whenever their cooldown allows. One
-  sends bad actions (a bet in `trading`, an overspend, an early advance) and expects the errors.
-- **Checks:** stacks plus house equal seats × `start_stack` after every hand; balances plus pool
-  plus crowd house equal the crowd's total; every `ts.deal_open` hashes to its `ts.deal_commit`;
-  every accepted order and forced quote recomputes to `max(W) ≤ stack − fees` from its frame, and
-  no stack goes below zero; every hand has a `ts.forced_quote` per blind or a recorded reason;
-  every bluff flag matches the opened number; at least one bust and one `blind_up`; a winner;
-  the record chain verifies; no feed gaps.
+  mostly on the smallest stack. Three of them pull the clock 5–15 s now and then, more often when
+  a seat they backed is short, while the crowd's share of the level lasts and until they have
+  spent half their chips on it: an audience, not a script that pulls at every chance. A heckler
+  joins the crowd and sends a bet during trading, an overspend, a bet on no seat, a zero stake, a
+  two-second pull, the organizer's `set_level`, a second pull at once and a bet on a seat already
+  out, and expects `betting_closed`, `insufficient`, `unknown_seat`, `bad_stake`, `bad_seconds`,
+  `forbidden`, `cooldown` and `seat_out`.
+- **Organizer:** a ruling when the first hand is dealt; a pause a second or two into round 2 of
+  hand 2, held six seconds, then resumed.
+- **Checks**, recomputed from the record and the live documents: every `ts.deal_open` hashes to
+  its `ts.deal_commit` and the `hand_dealt` event's commitment; stacks recomputed from the `fill`
+  events and the opened numbers match every `ts.settlement`, sum with the house to seats ×
+  `start_stack` after every hand, never go below zero and agree with `ts.checks` and every
+  organizer document; every settlement sums to zero before fees; every forced quote's worst case,
+  recomputed from its prices, the seat's number and its stack at the deal, fits the stack less the
+  fee, its required size recomputes, and every blind quoted or the hand was void (fewer than two
+  blinds only when no other seat could post); every accepted order's worst case is within
+  `max(budget, worst before)` and the stack less fees, with the budget recomputed from the stack,
+  fees and risk share; every bluff flag matches the opened number; the bust pool, replayed from the
+  `ts.crowd` frames, pays each pool split by the stakes on the seats that bust; crowd balances,
+  pool and crowd house equal the crowd's total in every organizer document; at least one bust and
+  one `blind_up`; one winner in `stage_ended`, the results, the standings and the board; the pause
+  held the clock, wrote no game frame, and the round in progress was dropped and asked again
+  (twice the seats' calls for it); the heckler got its errors; the record chain verifies; no
+  feed gaps.
 - **Stills:** the first deal with cards face up; forced quotes on the ladder; the first BLUFF
-  bubble; a settlement mid-flip; the first bust banner; a crowd-driven blind banner; the winner.
+  bubble; a settlement mid-flip; each bust banner; the first blind banner and the first brought
+  forward by the crowd; the pause; the winner.
 
 ## 12. Open questions for the owner
 
