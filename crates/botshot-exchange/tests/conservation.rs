@@ -196,3 +196,34 @@ fn cash_and_positions_are_conserved_with_fees() {
         assert!(run.fills > 300);
     }
 }
+
+#[test]
+fn a_charge_may_take_a_player_below_zero_cash_and_conserves_cash() {
+    let mut ex = Exchange::new(9);
+    let mut cfg = MarketConfig::perpetual("BURN", 100.0);
+    cfg.kind = MarketKind::Perpetual {
+        initial_margin: 0.0,
+        maintenance_margin: 0.0,
+        liquidation_penalty: 0.0,
+    };
+    let m = ex.add_market(cfg).unwrap();
+    let seat = ex.open_account(AccountConfig::new(1_000.0)).unwrap();
+    let house = ex.open_account(AccountConfig::new(0.0)).unwrap();
+    // A long position paid in cash leaves the seat with less cash than it has equity.
+    ex.submit(seat, Order::market(m, Side::Buy, 15.0)).unwrap();
+    let cash = ex.cash(seat).unwrap();
+    assert!(cash < 0.0, "cash {cash}");
+    // `transfer` refuses what the seat owes; `charge` takes it.
+    assert!(ex.transfer(seat, house, 10.0).is_err());
+    ex.charge(seat, house, 10.0).unwrap();
+    assert!((ex.cash(seat).unwrap() - (cash - 10.0)).abs() < 1e-9);
+    assert_eq!(ex.cash_units(house), Some(1_000_000_000));
+    ex.charge(seat, house, 5_000.0).unwrap();
+    assert!(ex.equity(seat).unwrap() < 0.0);
+    assert!(ex.charge(seat, seat, 1.0).is_err());
+    assert!(ex.charge(seat, house, 0.0).is_err());
+    assert!(ex.charge(seat, AccountId(999), 1.0).is_err());
+    // With the keeper off, a step leaves the account alone.
+    assert!(ex.step().liquidations.is_empty());
+    assert_conserved(&ex);
+}

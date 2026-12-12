@@ -415,6 +415,26 @@ impl Exchange {
         Ok(())
     }
 
+    /// Moves cash between accounts without the checks `transfer` makes of a player: a charge
+    /// the account owes whether or not it has the cash or the margin (Burn Rate's desk fee and
+    /// model calls). The payer's cash may go below zero, and its equity too; cash is conserved
+    /// exactly as by `transfer`. With a maintenance margin above zero the keeper may then
+    /// liquidate the payer at the next step.
+    pub fn charge(&mut self, from: AccountId, to: AccountId, amount: f64) -> Result<(), Reject> {
+        let f = self.account_index(from)?;
+        let t = self.account_index(to)?;
+        if !(amount.is_finite() && amount > 0.0) {
+            return Err(Reject::BadAmount);
+        }
+        if f == t {
+            return Err(Reject::BadAmount);
+        }
+        let units = grid::cash_from_f64(amount);
+        self.accounts[f].cash -= units;
+        self.accounts[t].cash += units;
+        Ok(())
+    }
+
     /// Schedules an event for a market at a later step.
     pub fn schedule(&mut self, market: MarketId, step: u64, event: Event) -> Result<(), Reject> {
         let m = self.market_index(market)?;
