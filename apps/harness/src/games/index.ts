@@ -8,6 +8,7 @@ import { scenario as sandbox } from './sandbox.ts';
 import { scenario as stopHunt } from './stop_hunt.ts';
 import { scenario as tableStakes } from './table_stakes.ts';
 import { scenario as thePit } from './the_pit.ts';
+import { scenario as theSqueeze } from './the_squeeze.ts';
 
 export const SCENARIOS: Record<string, Scenario> = {
 	burn_rate: burnRate,
@@ -16,5 +17,6 @@ export const SCENARIOS: Record<string, Scenario> = {
 	stop_hunt: stopHunt,
 	table_stakes: tableStakes,
 	the_pit: thePit,
+	the_squeeze: theSqueeze,
 	sandbox
 };
