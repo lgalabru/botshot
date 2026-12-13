@@ -267,6 +267,12 @@ impl Stage {
     }
 
     fn finish(&mut self, ctx: &mut StageCtx) -> StageEnd {
+        // Orders that arrived with the last step are answered by the game (`closed`), not
+        // dropped.
+        self.now_ms = ctx.clock_ms();
+        for action in ctx.actions() {
+            self.act(ctx, action);
+        }
         self.ended = true;
         self.e.flush_rows();
         self.drain(ctx);
