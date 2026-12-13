@@ -125,7 +125,7 @@ impl Loader for Refusing {
     }
 
     fn load_reader(&self, bytes: &[u8], deadline: Duration) -> Result<Box<dyn Reader>, String> {
-        Runner::default().load_reader(bytes, deadline)
+        Runner::steady().load_reader(bytes, deadline)
     }
 
     fn qualify_reader(&self, _bytes: &[u8], _deadline: Duration) -> Result<String, String> {
@@ -152,13 +152,13 @@ impl Loader for WontLoad {
 
     fn load_reader(&self, bytes: &[u8], deadline: Duration) -> Result<Box<dyn Reader>, String> {
         if deadline == Duration::from_secs(5) {
-            return Runner::default().load_reader(bytes, deadline);
+            return Runner::steady().load_reader(bytes, deadline);
         }
         Err("out of memory".into())
     }
 
     fn qualify_reader(&self, bytes: &[u8], deadline: Duration) -> Result<String, String> {
-        Runner::default().qualify_reader(bytes, deadline)
+        Runner::steady().qualify_reader(bytes, deadline)
     }
 }
 
