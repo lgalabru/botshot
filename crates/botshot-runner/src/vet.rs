@@ -13,6 +13,8 @@ use tract_onnx::pb::{
     ValueInfoProto,
 };
 
+use botshot_proto::policy::Layout;
+
 use crate::LoadError;
 
 /// The ONNX operator-set versions accepted for the standard domain: the range the runtime is
@@ -35,27 +37,45 @@ pub(crate) struct Port {
     pub shape: [usize; 2],
 }
 
-pub(crate) const INPUTS: [Port; 2] = [
-    Port {
-        name: "observation",
-        shape: [1, botshot_proto::policy::TRADER_OBSERVATION_LEN],
-    },
-    Port {
-        name: "state",
-        shape: [1, botshot_proto::policy::TRADER_STATE_LEN],
-    },
-];
+/// `observation` and `state`, in that order.
+pub(crate) fn inputs(layout: &Layout) -> [Port; 2] {
+    [
+        Port {
+            name: "observation",
+            shape: [1, layout.observation],
+        },
+        Port {
+            name: "state",
+            shape: [1, layout.state],
+        },
+    ]
+}
 
-pub(crate) const OUTPUTS: [Port; 2] = [
-    Port {
-        name: "action",
-        shape: [1, 2],
-    },
-    Port {
-        name: "state_out",
-        shape: [1, botshot_proto::policy::TRADER_STATE_LEN],
-    },
-];
+/// `action` and `state_out`, in that order.
+pub(crate) fn outputs(layout: &Layout) -> [Port; 2] {
+    [
+        Port {
+            name: "action",
+            shape: [1, layout.action],
+        },
+        Port {
+            name: "state_out",
+            shape: [1, layout.state],
+        },
+    ]
+}
+
+/// A contract error, worded for the layout: the Trader's as it always was, any other by name.
+pub(crate) fn mismatch(layout: &Layout, detail: String) -> LoadError {
+    if *layout == Layout::TRADER {
+        LoadError::Contract(detail)
+    } else {
+        LoadError::Layout {
+            layout: layout.name,
+            detail,
+        }
+    }
+}
 
 /// Refuses what this runner does not run: a missing graph, an operator set outside [`OPSETS`],
 /// local functions, operators outside the standard domain, operators the runtime does not
@@ -227,7 +247,7 @@ fn sparse_self_contained(sparse: &SparseTensorProto) -> Result<(), LoadError> {
 /// Checks the declared inputs and outputs against the contract. Numeric dimensions must match;
 /// a symbolic or missing dimension is accepted because the runner fixes every input to its
 /// contract shape and checks the computed output shapes afterwards.
-pub(crate) fn contract(graph: &GraphProto) -> Result<(), LoadError> {
+pub(crate) fn contract(graph: &GraphProto, layout: &Layout) -> Result<(), LoadError> {
     // Older exporters list initializers among the inputs too. Those are weights, not inputs.
     let weights: HashSet<&str> = graph.initializer.iter().map(|t| t.name.as_str()).collect();
     let inputs: Vec<&ValueInfoProto> = graph
@@ -236,8 +256,8 @@ pub(crate) fn contract(graph: &GraphProto) -> Result<(), LoadError> {
         .filter(|input| !weights.contains(input.name.as_str()))
         .collect();
     let outputs: Vec<&ValueInfoProto> = graph.output.iter().collect();
-    ports("input", &inputs, &INPUTS, true)?;
-    ports("output", &outputs, &OUTPUTS, false)
+    ports("input", &inputs, &self::inputs(layout), true).map_err(|d| mismatch(layout, d))?;
+    ports("output", &outputs, &self::outputs(layout), false).map_err(|d| mismatch(layout, d))
 }
 
 fn ports(
@@ -245,7 +265,7 @@ fn ports(
     declared: &[&ValueInfoProto],
     expected: &[Port; 2],
     type_required: bool,
-) -> Result<(), LoadError> {
+) -> Result<(), String> {
     let names: Vec<&str> = declared.iter().map(|info| info.name.as_str()).collect();
     let wanted: Vec<&str> = expected.iter().map(|port| port.name).collect();
     let mut sorted_names = names.clone();
@@ -253,11 +273,11 @@ fn ports(
     let mut sorted_wanted = wanted.clone();
     sorted_wanted.sort_unstable();
     if sorted_names != sorted_wanted {
-        return Err(LoadError::Contract(format!(
+        return Err(format!(
             "the model's {direction}s are named [{}]; the contract needs exactly [{}]",
             quoted(&names),
             quoted(&wanted)
-        )));
+        ));
     }
     for port in expected {
         let info = declared
@@ -274,15 +294,15 @@ fn port_type(
     info: &ValueInfoProto,
     port: &Port,
     type_required: bool,
-) -> Result<(), LoadError> {
+) -> Result<(), String> {
     let tensor = match info.r#type.as_ref().and_then(|t| t.value.as_ref()) {
         Some(TypeValue::TensorType(tensor)) => tensor,
         None if type_required => {
-            return Err(LoadError::Contract(format!(
+            return Err(format!(
                 "{direction} `{}` is not declared as a tensor; it must be a float32 tensor of \
                  shape {:?}",
                 port.name, port.shape
-            )));
+            ));
         }
         // An output without a declared type is checked once the runtime has worked it out.
         None => return Ok(()),
@@ -290,11 +310,11 @@ fn port_type(
     let float = DataType::Float as i32;
     let undeclared = DataType::Undefined as i32;
     if tensor.elem_type != float && (type_required || tensor.elem_type != undeclared) {
-        return Err(LoadError::Contract(format!(
+        return Err(format!(
             "{direction} `{}` is {}; it must be float32 (ONNX FLOAT)",
             port.name,
             type_name(tensor.elem_type)
-        )));
+        ));
     }
     let Some(shape) = &tensor.shape else {
         return Ok(());
@@ -309,12 +329,12 @@ fn port_type(
                 Some(Dim::DimParam(_)) | None => true,
             });
     if !matches {
-        return Err(LoadError::Contract(format!(
+        return Err(format!(
             "{direction} `{}` has shape [{}]; it must be {:?}",
             port.name,
             shape_text(shape),
             port.shape
-        )));
+        ));
     }
     Ok(())
 }

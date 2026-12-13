@@ -37,7 +37,8 @@ pub mod ledger;
 pub use ctx::{ActResult, Actor, Flow, Host, Incoming, Spectator, StageCtx, StageSetup};
 pub use doc::{DocEventDraft, DocWriter, Viewer, Visibility};
 pub use game::{
-    EntryCheck, EntryDraft, Env, FileData, Game, Loader, Policy, SeatBrief, StageEnd, StageResult,
+    EntryCheck, EntryDraft, Env, FileData, Game, Layout, Loader, Policy, PolicyError, SeatBrief,
+    StageEnd, StageResult,
 };
 pub use rng::Rng;
 pub use settings::Read;

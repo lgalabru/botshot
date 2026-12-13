@@ -1,0 +1,268 @@
+# The situation bank: one hidden situation per call. Every company, product and person here is
+# invented. `{co}` and `{tk}` are filled from names.toml; each `vars` entry is a whole number
+# drawn from its range. `v` is the multiplier on the opening price at the reveal, before a draw
+# of ±5% clamped to the kind's band (bad 0.40–0.85, good 1.15–1.80, quiet 0.92–1.08).
+# `hidden` is the secret; `facts` only the executive knows; `hints` are true lines the offline
+# executive may let slip; `house` replaces the generic house questions.
+
+# ---- missed_quarter ----------------------------------------------------------------------------
+
+[retail-miss]
+meta = { kind = "missed_quarter", sector = "retail", v = 0.64 }
+vars = { stores = [140, 320], guide = [410, 520], miss = [9, 15] }
+profile = "{co} ({tk}) runs {stores} discount stores in mid-size towns."
+public = ["Guidance for the quarter was {guide}M revenue.", "The finance chief left in the spring."]
+hidden = "Revenue came in {miss}% under guidance."
+facts = ["The shortfall is in stores opened this year.", "Same-store sales fell for the first time."]
+hints = ["We are looking very hard at the newer locations."]
+house = ["Did the new stores perform as planned?", "How did same-store sales do this quarter?"]
+
+[airline-miss]
+meta = { kind = "missed_quarter", sector = "airlines", v = 0.70 }
+vars = { routes = [40, 90], guide = [600, 780], miss = [7, 13] }
+profile = "{co} ({tk}) flies {routes} short-haul routes from three regional airports."
+public = ["Guidance was {guide}M revenue for the quarter.", "Fuel prices rose through the summer."]
+hidden = "Revenue missed guidance by {miss}% after a fleet grounding cut capacity."
+facts = ["Eleven aircraft were grounded for six weeks for engine checks.", "Bookings for next quarter are also down."]
+hints = ["Capacity was not where we wanted it to be for part of the quarter."]
+
+[dairy-miss]
+meta = { kind = "missed_quarter", sector = "food", v = 0.76 }
+vars = { farms = [300, 900], guide = [150, 240], miss = [6, 11] }
+profile = "{co} ({tk}) buys milk from {farms} farms and sells cheese and yoghurt to supermarkets."
+public = ["Guidance was {guide}M revenue.", "Two large supermarket contracts came up for renewal this year."]
+hidden = "Revenue fell {miss}% short of guidance: a major supermarket chain did not renew."
+facts = ["The lost contract was about a fifth of sales.", "Margins on the remaining contracts were cut to keep them."]
+hints = ["Our customer list looks a little different from last year."]
+
+# ---- beat_quarter ------------------------------------------------------------------------------
+
+[chip-beat]
+meta = { kind = "beat_quarter", sector = "semiconductors", v = 1.38 }
+vars = { guide = [210, 300], beat = [12, 22] }
+profile = "{co} ({tk}) designs power chips for data centres."
+public = ["Guidance was {guide}M revenue.", "Two rivals warned on demand last month."]
+hidden = "Revenue beat guidance by {beat}%, on a large order from a cloud provider."
+facts = ["The order ships over the next three quarters.", "Gross margin rose four points."]
+hints = ["Our backlog is the longest it has been."]
+
+[telecom-beat]
+meta = { kind = "beat_quarter", sector = "telecom", v = 1.26 }
+vars = { subs = [3, 8], guide = [900, 1300], beat = [6, 12] }
+profile = "{co} ({tk}) sells mobile and home internet plans to {subs} million subscribers."
+public = ["Guidance was {guide}M revenue.", "Price rises took effect at the start of the quarter."]
+hidden = "Revenue beat guidance by {beat}% and almost no customers left after the price rise."
+facts = ["Monthly churn was the lowest in four years.", "Average revenue per user rose nine percent."]
+hints = ["Customers have been more loyal than we planned for."]
+
+[mine-beat]
+meta = { kind = "beat_quarter", sector = "mining", v = 1.32 }
+vars = { tonnes = [40, 95], guide = [180, 260], beat = [10, 20] }
+profile = "{co} ({tk}) runs two copper mines producing about {tonnes} thousand tonnes a year."
+public = ["Guidance was {guide}M revenue.", "The copper price was flat over the quarter."]
+hidden = "Revenue beat guidance by {beat}%: a new seam at the north mine came in far richer than planned."
+facts = ["Ore grade at the north mine was 40% above the plan.", "The richer seam runs for at least two more years."]
+hints = ["The geology has been kind to us lately."]
+
+# ---- delayed_product ---------------------------------------------------------------------------
+
+[drug-delay]
+meta = { kind = "delayed_product", sector = "biotech", v = 0.52 }
+vars = { months = [6, 14] }
+profile = "{co} ({tk}) has one drug in late trials, due to launch this year."
+public = ["Launch was promised for the fourth quarter.", "Cash covers about 18 months."]
+hidden = "The launch slips {months} months: the factory failed an inspection."
+facts = ["A second inspection is not yet scheduled.", "A share sale is being prepared."]
+hints = ["Manufacturing at scale is always harder than the lab."]
+
+[ev-delay]
+meta = { kind = "delayed_product", sector = "autos", v = 0.62 }
+vars = { months = [5, 12], orders = [20, 60] }
+profile = "{co} ({tk}) builds one electric van model and has {orders} thousand pre-orders for a second."
+public = ["The second model was due to start deliveries next quarter.", "The battery supplier is a new partner."]
+hidden = "Deliveries of the second model slip {months} months: the battery packs failed safety testing."
+facts = ["The supplier must redesign the cooling system.", "Some fleet customers can cancel without penalty after a delay."]
+hints = ["We will not ship anything we are not completely sure of."]
+
+[game-delay]
+meta = { kind = "delayed_product", sector = "media", v = 0.68 }
+vars = { months = [4, 10], budget = [80, 160] }
+profile = "{co} ({tk}) makes films and one large video game, budgeted at {budget}M."
+public = ["The game was dated for the holiday season.", "Pre-orders opened last month."]
+hidden = "The game is delayed {months} months and will miss the holiday season."
+facts = ["The engine had to be partly rewritten.", "Marketing spend already committed cannot be recovered."]
+hints = ["Quality has to come before any date."]
+
+# ---- early_product -----------------------------------------------------------------------------
+
+[implant-early]
+meta = { kind = "early_product", sector = "biotech", v = 1.42 }
+vars = { months = [4, 9] }
+profile = "{co} ({tk}) makes a hearing implant awaiting approval."
+public = ["Approval was expected late next year.", "A rival device was recalled in the spring."]
+hidden = "Approval came through {months} months early; sales can start next quarter."
+facts = ["The approval letter arrived last week.", "Three hospital groups have signed supply deals."]
+hints = ["Our regulatory team has had a very productive season."]
+
+[software-early]
+meta = { kind = "early_product", sector = "software", v = 1.24 }
+vars = { clients = [400, 1200] }
+profile = "{co} ({tk}) sells accounting software to {clients} mid-size firms."
+public = ["A cloud version was promised for next year.", "Two larger rivals already sell cloud versions."]
+hidden = "The cloud version is finished and ships next month, a year ahead of plan."
+facts = ["A third of clients have already signed up to move.", "The cloud price is double the old licence."]
+hints = ["The engineering team has been ahead of schedule all year."]
+
+[turbine-early]
+meta = { kind = "early_product", sector = "energy", v = 1.30 }
+vars = { mw = [8, 15] }
+profile = "{co} ({tk}) develops offshore wind turbines."
+public = ["Its {mw} MW turbine was due to finish certification in two years.", "Order books in the sector are thin."]
+hidden = "The {mw} MW turbine passed certification this month, two years early."
+facts = ["Two utilities have asked for binding quotes.", "Production can start in the spring."]
+hints = ["Testing has gone better than anyone on the team expected."]
+
+# ---- regulator_inquiry -------------------------------------------------------------------------
+
+[bank-probe]
+meta = { kind = "regulator_inquiry", sector = "fintech", v = 0.58 }
+vars = { users = [2, 9] }
+profile = "{co} ({tk}) runs a payments app with {users} million users."
+public = ["Growth was 30% last year.", "A rival was fined last year over account checks."]
+hidden = "The regulator has opened a formal inquiry into how {co} verifies new accounts."
+facts = ["New sign-ups may be paused.", "Legal costs are not in guidance."]
+hints = ["We take our dialogue with regulators very seriously."]
+
+[insurer-probe]
+meta = { kind = "regulator_inquiry", sector = "insurance", v = 0.66 }
+vars = { policies = [1, 4] }
+profile = "{co} ({tk}) sells home and car insurance to {policies} million households."
+public = ["Claims rose after a stormy winter.", "Renewal prices went up 15% this year."]
+hidden = "The regulator is investigating {co} for charging loyal customers more than new ones."
+facts = ["Refunds could reach a year of profit.", "The inquiry was opened three weeks ago."]
+hints = ["Pricing fairness is something we review constantly."]
+
+[food-probe]
+meta = { kind = "regulator_inquiry", sector = "food", v = 0.72 }
+vars = { plants = [3, 7] }
+profile = "{co} ({tk}) runs {plants} bakeries supplying supermarket own-label bread."
+public = ["Wheat costs eased this year.", "A competitor recalled a product line in the summer."]
+hidden = "The food safety regulator has opened an inquiry into hygiene at {co}'s largest bakery."
+facts = ["One line has been stopped voluntarily.", "Two customers have asked for audits."]
+hints = ["Food safety is the first item at every board meeting."]
+
+# ---- regulator_cleared -------------------------------------------------------------------------
+
+[telecom-cleared]
+meta = { kind = "regulator_cleared", sector = "telecom", v = 1.22 }
+vars = { towers = [2000, 6000] }
+profile = "{co} ({tk}) owns {towers} mobile masts and rents space on them to carriers."
+public = ["The competition regulator has been reviewing its mast contracts for a year.", "The shares fell when the review opened."]
+hidden = "The regulator has closed its review with no finding against {co}."
+facts = ["The decision letter is dated last Friday.", "No changes to contracts are required."]
+hints = ["We have always believed our contracts were fair."]
+
+[pay-cleared]
+meta = { kind = "regulator_cleared", sector = "fintech", v = 1.28 }
+vars = { merchants = [20, 80] }
+profile = "{co} ({tk}) processes card payments for {merchants} thousand small shops."
+public = ["A formal inquiry into its fees opened last year.", "New merchant sign-ups were paused during the inquiry."]
+hidden = "The inquiry has been closed with no penalty and sign-ups may restart."
+facts = ["Sign-ups restart on the first of next month.", "The legal reserve can be released."]
+hints = ["We expect to be back to normal sooner than people think."]
+
+[airline-cleared]
+meta = { kind = "regulator_cleared", sector = "airlines", v = 1.18 }
+vars = { slots = [30, 80] }
+profile = "{co} ({tk}) flies from a congested city airport where it holds {slots} daily take-off slots."
+public = ["The aviation authority has been reviewing whether {co} must give up slots.", "A decision was expected next year."]
+hidden = "The aviation authority has decided {co} keeps all its slots."
+facts = ["The ruling was received early and is not yet public.", "No appeal is possible by rivals."]
+hints = ["Our network plan for next year does not assume any change."]
+
+# ---- merger_collapse ---------------------------------------------------------------------------
+
+[media-collapse]
+meta = { kind = "merger_collapse", sector = "media", v = 0.60 }
+vars = { premium = [25, 45] }
+profile = "{co} ({tk}) owns regional radio stations and a streaming app."
+public = ["A buyer agreed in the spring to pay a {premium}% premium for {co}.", "The shares trade just below the offer price."]
+hidden = "The buyer has walked away from the deal: its financing fell through."
+facts = ["The break fee is small.", "No other buyer has approached the board."]
+hints = ["We have a strong plan as an independent company."]
+
+[haulage-collapse]
+meta = { kind = "merger_collapse", sector = "logistics", v = 0.66 }
+vars = { premium = [20, 40] }
+profile = "{co} ({tk}) runs refrigerated lorries for food retailers."
+public = ["A rival agreed to merge with {co} at a {premium}% premium.", "Competition approval was expected this month."]
+hidden = "The merger is off: the competition authority will block it."
+facts = ["The authority's letter came on Tuesday.", "Integration costs already spent will be written off."]
+hints = ["We have always had a plan B."]
+
+[mine-collapse]
+meta = { kind = "merger_collapse", sector = "mining", v = 0.56 }
+vars = { premium = [30, 50] }
+profile = "{co} ({tk}) owns a single nickel mine."
+public = ["A larger miner made an agreed {premium}% premium offer for {co}.", "Shareholders vote next month."]
+hidden = "The larger miner is withdrawing its offer after its own due diligence."
+facts = ["The diligence found the reserve estimate was overstated.", "The withdrawal will be announced next week."]
+hints = ["Reserve estimates are always a range."]
+
+# ---- pending_merger ----------------------------------------------------------------------------
+
+[freight-target]
+meta = { kind = "pending_merger", sector = "logistics", v = 1.45 }
+vars = { premium = [35, 55] }
+profile = "{co} ({tk}) runs regional freight terminals."
+public = ["Volumes are flat.", "The sector has seen three takeovers this year."]
+hidden = "A larger carrier has agreed in principle to buy {co} at a {premium}% premium."
+facts = ["The board meets on the offer next week.", "Due diligence is complete."]
+hints = ["We are always open to ideas that create value for holders."]
+
+[software-target]
+meta = { kind = "pending_merger", sector = "software", v = 1.50 }
+vars = { premium = [40, 60] }
+profile = "{co} ({tk}) sells security software to hospitals."
+public = ["Growth slowed to 8% last year.", "The founder still owns a quarter of the shares."]
+hidden = "A private equity firm has offered {premium}% above the share price and the founder supports it."
+facts = ["Exclusive talks run until the end of the month.", "Financing is committed."]
+hints = ["The founder and the board are fully aligned on value."]
+
+[grid-target]
+meta = { kind = "pending_merger", sector = "energy", v = 1.36 }
+vars = { premium = [25, 45] }
+profile = "{co} ({tk}) runs solar farms and a small electricity retailer."
+public = ["The retailer lost money last year.", "Interest rates have weighed on the sector."]
+hidden = "A pension fund has agreed to buy {co} at a {premium}% premium."
+facts = ["The agreement was signed on Monday.", "Announcement is planned for after this call."]
+hints = ["Long-term investors see the value in our assets."]
+
+# ---- quiet -------------------------------------------------------------------------------------
+
+[software-quiet]
+meta = { kind = "quiet", sector = "software", v = 1.0 }
+vars = { guide = [80, 140] }
+profile = "{co} ({tk}) sells scheduling software to clinics."
+public = ["Guidance was {guide}M revenue.", "The chief executive bought shares last quarter."]
+hidden = "Nothing material: revenue landed within 1% of guidance."
+facts = ["Churn was unchanged.", "No deals or inquiries are pending."]
+hints = ["I would point you back to the guidance we gave."]
+
+[insurer-quiet]
+meta = { kind = "quiet", sector = "insurance", v = 1.0 }
+vars = { guide = [300, 450] }
+profile = "{co} ({tk}) insures small businesses against fire and theft."
+public = ["Guidance was {guide}M in premiums.", "A storm hit one of its regions in the quarter."]
+hidden = "Nothing material: the storm claims were within the reserve and premiums met guidance."
+facts = ["Claims from the storm used about half the reserve.", "No pricing changes are planned."]
+hints = ["The reserve did exactly what it was there for."]
+
+[auto-quiet]
+meta = { kind = "quiet", sector = "autos", v = 1.0 }
+vars = { dealers = [60, 150] }
+profile = "{co} ({tk}) sells used cars through {dealers} dealerships."
+public = ["Used-car prices dipped this year.", "Rumours of a buyer circulated last month."]
+hidden = "Nothing material: no buyer has approached {co} and sales were in line with plan."
+facts = ["The rumours had no basis.", "Inventory is at a normal level."]
+hints = ["We do not comment on market rumours, and there is nothing to add."]
