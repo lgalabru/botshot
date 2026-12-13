@@ -190,6 +190,13 @@ export const admin = {
 		}),
 	removeEntryFile: (key: string | null, id: string, seat: string, slot: string) =>
 		request<ModuleEntry>(`${adminPath(id)}/seats/${enc(seat)}/entry/files/${enc(slot)}`, { method: 'DELETE', token: key }),
+	/** A file for a seat's live slot while a stage runs (docs/platform.md, section 5). */
+	upload: (key: string | null, id: string, seat: string, slot: string, file: File) =>
+		request<ActResponse>(`${adminPath(id)}/seats/${enc(seat)}/uploads/${enc(slot)}${fileQuery(file)}`, {
+			method: 'PUT',
+			token: key,
+			raw: file
+		}),
 	/** The replay at the admin tier. */
 	replay: async (key: string | null, id: string, signal?: AbortSignal): Promise<string> =>
 		(await send(`${adminPath(id)}/replay`, { token: key, signal, headers: { Accept: 'application/x-ndjson' } })).text(),
@@ -232,6 +239,17 @@ export async function act(matchId: string, action: GameAction, token: string | n
 		method: 'POST',
 		token,
 		body: { action } satisfies ActRequest
+	});
+	return response?.result ?? null;
+}
+
+/** Sends a file to the seat's live slot while a stage runs; the game's answer comes back like an
+ *  action's (docs/platform.md, section 5). */
+export async function uploadLive(matchId: string, slot: string, file: File, token: string | null): Promise<Json> {
+	const response = await request<ActResponse>(`/api/matches/${enc(matchId)}/uploads/${enc(slot)}${fileQuery(file)}`, {
+		method: 'PUT',
+		token,
+		raw: file
 	});
 	return response?.result ?? null;
 }

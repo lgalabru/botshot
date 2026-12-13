@@ -14,6 +14,7 @@ import type {
 	ModuleEntryRequest
 } from '../api/types.ts';
 import type { FeedState } from '../feed/reducer.ts';
+import type { Upload } from './act.ts';
 
 /** Who is looking. */
 export interface Viewer {
@@ -29,6 +30,9 @@ export interface LiveProps {
 	/** Sends an action as the viewer. Never rejects: a refusal is shown as a toast and resolves
 	 *  to null. Disabled (resolves to null at once) while `replay` is true. */
 	act: (action: GameAction) => Promise<Json>;
+	/** Sends a file to a live slot as the viewer (a seat, or an organizer naming the seat). Absent
+	 *  where nobody can upload; refuses during a replay. */
+	upload?: Upload;
 	/** True while a replay is playing: draw no action controls. */
 	replay: boolean;
 	// --- Beyond the contract's minimum, for convenience ---

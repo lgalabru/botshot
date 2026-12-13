@@ -15,6 +15,7 @@ import GenericResults from './generic/GenericResults.svelte';
 import { gameMeta } from './meta.ts';
 import { resolveUi, type Parts, type Resolved } from './resolve.ts';
 import sandbox from './sandbox/index.ts';
+import secretIngredient from './secret_ingredient/index.ts';
 import tableStakes from './table_stakes/index.ts';
 import thePit from './the_pit/index.ts';
 import theSqueeze from './the_squeeze/index.ts';
@@ -30,7 +31,8 @@ export const REGISTRY: Partial<Record<GameId, GameUi>> = {
 	earnings_call: earningsCall,
 	table_stakes: tableStakes,
 	the_pit: thePit,
-	the_squeeze: theSqueeze
+	the_squeeze: theSqueeze,
+	secret_ingredient: secretIngredient
 };
 
 type AnyComponent = GameUi['Live'] | NonNullable<GameUi['Entry']> | NonNullable<GameUi['Results']> | NonNullable<GameUi['Lobby']>;
