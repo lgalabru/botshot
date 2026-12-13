@@ -200,3 +200,4 @@ first two games are in the
 | Table Stakes | [table-stakes.md](table-stakes.md) |
 | The Pit | [the-pit.md](the-pit.md) |
 | Pick-Off | [pick-off.md](pick-off.md) |
+| The Squeeze | [the-squeeze.md](the-squeeze.md) |
