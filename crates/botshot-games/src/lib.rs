@@ -15,6 +15,7 @@ pub mod last_call;
 pub mod sandbox;
 pub mod table_stakes;
 pub mod the_pit;
+pub mod the_squeeze;
 
 /// Every module game this build has. The server registers exactly these.
 // One line per game, each behind its feature, so a build without any is still valid.
@@ -27,6 +28,7 @@ pub fn games() -> Vec<Arc<dyn Game>> {
     games.push(Arc::new(last_call::LastCall::default()));
     games.push(Arc::new(table_stakes::TableStakes));
     games.push(Arc::new(the_pit::ThePit));
+    games.push(Arc::new(the_squeeze::TheSqueeze));
     #[cfg(feature = "sandbox")]
     games.push(Arc::new(sandbox::CoinToss));
     games
