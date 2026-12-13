@@ -123,6 +123,20 @@
 		--edge: var(--up);
 		--ink: #fff;
 	}
+	.alert {
+		--band: color-mix(in srgb, #f2b43c 90%, #000);
+		--edge: #ffe2a3;
+		--ink: #1a1200;
+	}
+	/* A loss that does not end the seat's game: red like an elimination, the avatar in colour. */
+	.hit {
+		--band: color-mix(in srgb, #5c1016 94%, transparent);
+		--edge: var(--bad);
+		--ink: #fff;
+	}
+	.hit .title {
+		color: #ff9a92;
+	}
 	.news {
 		--band: color-mix(in srgb, var(--surface-3) 95%, transparent);
 		--edge: var(--info);
