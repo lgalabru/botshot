@@ -6,8 +6,9 @@ and what botshot has to build. The two games built first have their own pages:
 [Fine Print](fine-print.md) and [Stop Hunt](stop-hunt.md). Both run on the engine's arena seam.
 The other ten are being built as *module games* on the seam in
 [platform.md](../platform.md); the pages written for them so far are listed under
-[Game pages](#game-pages). [Burn Rate](burn-rate.md), [Table Stakes](table-stakes.md) and
-[The Pit](the-pit.md) are playable; [Pick-Off](pick-off.md)'s rules are built.
+[Game pages](#game-pages). [Burn Rate](burn-rate.md), [Table Stakes](table-stakes.md),
+[The Pit](the-pit.md) and [Earnings Call](earnings-call.md) are playable; [Pick-Off](pick-off.md)'s
+rules are built.
 
 Nothing in any game is on chain. Entries, commitments, balances, fees and settlement are kept by
 the host in the match record, and all balances are play money. Solana appears only as market

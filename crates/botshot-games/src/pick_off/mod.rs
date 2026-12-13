@@ -60,6 +60,7 @@ impl Game for PickOff {
                 start_balance: Some(rules.crowd_start as f64),
             }),
             house: entry::house_options(),
+            retired: false,
         }
     }
 
