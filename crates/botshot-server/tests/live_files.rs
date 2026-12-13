@@ -60,6 +60,7 @@ impl Game for Inbox {
             }),
             crowd: None,
             house: Vec::new(),
+            retired: false,
         }
     }
 

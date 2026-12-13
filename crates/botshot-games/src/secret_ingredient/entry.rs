@@ -18,6 +18,7 @@ pub(crate) fn spec() -> EntrySpec {
             help: "One line for the commentators. Public at once.".into(),
             max_bytes: 160,
             placeholder: "Ridge on feeds, then a pit stop".into(),
+            house_text: None,
         }),
         options: Vec::new(),
         files: vec![FileSlot {

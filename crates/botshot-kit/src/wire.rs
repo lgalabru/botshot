@@ -37,12 +37,14 @@ pub enum GameId {
     EarningsCall,
     TableStakes,
     LastCall,
+    /// Fine Print's full version, a module game beside the first one's arena game.
+    FinePrintShared,
     /// The reference module game. Compiled into the server only with its `sandbox` feature.
     Sandbox,
 }
 
 impl GameId {
-    pub const ALL: [GameId; 13] = [
+    pub const ALL: [GameId; 14] = [
         Self::TheSqueeze,
         Self::StopHunt,
         Self::PickOff,
@@ -55,6 +57,7 @@ impl GameId {
         Self::EarningsCall,
         Self::TableStakes,
         Self::LastCall,
+        Self::FinePrintShared,
         Self::Sandbox,
     ];
 
@@ -73,15 +76,29 @@ impl GameId {
             Self::EarningsCall => "earnings_call",
             Self::TableStakes => "table_stakes",
             Self::LastCall => "last_call",
+            Self::FinePrintShared => "fine_print_shared",
             Self::Sandbox => "sandbox",
         }
     }
 
-    /// Its number in `Games.md`; 0 for `sandbox`, which is not one of the twelve.
+    /// Its number in `Games.md`; 0 for `sandbox`, which is not one of the twelve. Written out
+    /// per id because a format can have two ids: a later version beside a first one that keeps
+    /// its recorded matches (`fine_print` and `fine_print_shared` are both 7).
     pub fn number(self) -> u32 {
         match self {
+            Self::TheSqueeze => 1,
+            Self::StopHunt => 2,
+            Self::PickOff => 3,
+            Self::ThePit => 4,
+            Self::SecretIngredient => 5,
+            Self::PaperTrail => 6,
+            Self::FinePrint | Self::FinePrintShared => 7,
+            Self::TheDesk => 8,
+            Self::BurnRate => 9,
+            Self::EarningsCall => 10,
+            Self::TableStakes => 11,
+            Self::LastCall => 12,
             Self::Sandbox => 0,
-            other => Self::ALL.iter().position(|id| *id == other).unwrap_or(0) as u32 + 1,
         }
     }
 }
@@ -171,6 +188,12 @@ pub struct GameInfo {
     pub crowd: Option<CrowdSpec>,
     /// Built-in entries an organizer can seat.
     pub house: Vec<HouseOption>,
+    /// A version kept so its recorded matches still load and replay, and so tests and old
+    /// scenarios can still create matches of it, but no longer offered when an organizer
+    /// creates a match: a later version under another id with the same number replaces it.
+    /// Missing means false.
+    #[serde(default)]
+    pub retired: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -222,6 +245,11 @@ pub struct TextSpec {
     pub help: String,
     pub max_bytes: u32,
     pub placeholder: String,
+    /// The fixed text the game wraps around every entry (the instructions every seat's model
+    /// gets before the entry), shown in the catalog, above the entry box and in the lobby.
+    /// `None` when the game publishes none. Missing means `None`.
+    #[serde(default)]
+    pub house_text: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -426,12 +454,68 @@ mod tests {
         assert_eq!(GameId::TheSqueeze.number(), 1);
         assert_eq!(GameId::StopHunt.number(), 2);
         assert_eq!(GameId::FinePrint.number(), 7);
+        assert_eq!(GameId::FinePrintShared.number(), 7);
+        assert_eq!(GameId::TheDesk.number(), 8);
         assert_eq!(GameId::LastCall.number(), 12);
         assert_eq!(GameId::Sandbox.number(), 0);
         assert_eq!(
             serde_json::to_value(EntryKind::None).unwrap(),
             json!("none")
         );
+    }
+
+    #[test]
+    fn every_format_has_an_id_and_two_ids_may_share_a_number() {
+        for number in 1..=12 {
+            assert!(
+                GameId::ALL.iter().any(|id| id.number() == number),
+                "{number}"
+            );
+        }
+        let sevens: Vec<_> = GameId::ALL.iter().filter(|id| id.number() == 7).collect();
+        assert_eq!(sevens, [&GameId::FinePrint, &GameId::FinePrintShared]);
+    }
+
+    #[test]
+    fn a_catalog_entry_without_retired_is_not_retired() {
+        let info = GameInfo {
+            id: GameId::FinePrint,
+            name: "n".into(),
+            summary: String::new(),
+            stage_label: "Heat".into(),
+            entry_kind: EntryKind::Prompt,
+            settings: Vec::new(),
+            presets: Vec::new(),
+            engine: Engine::Arena,
+            number: 7,
+            tagline: String::new(),
+            seats: SeatRange { min: 2, max: 4 },
+            entry: None,
+            crowd: None,
+            house: Vec::new(),
+            retired: true,
+        };
+        let mut value = serde_json::to_value(&info).unwrap();
+        assert_eq!(value["retired"], json!(true));
+        value.as_object_mut().unwrap().remove("retired");
+        let read: GameInfo = serde_json::from_value(value).unwrap();
+        assert!(!read.retired);
+    }
+
+    #[test]
+    fn house_text_is_published_and_missing_means_none() {
+        let spec = TextSpec {
+            label: "Prompt".into(),
+            help: String::new(),
+            max_bytes: 1024,
+            placeholder: String::new(),
+            house_text: Some("You trade one account.".into()),
+        };
+        let mut value = serde_json::to_value(&spec).unwrap();
+        assert_eq!(value["house_text"], json!("You trade one account."));
+        value.as_object_mut().unwrap().remove("house_text");
+        let read: TextSpec = serde_json::from_value(value).unwrap();
+        assert_eq!(read.house_text, None);
     }
 
     #[test]

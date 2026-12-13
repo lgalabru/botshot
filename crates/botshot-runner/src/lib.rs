@@ -21,6 +21,10 @@
 //!   dimension declared with a symbol (a dynamic batch axis) is accepted: the runner fixes the
 //!   inputs to the contract's shapes, then checks the output shapes the graph actually computes.
 //!
+//! Those are the Trader's shapes, [`Layout::TRADER`]. A module game whose models read something
+//! else names its own [`Layout`] and loads with [`load_layout`] and [`qualify_layout`]: the same
+//! tensor names and every rule above, with that layout's lengths, called as an [`OnnxModel`].
+//!
 //! # How a call works
 //!
 //! [`OnnxTrader::decide`] runs the graph on the observation and the state the runner holds.
@@ -46,9 +50,8 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use botshot_proto::policy::{
-    PolicyError, TRADER_OBSERVATION_LEN, TRADER_STATE_LEN, TraderAction, TraderPolicy,
-};
+pub use botshot_proto::policy::Layout;
+use botshot_proto::policy::{PolicyError, TRADER_OBSERVATION_LEN, TraderAction, TraderPolicy};
 use tract_onnx::data_resolver::ModelDataResolver;
 use tract_onnx::pb::ModelProto;
 use tract_onnx::prelude::*;
@@ -64,35 +67,42 @@ pub const MAX_MODEL_BYTES: usize = 8 << 20;
 
 type Plan = Arc<TypedRunnableModel>;
 
-/// A loaded model, ready to play one world.
-pub struct OnnxTrader {
+/// A loaded model of any [`Layout`]: called once a step as a pure function, its state kept here.
+pub struct OnnxModel {
     plan: Plan,
+    layout: Layout,
     deadline: Duration,
-    state: [f32; TRADER_STATE_LEN],
+    state: Vec<f32>,
 }
 
-impl TraderPolicy for OnnxTrader {
-    fn decide(
-        &mut self,
-        observation: &[f32; TRADER_OBSERVATION_LEN],
-    ) -> Result<TraderAction, PolicyError> {
-        self.decide_timed(observation).0
+impl OnnxModel {
+    pub fn layout(&self) -> &Layout {
+        &self.layout
     }
 
-    fn reset(&mut self) {
-        self.state = [0.0; TRADER_STATE_LEN];
+    /// One call: the observation in, the action out, the state carried to the next call.
+    pub fn call(&mut self, observation: &[f32]) -> Result<Vec<f32>, PolicyError> {
+        self.call_timed(observation).0
     }
-}
 
-impl OnnxTrader {
-    /// [`TraderPolicy::decide`], also returning how long the call took by the same clock the
+    /// Sets the state to zeros.
+    pub fn reset(&mut self) {
+        self.state.iter_mut().for_each(|v| *v = 0.0);
+    }
+
+    /// [`OnnxModel::call`], also returning how long the call took by the same clock the
     /// deadline is judged on.
-    fn decide_timed(
-        &mut self,
-        observation: &[f32; TRADER_OBSERVATION_LEN],
-    ) -> (Result<TraderAction, PolicyError>, Duration) {
+    pub fn call_timed(&mut self, observation: &[f32]) -> (Result<Vec<f32>, PolicyError>, Duration) {
+        if observation.len() != self.layout.observation {
+            let error = PolicyError::Failed(format!(
+                "this model takes {} numbers, not {}",
+                self.layout.observation,
+                observation.len()
+            ));
+            return (Err(error), Duration::ZERO);
+        }
         let started = Instant::now();
-        let answer = call(&self.plan, observation, &self.state);
+        let answer = call(&self.plan, &self.layout, observation, &self.state);
         let took = started.elapsed();
         // On time means strictly inside the deadline, so a zero deadline is always late.
         if took >= self.deadline {
@@ -101,7 +111,11 @@ impl OnnxTrader {
         }
         let result = answer.and_then(|(action, state)| {
             if let Some(index) = action.iter().position(|v| !v.is_finite()) {
-                let field = ["target", "urgency"][index];
+                let field = if self.layout == Layout::TRADER {
+                    ["target", "urgency"][index].to_string()
+                } else {
+                    format!("action[{index}]")
+                };
                 return Err(PolicyError::Invalid(format!(
                     "{field} is {}, not a finite number",
                     action[index]
@@ -114,10 +128,38 @@ impl OnnxTrader {
                 )));
             }
             self.state = state;
-            Ok(TraderAction {
-                target: f64::from(action[0]).clamp(-1.0, 1.0),
-                urgency: f64::from(action[1]).clamp(0.0, 1.0),
-            })
+            Ok(action)
+        });
+        (result, took)
+    }
+}
+
+/// A loaded Trader, ready to play one world.
+pub struct OnnxTrader(OnnxModel);
+
+impl TraderPolicy for OnnxTrader {
+    fn decide(
+        &mut self,
+        observation: &[f32; TRADER_OBSERVATION_LEN],
+    ) -> Result<TraderAction, PolicyError> {
+        self.decide_timed(observation).0
+    }
+
+    fn reset(&mut self) {
+        self.0.reset();
+    }
+}
+
+impl OnnxTrader {
+    /// [`TraderPolicy::decide`], also returning how long the call took.
+    fn decide_timed(
+        &mut self,
+        observation: &[f32; TRADER_OBSERVATION_LEN],
+    ) -> (Result<TraderAction, PolicyError>, Duration) {
+        let (result, took) = self.0.call_timed(observation);
+        let result = result.map(|action| TraderAction {
+            target: f64::from(action[0]).clamp(-1.0, 1.0),
+            urgency: f64::from(action[1]).clamp(0.0, 1.0),
         });
         (result, took)
     }
@@ -133,8 +175,14 @@ pub enum LoadError {
     /// Not an ONNX graph this runner can read: not ONNX at all, an operator set or operator it
     /// does not run, or weights kept outside the file.
     NotAModel(String),
-    /// A readable graph whose tensors do not match the published contract.
+    /// A readable graph whose tensors do not match the Trader contract.
     Contract(String),
+    /// A readable graph whose tensors do not match the layout it was loaded for, or a layout
+    /// that is not one ([`Layout::is_valid`]).
+    Layout {
+        layout: &'static str,
+        detail: String,
+    },
     /// It loaded but could not be run, or, in [`qualify`], a call gave no valid action in time.
     Failed(String),
 }
@@ -147,6 +195,9 @@ impl std::fmt::Display for LoadError {
             }
             Self::NotAModel(detail) => write!(f, "not a readable ONNX model: {detail}"),
             Self::Contract(detail) => write!(f, "does not match the Trader contract: {detail}"),
+            Self::Layout { layout, detail } => {
+                write!(f, "does not match the {layout} contract: {detail}")
+            }
             Self::Failed(detail) => write!(f, "the model could not be run: {detail}"),
         }
     }
@@ -162,8 +213,26 @@ pub struct Qualified {
     pub mean: Duration,
 }
 
-/// Loads a model. `deadline` is the time each later call to `decide` is allowed.
+/// Loads a Trader. `deadline` is the time each later call to `decide` is allowed.
 pub fn load(bytes: &[u8], deadline: Duration) -> Result<OnnxTrader, LoadError> {
+    load_layout(bytes, &Layout::TRADER, deadline).map(OnnxTrader)
+}
+
+/// Loads a model of any layout. `deadline` is the time each later call is allowed.
+pub fn load_layout(
+    bytes: &[u8],
+    layout: &Layout,
+    deadline: Duration,
+) -> Result<OnnxModel, LoadError> {
+    if !layout.is_valid() {
+        return Err(LoadError::Layout {
+            layout: layout.name,
+            detail: format!(
+                "every length must be from 1 to {}",
+                botshot_proto::policy::MAX_LAYOUT_LEN
+            ),
+        });
+    }
     if bytes.len() > MAX_MODEL_BYTES {
         return Err(LoadError::TooLarge {
             bytes: bytes.len(),
@@ -176,40 +245,62 @@ pub fn load(bytes: &[u8], deadline: Duration) -> Result<OnnxTrader, LoadError> {
         .map_err(|e| LoadError::NotAModel(format!("the bytes are not an ONNX file ({e})")))?;
     let implemented: HashSet<&str> = framework.op_register.0.keys().map(String::as_str).collect();
     vet::format(&proto, &implemented)?;
-    vet::contract(proto.graph.as_ref().expect("vet::format checked the graph"))?;
+    vet::contract(
+        proto.graph.as_ref().expect("vet::format checked the graph"),
+        layout,
+    )?;
 
     // tract has panicking paths for inputs it does not expect. A file is untrusted input, so a
     // panic while preparing it is a refusal, not a crash of the server.
-    let plan =
-        catch_unwind(AssertUnwindSafe(|| prepare(&framework, &proto))).unwrap_or_else(|panic| {
+    let plan = catch_unwind(AssertUnwindSafe(|| prepare(&framework, &proto, layout)))
+        .unwrap_or_else(|panic| {
             Err(LoadError::Failed(format!(
                 "the runtime stopped while preparing the model: {}",
                 panic_text(&panic)
             )))
         })?;
-    Ok(OnnxTrader {
+    Ok(OnnxModel {
         plan,
+        layout: *layout,
         deadline,
-        state: [0.0; TRADER_STATE_LEN],
+        state: vec![0.0; layout.state],
     })
 }
 
-/// Loads a model and runs it over a fixed set of observations: it must match the contract,
+/// Loads a Trader and runs it over a fixed set of observations: it must match the contract,
 /// give valid actions and answer every call inside `deadline`.
 ///
 /// The set is the same for every model and every run: two legs of 150 steps that cover the
 /// range of every observation field, with the state reset before each leg as in a match.
 pub fn qualify(bytes: &[u8], deadline: Duration) -> Result<Qualified, LoadError> {
-    let mut trader = load(bytes, deadline)?;
-    let legs = sweep::legs();
+    qualify_layout(bytes, &Layout::TRADER, deadline)
+}
+
+/// [`qualify`] for a model of any layout. The Trader is asked the Trader's questions; any other
+/// layout a fixed set of the same size that knows nothing of what the fields mean: every value
+/// from −1 to 1, zeros, and a shock of ±3 on every field every 37th call.
+pub fn qualify_layout(
+    bytes: &[u8],
+    layout: &Layout,
+    deadline: Duration,
+) -> Result<Qualified, LoadError> {
+    let mut model = load_layout(bytes, layout, deadline)?;
+    let legs = if *layout == Layout::TRADER {
+        sweep::legs()
+            .into_iter()
+            .map(|leg| leg.into_iter().map(|o| o.to_vec()).collect())
+            .collect()
+    } else {
+        sweep::generic_legs(layout.observation)
+    };
     let total = legs.iter().map(Vec::len).sum::<usize>();
     let mut calls = 0u32;
     let mut slowest = Duration::ZERO;
     let mut spent = Duration::ZERO;
     for leg in &legs {
-        trader.reset();
+        model.reset();
         for observation in leg {
-            let (result, took) = trader.decide_timed(observation);
+            let (result, took) = model.call_timed(observation);
             calls += 1;
             if let Err(error) = result {
                 return Err(LoadError::Failed(format!(
@@ -301,18 +392,24 @@ impl ModelDataResolver for NoExternalData {
 
 /// Builds the runnable plan from a vetted proto, pinned to the contract's input shapes, and
 /// checks what it computes.
-fn prepare(framework: &tract_onnx::Onnx, proto: &ModelProto) -> Result<Plan, LoadError> {
+fn prepare(
+    framework: &tract_onnx::Onnx,
+    proto: &ModelProto,
+    layout: &Layout,
+) -> Result<Plan, LoadError> {
+    let inputs = vet::inputs(layout);
+    let outputs = vet::outputs(layout);
     let mut model = framework
         .model_for_proto_model(proto)
         .map_err(|e| LoadError::NotAModel(error_text(&e)))?;
     let unreadable = |e: TractError| LoadError::Failed(error_text(&e));
     model
-        .set_input_names(vet::INPUTS.iter().map(|port| port.name))
+        .set_input_names(inputs.iter().map(|port| port.name))
         .map_err(unreadable)?;
     model
-        .select_outputs_by_name(vet::OUTPUTS.iter().map(|port| port.name))
+        .select_outputs_by_name(outputs.iter().map(|port| port.name))
         .map_err(unreadable)?;
-    for (index, port) in vet::INPUTS.iter().enumerate() {
+    for (index, port) in inputs.iter().enumerate() {
         model
             .set_input_fact(index, f32::fact(port.shape).into())
             .map_err(unreadable)?;
@@ -324,13 +421,16 @@ fn prepare(framework: &tract_onnx::Onnx, proto: &ModelProto) -> Result<Plan, Loa
             error_text(&e)
         ))
     })?;
-    for (index, port) in vet::OUTPUTS.iter().enumerate() {
+    for (index, port) in outputs.iter().enumerate() {
         let fact = model.output_fact(index).map_err(unreadable)?;
         if fact.datum_type != f32::datum_type() || fact.shape.as_concrete() != Some(&port.shape) {
-            return Err(LoadError::Contract(format!(
-                "output `{}` comes out as {:?} of shape {:?}; it must be float32 of shape {:?}",
-                port.name, fact.datum_type, fact.shape, port.shape
-            )));
+            return Err(vet::mismatch(
+                layout,
+                format!(
+                    "output `{}` comes out as {:?} of shape {:?}; it must be float32 of shape {:?}",
+                    port.name, fact.datum_type, fact.shape, port.shape
+                ),
+            ));
         }
     }
     let plan = model
@@ -341,8 +441,9 @@ fn prepare(framework: &tract_onnx::Onnx, proto: &ModelProto) -> Result<Plan, Loa
     // One call on zeros proves the plan runs and gives the shapes it promised.
     call(
         &plan,
-        &[0.0; TRADER_OBSERVATION_LEN],
-        &[0.0; TRADER_STATE_LEN],
+        layout,
+        &vec![0.0; layout.observation],
+        &vec![0.0; layout.state],
     )
     .map_err(|e| LoadError::Failed(format!("a first call on zeros failed: {e}")))?;
     Ok(plan)
@@ -352,15 +453,18 @@ fn prepare(framework: &tract_onnx::Onnx, proto: &ModelProto) -> Result<Plan, Loa
 /// when what came back is not the contract's shape.
 fn call(
     plan: &Plan,
-    observation: &[f32; TRADER_OBSERVATION_LEN],
-    state: &[f32; TRADER_STATE_LEN],
-) -> Result<([f32; 2], [f32; TRADER_STATE_LEN]), PolicyError> {
+    layout: &Layout,
+    observation: &[f32],
+    state: &[f32],
+) -> Result<(Vec<f32>, Vec<f32>), PolicyError> {
     let failed = |e: TractError| PolicyError::Failed(error_text(&e));
+    let inputs = vet::inputs(layout);
+    let outputs_wanted = vet::outputs(layout);
     let inputs = tvec![
-        Tensor::from_shape(&vet::INPUTS[0].shape, observation)
+        Tensor::from_shape(&inputs[0].shape, observation)
             .map_err(failed)?
             .into_tvalue(),
-        Tensor::from_shape(&vet::INPUTS[1].shape, state)
+        Tensor::from_shape(&inputs[1].shape, state)
             .map_err(failed)?
             .into_tvalue(),
     ];
@@ -369,30 +473,33 @@ fn call(
             PolicyError::Failed(format!("the runtime stopped: {}", panic_text(&panic)))
         })?
         .map_err(failed)?;
-    if outputs.len() != vet::OUTPUTS.len() {
+    if outputs.len() != outputs_wanted.len() {
         return Err(PolicyError::Invalid(format!(
             "{} outputs came back instead of 2",
             outputs.len()
         )));
     }
-    Ok((read(&outputs[0], 0)?, read(&outputs[1], 1)?))
+    Ok((
+        read(&outputs[0], &outputs_wanted[0])?,
+        read(&outputs[1], &outputs_wanted[1])?,
+    ))
 }
 
-fn read<const N: usize>(value: &TValue, output: usize) -> Result<[f32; N], PolicyError> {
-    let name = vet::OUTPUTS[output].name;
+fn read(value: &TValue, port: &vet::Port) -> Result<Vec<f32>, PolicyError> {
     let wrong = || {
         PolicyError::Invalid(format!(
-            "`{name}` came back as {:?} of shape {:?}",
+            "`{}` came back as {:?} of shape {:?}",
+            port.name,
             value.datum_type(),
             value.shape()
         ))
     };
-    if value.datum_type() != f32::datum_type() || value.shape() != vet::OUTPUTS[output].shape {
+    if value.datum_type() != f32::datum_type() || value.shape() != port.shape {
         return Err(wrong());
     }
     let view = value.try_as_plain_ram().map_err(|_| wrong())?;
     let values = view.as_slice::<f32>().map_err(|_| wrong())?;
-    values.try_into().map_err(|_| wrong())
+    Ok(values.to_vec())
 }
 
 /// A runtime error as one line, cut to a length that fits in an upload response. tract's
@@ -437,21 +544,25 @@ mod tests {
     fn a_late_call_leaves_the_state_alone() {
         let mut trader = momentum();
         trader.decide(&rising(1.0)).unwrap();
-        let before = trader.state;
+        let before = trader.0.state.clone();
         assert_eq!(before[0], 0.2);
 
-        let deadline = trader.deadline;
-        trader.deadline = Duration::ZERO;
+        let deadline = trader.0.deadline;
+        trader.0.deadline = Duration::ZERO;
         assert_eq!(
             trader.decide(&rising(1.0)),
             Err(PolicyError::Late { limit_ms: 0 })
         );
-        assert_eq!(trader.state, before);
+        assert_eq!(trader.0.state, before);
 
-        trader.deadline = deadline;
+        trader.0.deadline = deadline;
         trader.decide(&rising(1.0)).unwrap();
         // 0.8 * 0.2 + 0.2 * 1.0: one update on top of the first call, not two.
-        assert!((trader.state[0] - 0.36).abs() < 1e-6, "{}", trader.state[0]);
+        assert!(
+            (trader.0.state[0] - 0.36).abs() < 1e-6,
+            "{}",
+            trader.0.state[0]
+        );
     }
 
     #[test]

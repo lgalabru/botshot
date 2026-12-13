@@ -94,6 +94,7 @@ impl Game for SecretIngredient {
                 start_balance: None,
             }),
             house: house::options(),
+            retired: false,
         }
     }
 

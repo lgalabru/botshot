@@ -193,6 +193,7 @@ pub(crate) fn spec() -> EntrySpec {
             help: "How your agent haggles, what it says, whom it trusts. The same model plays every seat.".into(),
             max_bytes: BRIEF_BYTES as u32,
             placeholder: "You trade fast and never lie about…".into(),
+            house_text: None,
         }),
         options: options_form(),
         files: Vec::new(),

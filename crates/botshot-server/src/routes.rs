@@ -600,6 +600,12 @@ async fn replay(app: &App, slot: &Slot, tier: FeedTier) -> ApiResult<Response> {
         Err(error) => return Err(ApiErr::internal(error)),
     };
     let tier_name = serde_json::to_value(tier).map_err(ApiErr::internal)?;
+    // What a game took back (`ctx.redact`) never reaches the public replay again.
+    let redacted = if tier == FeedTier::Public {
+        redactions(&app.hub().store.record_path(&slot.id))
+    } else {
+        Vec::new()
+    };
     let mut lines: Vec<(u64, Value)> = Vec::new();
     // A line being written right now may be cut off; it is skipped.
     for line in text.lines() {
@@ -610,7 +616,9 @@ async fn replay(app: &App, slot: &Slot, tier: FeedTier) -> ApiResult<Response> {
             continue;
         }
         let wall = record["wall_ms"].as_u64().unwrap_or(0);
-        lines.push((wall, record["msg"].take()));
+        let mut msg = record["msg"].take();
+        botshot_kit::doc::redact(&mut msg, &redacted);
+        lines.push((wall, msg));
     }
     let first = lines.first().map_or(0, |(wall, _)| *wall);
     let last = lines.last().map_or(0, |(wall, _)| *wall);
@@ -634,6 +642,20 @@ async fn replay(app: &App, slot: &Slot, tier: FeedTier) -> ApiResult<Response> {
         out,
     )
         .into_response())
+}
+
+/// The texts a match's games redacted, from its record's organizer frames.
+fn redactions(record: &std::path::Path) -> Vec<String> {
+    let Ok(frames) = botshot_record::read_frames(record) else {
+        return Vec::new();
+    };
+    frames
+        .iter()
+        .filter(|frame| frame.kind == botshot_record::Kind::Game)
+        .map(|frame| frame.body_value())
+        .filter(|body| body["kind"] == botshot_kit::doc::REDACTION_KIND)
+        .filter_map(|body| body["body"]["text"].as_str().map(str::to_string))
+        .collect()
 }
 
 async fn public_replay(State(app): State<App>, Path(id): Path<String>) -> ApiResult<Response> {
