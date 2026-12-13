@@ -1840,8 +1840,8 @@ impl Stage {
                 continue;
             }
             let tr = &self.traders[i];
-            let profit = self.ex.cash(tr.account).unwrap_or(0.0) - tr.round_start_cash;
-            let forfeit = round2(profit.max(0.0));
+            let forfeit =
+                score::forfeit(tr.round_start_cash, self.ex.cash(tr.account).unwrap_or(0.0));
             if forfeit > 0.0 {
                 let _ = self.ex.charge(tr.account, self.pot, forfeit);
                 forfeited_total += forfeit;
@@ -1860,13 +1860,8 @@ impl Stage {
             })
             .collect();
         let pot_before = round2(self.ex.cash(self.pot).unwrap_or(0.0));
-        let (each, to) = if recipients.is_empty() || pot_before <= 0.0 {
-            (0.0, 0)
-        } else {
-            let cents = (pot_before * 100.0).round() as i64;
-            let each_cents = cents / recipients.len() as i64;
-            (each_cents as f64 / 100.0, recipients.len())
-        };
+        let (each, _) = score::pot_shares(pot_before, recipients.len());
+        let to = if each > 0.0 { recipients.len() } else { 0 };
         if each > 0.0 {
             for &i in &recipients {
                 let _ = self.ex.transfer(self.pot, self.traders[i].account, each);

@@ -72,6 +72,25 @@ pub fn round_score(samples: &[f64]) -> f64 {
     }
 }
 
+/// The pot split equally in hundredths among `n` traders: each share and what stays.
+pub fn pot_shares(pot: f64, n: usize) -> (f64, f64) {
+    let cents = (pot * 100.0).round() as i64;
+    if n == 0 || cents <= 0 {
+        return (0.0, cents.max(0) as f64 / 100.0);
+    }
+    let each = cents / n as i64;
+    (
+        each as f64 / 100.0,
+        (cents - each * n as i64) as f64 / 100.0,
+    )
+}
+
+/// What a busted or forfeited insider gives up: the round's profit, never less than nothing,
+/// to the hundredth.
+pub fn forfeit(round_start_cash: f64, cash_after: f64) -> f64 {
+    ((cash_after - round_start_cash).max(0.0) * 100.0).round() / 100.0
+}
+
 /// The pooled belief: the mean `q'` per cell over the pooled seats; the prior with none.
 pub fn pool(seats: &[[f64; CELLS]], prior: &[f64; OUTCOMES]) -> [f64; CELLS] {
     if seats.is_empty() {
