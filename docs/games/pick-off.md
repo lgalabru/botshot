@@ -174,7 +174,7 @@ repository with `OPENBLAS_NUM_THREADS=1`; run twice it writes the same bytes and
 difference from `manifest.json`. With `--fixtures <dir>` it also writes section 11's team files
 (`reader_small.onnx`, `over_cap.onnx`, `not_a_model.txt`); the harness builder points it at
 `apps/harness/fixtures/pick_off/`. Graphs: opset 13, IR 7, as `make_samples.py`; `state_out` =
-`Identity(state)`. All five come to 21.9 KiB.
+`Identity(state)`. All five come to 21.3 KiB (21,857 bytes).
 - **Fixed:** `tight_quoter`, `wide_quoter` constants; `skewer` `a_bid = (1 + 32 × inventory) / 40`,
   `a_ask = (1 − 32 × inventory) / 40`: off the inside after about 6 lots.
 - **Fitted** (`momentum_leaner`, `flow_reader`): data from `pick_off_market dump --seeds 1-40 --out
