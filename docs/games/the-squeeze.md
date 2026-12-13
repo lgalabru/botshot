@@ -1,8 +1,9 @@
 # The Squeeze
 
-**Status: rules and harness built**: the game (`crates/botshot-games/src/the_squeeze/`), its house
-ladders, the training kit (`apps/harness/kit/the_squeeze/`) and the harness scenario
-(`apps/harness/src/games/the_squeeze.ts`, section 11). The screen (section 10) is not built yet. [Games.md](../../Games.md#1-the-squeeze) format 1, a module game on
+**Status: built**: the game (`crates/botshot-games/src/the_squeeze/`), its house ladders, the
+training kit (`apps/harness/kit/the_squeeze/`), the screens (`apps/web/src/lib/games/the_squeeze/`,
+section 10) and the harness scenario (`apps/harness/src/games/the_squeeze.ts`, section 11).
+[Games.md](../../Games.md#1-the-squeeze) format 1, a module game on
 [the platform contract](../platform.md) and the first whose entry is a trained model (Pick-Off,
 Paper Trail and Secret Ingredient follow it). Numbers are the tuned ones (section 4 shows the sweep
 they pass); names and fields are fixed.
