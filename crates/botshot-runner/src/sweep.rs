@@ -59,6 +59,42 @@ fn leg(seed: u64, phase: f32, starts_short: bool) -> Vec<[f32; TRADER_OBSERVATIO
         .collect()
 }
 
+/// The qualification legs for a layout the runner knows nothing about: `len` numbers a call,
+/// the same size as the Trader's set. Each field wanders across −1..1 on its own phase, every
+/// 37th call is a shock of ±3 on every field, every 50th is all zeros, and the last call of a leg
+/// is all ones.
+pub(crate) fn generic_legs(len: usize) -> Vec<Vec<Vec<f32>>> {
+    [0x5EED_0011u64, 0x5EED_0012]
+        .into_iter()
+        .map(|seed| {
+            let mut noise = Noise(seed);
+            let last = (STEPS_PER_LEG - 1) as f32;
+            (0..STEPS_PER_LEG)
+                .map(|step| {
+                    if step == STEPS_PER_LEG - 1 {
+                        return vec![1.0; len];
+                    }
+                    if step % 50 == 49 {
+                        return vec![0.0; len];
+                    }
+                    let progress = step as f32 / last;
+                    let shock = step % 37 == 36;
+                    (0..len)
+                        .map(|field| {
+                            if shock {
+                                if noise.unit() < 0.5 { -3.0 } else { 3.0 }
+                            } else {
+                                let phase = progress * 2.0 + field as f32 / len as f32;
+                                0.7 * triangle(phase) + 0.3 * noise.signed()
+                            }
+                        })
+                        .collect()
+                })
+                .collect()
+        })
+        .collect()
+}
+
 /// A triangle wave: 1.0 at whole numbers, −1.0 halfway between. Built from arithmetic alone so
 /// the sweep is the same on every platform.
 fn triangle(phase: f32) -> f32 {
@@ -95,6 +131,23 @@ mod tests {
     fn the_sweep_is_fixed() {
         assert_eq!(legs(), legs());
         assert_eq!(legs().iter().map(Vec::len).sum::<usize>(), 300);
+    }
+
+    #[test]
+    fn the_generic_sweep_is_fixed_and_the_size_of_the_traders() {
+        let legs = generic_legs(32);
+        assert_eq!(legs, generic_legs(32));
+        assert_eq!(legs.iter().map(Vec::len).sum::<usize>(), 300);
+        let all: Vec<&Vec<f32>> = legs.iter().flatten().collect();
+        let values: Vec<f32> = all.iter().flat_map(|o| o.iter().copied()).collect();
+        assert!(all.iter().all(|o| o.len() == 32));
+        assert!(values.iter().all(|v| v.is_finite() && v.abs() <= 3.0));
+        assert!(all.iter().any(|o| o.iter().all(|v| *v == 0.0)), "zeros");
+        assert!(
+            all.iter().any(|o| o.iter().all(|v| v.abs() == 3.0)),
+            "a shock"
+        );
+        assert!(values.iter().any(|v| *v < -0.9) && values.iter().any(|v| *v > 0.9));
     }
 
     #[test]
