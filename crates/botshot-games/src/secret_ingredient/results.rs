@@ -192,7 +192,11 @@ pub(super) fn end(stage: &Stage, ranking: &[usize]) -> StageEnd {
 }
 
 /// The match's standings: the one stage's rows, in order.
-pub(crate) fn standings(start_equity: f64, seats: &[SeatBrief], results: &[StageResult]) -> Vec<Standing> {
+pub(crate) fn standings(
+    start_equity: f64,
+    seats: &[SeatBrief],
+    results: &[StageResult],
+) -> Vec<Standing> {
     let Some(result) = results.iter().rev().find(|r| !r.voided) else {
         return seats
             .iter()

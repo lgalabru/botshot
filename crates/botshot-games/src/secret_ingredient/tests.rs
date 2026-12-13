@@ -5,7 +5,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use botshot_kit::testing::{MatchRun, StageRun, TestMatch};
-use botshot_kit::{Actor, CheckStatus, EntryDraft, ErrorCode, FileData, Loader, Policy, PolicyError, Viewer};
+use botshot_kit::{
+    Actor, CheckStatus, EntryDraft, ErrorCode, FileData, Loader, Policy, PolicyError, Viewer,
+};
 use botshot_proto::policy::{PolicyError as TraderError, TRADER_OBSERVATION_LEN, TraderPolicy};
 use serde_json::{Value, json};
 
@@ -132,7 +134,6 @@ fn stage(run: &MatchRun) -> &StageRun {
     run.stages.last().unwrap()
 }
 
-
 // ---- Timeline of quick_test ------------------------------------------------------------------
 //
 // Reveal 0–3 s; training 3–21 s, tastings at 6, 9, …, 21 s; the buzzer 21–23 s; service from
@@ -191,7 +192,13 @@ fn frames<'a>(s: &'a StageRun, kind: &str) -> Vec<&'a Value> {
 }
 
 fn row<'a>(s: &'a StageRun, seat_id: &str) -> &'a botshot_kit::ResultRow {
-    s.end.as_ref().unwrap().rows.iter().find(|r| r.seat_id == seat_id).unwrap()
+    s.end
+        .as_ref()
+        .unwrap()
+        .rows
+        .iter()
+        .find(|r| r.seat_id == seat_id)
+        .unwrap()
 }
 
 // ---- The arithmetic and the parts -------------------------------------------------------------
@@ -229,8 +236,14 @@ fn the_check_names_each_failure() {
     assert_eq!(passed.calls, 300);
     assert_eq!(passed.shape.as_ref().unwrap()["depth"], 1);
     assert_eq!(passed.shape.as_ref().unwrap()["stateful"], false);
-    assert_eq!(check::check(runner.as_ref(), &vec![0u8; 40_000], 32768, 20).code, Some("over_cap"));
-    assert_eq!(check::check(runner.as_ref(), b"hello", 32768, 20).code, Some("not_a_model"));
+    assert_eq!(
+        check::check(runner.as_ref(), &vec![0u8; 40_000], 32768, 20).code,
+        Some("over_cap")
+    );
+    assert_eq!(
+        check::check(runner.as_ref(), b"hello", 32768, 20).code,
+        Some("not_a_model")
+    );
     assert_eq!(check::check(&Slow, &good, 32768, 20).code, Some("slow"));
 }
 
@@ -241,27 +254,64 @@ fn an_entry_may_be_empty_and_a_file_is_checked_before_the_match() {
         .loader(Runner::steady())
         .seat("Empty", EntryDraft::default())
         .seat("Note", EntryDraft::text("Ridge on feeds"))
-        .seat("File", EntryDraft::text("x").with_file(model("a.onnx", lean(1, 0.4))))
-        .seat("Junk", EntryDraft::default().with_file(model("a.onnx", b"junk".to_vec())))
+        .seat(
+            "File",
+            EntryDraft::text("x").with_file(model("a.onnx", lean(1, 0.4))),
+        )
+        .seat(
+            "Junk",
+            EntryDraft::default().with_file(model("a.onnx", b"junk".to_vec())),
+        )
         .house("Cook", "line_cook");
     let checks = m.checks();
     let status: Vec<CheckStatus> = checks.iter().map(|(_, c)| c.status).collect();
     assert_eq!(
         status,
-        vec![CheckStatus::Passed, CheckStatus::Passed, CheckStatus::Passed, CheckStatus::Failed, CheckStatus::Passed]
+        vec![
+            CheckStatus::Passed,
+            CheckStatus::Passed,
+            CheckStatus::Passed,
+            CheckStatus::Failed,
+            CheckStatus::Passed
+        ]
     );
     assert_eq!(checks[0].1.summary, "No model yet");
     assert_eq!(checks[1].1.summary, "Ridge on feeds · no model");
     assert!(checks[2].1.summary.starts_with("Upload 0 · "));
-    assert!(checks[3].1.detail.as_ref().unwrap().starts_with("not_a_model"));
+    assert!(
+        checks[3]
+            .1
+            .detail
+            .as_ref()
+            .unwrap()
+            .starts_with("not_a_model")
+    );
     assert_eq!(checks[4].1.summary, "House: Line cook");
     // No loader: nothing can be played.
-    let bare = TestMatch::new(SecretIngredient).preset("quick_test").seat("A", EntryDraft::default());
-    assert!(bare.checks()[0].1.detail.as_ref().unwrap().starts_with("no_runner"));
-    let few = TestMatch::new(SecretIngredient).preset("quick_test").house("A", "forager").empty_seat("B");
+    let bare = TestMatch::new(SecretIngredient)
+        .preset("quick_test")
+        .seat("A", EntryDraft::default());
+    assert!(
+        bare.checks()[0]
+            .1
+            .detail
+            .as_ref()
+            .unwrap()
+            .starts_with("no_runner")
+    );
+    let few = TestMatch::new(SecretIngredient)
+        .preset("quick_test")
+        .house("A", "forager")
+        .empty_seat("B");
     let blockers = few.blockers();
-    assert!(blockers.iter().any(|b| b.contains("three seats")), "{blockers:?}");
-    assert!(blockers.iter().any(|b| b.contains("No entry yet: B")), "{blockers:?}");
+    assert!(
+        blockers.iter().any(|b| b.contains("three seats")),
+        "{blockers:?}"
+    );
+    assert!(
+        blockers.iter().any(|b| b.contains("No entry yet: B")),
+        "{blockers:?}"
+    );
 }
 
 #[test]
@@ -298,8 +348,14 @@ fn the_crowd_pays_the_winner_pro_rata_and_the_rest_to_the_house() {
     crowd.back("b", "s2", 30).unwrap();
     assert_eq!(crowd.refund_seat("s1").get("a"), Some(&40));
     assert_eq!(crowd.void().get("b"), Some(&30));
-    assert_eq!((crowd.balance("a"), crowd.balance("b"), crowd.pool()), (100, 100, 0));
-    assert_eq!(crowd.back("a", "s1", 0), Err(super::crowd::CrowdError::BadStake));
+    assert_eq!(
+        (crowd.balance("a"), crowd.balance("b"), crowd.pool()),
+        (100, 100, 0)
+    );
+    assert_eq!(
+        crowd.back("a", "s1", 0),
+        Err(super::crowd::CrowdError::BadStake)
+    );
 }
 
 #[test]
@@ -312,7 +368,13 @@ fn house_checkpoints_follow_their_plans() {
     assert_eq!(house::forager_width(8, 9), 256);
     // A checkpoint is a pure function of the rows and the plan.
     let rows = super::data::episode(
-        &super::ingredient::Ingredient::draw(&mut botshot_kit::Rng::new(1, "i"), 2, 1.5, false, 100),
+        &super::ingredient::Ingredient::draw(
+            &mut botshot_kit::Rng::new(1, "i"),
+            2,
+            1.5,
+            false,
+            100,
+        ),
         botshot_kit::Rng::new(2, "e"),
         1,
         400,
@@ -329,7 +391,11 @@ fn house_checkpoints_follow_their_plans() {
         true
     });
     assert_eq!(first, again);
-    assert!(first.iter().all(|(_, bytes, _)| bytes.len() * 10 <= 32768 * 9));
+    assert!(
+        first
+            .iter()
+            .all(|(_, bytes, _)| bytes.len() * 10 <= 32768 * 9)
+    );
 }
 
 // ---- Uploads ------------------------------------------------------------------------------------
@@ -339,7 +405,12 @@ fn uploads_keep_the_gap_and_the_limit_and_failed_ones_count() {
     let run = kitchen(5)
         // Before training: not open.
         .upload_at(0, 1000, seat("s6"), model("a.onnx", lean(0, 0.5)))
-        .upload_at(0, 4000, seat("s6"), model("junk.onnx", b"not a model".to_vec()))
+        .upload_at(
+            0,
+            4000,
+            seat("s6"),
+            model("junk.onnx", b"not a model".to_vec()),
+        )
         // Inside the one-second gap, after a failed upload.
         .upload_at(0, 4500, seat("s6"), model("b.onnx", lean(0, 0.5)))
         .upload_at(0, 5000, seat("s6"), model("big.onnx", vec![7u8; 40_000]))
@@ -350,32 +421,61 @@ fn uploads_keep_the_gap_and_the_limit_and_failed_ones_count() {
         // The sixth counted upload was the last.
         .upload_at(0, 10_000, seat("s6"), model("g.onnx", lean(4, 0.5)))
         // A spectator cannot upload; the organizer can, for a seat.
-        .upload_at(0, 11_000, Actor::Spectator("c1".into()), model("h.onnx", lean(0, 0.5)))
+        .upload_at(
+            0,
+            11_000,
+            Actor::Spectator("c1".into()),
+            model("h.onnx", lean(0, 0.5)),
+        )
         .upload_for(0, 12_000, "s9", model("i.onnx", lean(0, 0.5)))
         .run();
     let s = stage(&run);
-    let names: Vec<String> = s.replies.iter().map(|r| match &r.result {
-        Ok(_) => "ok".to_string(),
-        Err(_) => error_name(&r.result),
-    }).collect();
+    let names: Vec<String> = s
+        .replies
+        .iter()
+        .map(|r| match &r.result {
+            Ok(_) => "ok".to_string(),
+            Err(_) => error_name(&r.result),
+        })
+        .collect();
     assert_eq!(
         names,
-        vec!["not_open", "ok", "too_soon", "ok", "ok", "ok", "ok", "ok", "upload_limit", "forbidden", "unknown_seat"]
+        vec![
+            "not_open",
+            "ok",
+            "too_soon",
+            "ok",
+            "ok",
+            "ok",
+            "ok",
+            "ok",
+            "upload_limit",
+            "forbidden",
+            "unknown_seat"
+        ]
     );
     assert!(matches!(s.reply(2), Err((ErrorCode::Conflict, m)) if m.contains("retry_in_ms 500")));
     let accepted = ok(s.reply(1));
     assert_eq!(accepted["status"], "pending");
     // Refusals are recorded too.
-    let seat_frames: Vec<&Value> = frames(s, "si.upload").into_iter().filter(|f| f["seat_id"] == "s6").collect();
+    let seat_frames: Vec<&Value> = frames(s, "si.upload")
+        .into_iter()
+        .filter(|f| f["seat_id"] == "s6")
+        .collect();
     assert_eq!(seat_frames.len(), 9);
     assert_eq!(seat_frames[0]["result"], "not_open");
     let checks: Vec<&Value> = frames(s, "si.check");
-    let code_of = |id: &Value| checks.iter().find(|c| &c["upload_id"] == id).unwrap()["code"].clone();
+    let code_of =
+        |id: &Value| checks.iter().find(|c| &c["upload_id"] == id).unwrap()["code"].clone();
     assert_eq!(code_of(&ok(s.reply(1))["upload_id"]), "not_a_model");
     assert_eq!(code_of(&ok(s.reply(3))["upload_id"]), "over_cap");
     assert_eq!(code_of(&ok(s.reply(4))["upload_id"]), Value::Null);
     // Failures come out as events.
-    let failed: Vec<_> = s.events(&Viewer::Public).into_iter().filter(|e| e.kind == "upload_failed").collect();
+    let failed: Vec<_> = s
+        .events(&Viewer::Public)
+        .into_iter()
+        .filter(|e| e.kind == "upload_failed")
+        .collect();
     assert_eq!(failed.len(), 2);
     assert_eq!(row(s, "s6").detail["uploads"], 6);
     assert_eq!(row(s, "s6").detail["failed"], 2);
@@ -390,7 +490,12 @@ fn the_lock_takes_the_latest_passing_upload_and_later_ones_never_trade() {
         .upload_at(0, 20_000, seat("s6"), model("junk.onnx", b"junk".to_vec()))
         // After the buzzer, outside a stop: refused.
         .upload_at(0, 21_500, seat("s6"), model("late.onnx", lean(2, 0.5)))
-        .upload_at(0, before_step(10), seat("s6"), model("late2.onnx", lean(2, 0.5)))
+        .upload_at(
+            0,
+            before_step(10),
+            seat("s6"),
+            model("late2.onnx", lean(2, 0.5)),
+        )
         .run();
     let s = stage(&run);
     let b = ok(s.reply(1))["upload_id"].as_u64().unwrap();
@@ -398,7 +503,12 @@ fn the_lock_takes_the_latest_passing_upload_and_later_ones_never_trade() {
     assert_eq!(error_name(s.reply(4)), "not_open");
     let lock = frames(s, "si.lock")[0];
     assert_eq!(lock["layout"], "si/1");
-    let mine = lock["seats"].as_array().unwrap().iter().find(|l| l["seat_id"] == "s6").unwrap();
+    let mine = lock["seats"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["seat_id"] == "s6")
+        .unwrap();
     assert_eq!(mine["upload_id"].as_u64(), Some(b));
     assert_eq!(mine["received_ms"], 5000);
     // Its val is the mean of the six slices it was tasted on.
@@ -411,12 +521,25 @@ fn the_lock_takes_the_latest_passing_upload_and_later_ones_never_trade() {
     let mean = (tastes.iter().sum::<f64>() / 6.0 * 100.0).round() / 100.0;
     assert_eq!(mine["val"].as_f64(), Some(mean));
     // Every tasting's frame is the mean of what was tasted by then.
-    let last = frames(s, "si.tasting").into_iter().find(|t| t["k"] == 6).unwrap();
-    let current = last["current"].as_array().unwrap().iter().find(|c| c["seat_id"] == "s6").unwrap();
+    let last = frames(s, "si.tasting")
+        .into_iter()
+        .find(|t| t["k"] == 6)
+        .unwrap();
+    let current = last["current"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["seat_id"] == "s6")
+        .unwrap();
     assert_eq!(current["val"].as_f64(), Some(mean));
     // The only model that traded for the seat is the locked one.
     let actions = &frames(s, "si.actions")[0]["models"];
-    let models: Vec<&Value> = actions.as_array().unwrap().iter().filter(|a| a["seat_id"] == "s6").collect();
+    let models: Vec<&Value> = actions
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|a| a["seat_id"] == "s6")
+        .collect();
     assert_eq!(models.len(), 1);
     assert_eq!(models[0]["upload_id"].as_u64(), Some(b));
     assert_eq!(models[0]["calls"], 180);
@@ -427,7 +550,12 @@ fn a_seat_with_no_passing_model_is_dark_and_pays_the_idle_fee() {
     let run = kitchen(7).run();
     let s = stage(&run);
     let lock = frames(s, "si.lock")[0];
-    let mine = lock["seats"].as_array().unwrap().iter().find(|l| l["seat_id"] == "s6").unwrap();
+    let mine = lock["seats"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["seat_id"] == "s6")
+        .unwrap();
     assert_eq!(mine["upload_id"], Value::Null);
     // 40 credits a minute over 18 s of service.
     let r = row(s, "s6");
@@ -459,9 +587,18 @@ fn a_locked_model_that_fails_to_load_falls_back_to_the_one_before() {
     let s = stage(&run);
     let first = ok(s.reply(0))["upload_id"].as_u64();
     let lock = frames(s, "si.lock")[0];
-    let mine = lock["seats"].as_array().unwrap().iter().find(|l| l["seat_id"] == "s6").unwrap();
+    let mine = lock["seats"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["seat_id"] == "s6")
+        .unwrap();
     assert_eq!(mine["upload_id"].as_u64(), first);
-    let faults: Vec<_> = s.events(&Viewer::Public).into_iter().filter(|e| e.kind == "model_fault").collect();
+    let faults: Vec<_> = s
+        .events(&Viewer::Public)
+        .into_iter()
+        .filter(|e| e.kind == "model_fault")
+        .collect();
     assert_eq!(faults.len(), 1);
     assert!(faults[0].text.contains("running #"), "{}", faults[0].text);
 }
@@ -472,8 +609,18 @@ fn pit_match(seed: u64) -> TestMatch {
     kitchen(seed)
         .upload_at(0, 4000, seat("s6"), model("a.onnx", lean(0, 0.6)))
         .act(0, before_step(50), seat("s6"), json!({"type": "pit_stop"}))
-        .upload_at(0, before_step(60), seat("s6"), model("stop.onnx", lean(3, 0.6)))
-        .act(0, before_step(70), seat("s6"), json!({"type": "pit_return"}))
+        .upload_at(
+            0,
+            before_step(60),
+            seat("s6"),
+            model("stop.onnx", lean(3, 0.6)),
+        )
+        .act(
+            0,
+            before_step(70),
+            seat("s6"),
+            json!({"type": "pit_return"}),
+        )
 }
 
 #[test]
@@ -481,21 +628,52 @@ fn a_pit_stop_flattens_publishes_the_tape_and_a_stop_upload_takes_over() {
     let run = pit_match(9)
         // Errors: a second stop, a stop with a step outside the window, a return with no stop.
         .act(0, before_step(55), seat("s6"), json!({"type": "pit_stop"}))
-        .act(0, before_step(56), seat("s1"), json!({"type": "pit_stop", "at_step": 170}))
-        .act(0, before_step(57), seat("s2"), json!({"type": "pit_return"}))
+        .act(
+            0,
+            before_step(56),
+            seat("s1"),
+            json!({"type": "pit_stop", "at_step": 170}),
+        )
+        .act(
+            0,
+            before_step(57),
+            seat("s2"),
+            json!({"type": "pit_return"}),
+        )
         .act(0, 10_000, seat("s6"), json!({"type": "pit_stop"}))
         .run();
     let s = stage(&run);
     // Replies in show-time order: the training-time stop first.
-    let by_time: Vec<String> = s.replies.iter().map(|r| match &r.result {
-        Ok(_) => "ok".into(),
-        Err(_) => error_name(&r.result),
-    }).collect();
-    assert_eq!(by_time, vec!["ok", "not_service", "ok", "in_pit", "bad_step", "not_in_pit", "ok", "ok"]);
+    let by_time: Vec<String> = s
+        .replies
+        .iter()
+        .map(|r| match &r.result {
+            Ok(_) => "ok".into(),
+            Err(_) => error_name(&r.result),
+        })
+        .collect();
+    assert_eq!(
+        by_time,
+        vec![
+            "ok",
+            "not_service",
+            "ok",
+            "in_pit",
+            "bad_step",
+            "not_in_pit",
+            "ok",
+            "ok"
+        ]
+    );
     let called = ok(s.reply(2));
-    assert_eq!((called["start_step"].as_u64(), called["end_step"].as_u64()), (Some(50), Some(90)));
+    assert_eq!(
+        (called["start_step"].as_u64(), called["end_step"].as_u64()),
+        (Some(50), Some(90))
+    );
     assert_eq!(called["tape"], "si-tape-49.csv");
-    let tape = s.file("si-tape-49.csv").expect("the tape is published at once");
+    let tape = s
+        .file("si-tape-49.csv")
+        .expect("the tape is published at once");
     let text = String::from_utf8(tape.file.bytes.clone()).unwrap();
     assert_eq!(text.lines().count(), 1 + 20 + 49);
     assert!(text.starts_with("episode,step,ret,spread,imbalance,vol16,A,"));
@@ -513,7 +691,7 @@ fn a_pit_stop_flattens_publishes_the_tape_and_a_stop_upload_takes_over() {
         for fill in chunk["fills"].as_array().unwrap() {
             let step = fill[0].as_u64().unwrap();
             let ours = fill[1] == "s6" || fill[2] == "s6";
-            if ours && (50 + 20..70 + 20).contains(&step) {
+            if ours && (50..70).contains(&step) {
                 assert_eq!(fill[6], true, "{fill}");
             }
         }
@@ -532,9 +710,68 @@ fn a_pit_stop_flattens_publishes_the_tape_and_a_stop_upload_takes_over() {
     assert_eq!(models[1]["from_step"], 70);
     assert_eq!(models[1]["calls"], 111);
     // The stop's upload is in the record as in the pit.
-    let up = frames(s, "si.upload").into_iter().find(|u| u["upload_id"].as_u64() == stop_upload).unwrap();
+    let up = frames(s, "si.upload")
+        .into_iter()
+        .find(|u| u["upload_id"].as_u64() == stop_upload)
+        .unwrap();
     assert_eq!(up["in_pit"], true);
-    assert_eq!(row(s, "s6").detail["pit"]["upload_id"].as_u64(), stop_upload);
+    assert_eq!(
+        row(s, "s6").detail["pit"]["upload_id"].as_u64(),
+        stop_upload
+    );
+}
+
+#[test]
+fn a_pit_stop_is_refused_outside_its_window_when_used_up_or_dark() {
+    let run = kitchen(9)
+        .seat("Burnt Toast", EntryDraft::text("nothing yet"))
+        .upload_at(0, 4000, seat("s6"), model("a.onnx", lean(0, 0.6)))
+        // Before the window opens at step 36.
+        .act(0, before_step(20), seat("s6"), json!({"type": "pit_stop"}))
+        // A seat with no model has nothing to stop.
+        .act(0, before_step(40), seat("s7"), json!({"type": "pit_stop"}))
+        .act(0, before_step(40), seat("s6"), json!({"type": "pit_stop"}))
+        // In the stop, with nothing uploaded, there is nothing to return with.
+        .act(
+            0,
+            before_step(45),
+            seat("s6"),
+            json!({"type": "pit_return"}),
+        )
+        // After it, the one stop is used.
+        .act(0, before_step(100), seat("s6"), json!({"type": "pit_stop"}))
+        // After the window closes at step 134.
+        .act(0, before_step(150), seat("s1"), json!({"type": "pit_stop"}))
+        .run();
+    let s = stage(&run);
+    let names: Vec<String> = s
+        .replies
+        .iter()
+        .map(|r| match &r.result {
+            Ok(_) => "ok".into(),
+            Err(_) => error_name(&r.result),
+        })
+        .collect();
+    assert_eq!(
+        names,
+        vec![
+            "ok",
+            "pit_closed",
+            "dark",
+            "ok",
+            "no_upload",
+            "no_stops_left",
+            "pit_closed"
+        ]
+    );
+    // With no stop upload the locked model resumes.
+    let pit = frames(s, "si.pit")[0];
+    assert_eq!(pit["seat_id"], "s6");
+    assert_eq!(pit["uploads"], json!([]));
+    assert_eq!(
+        pit["resumed_with"].as_u64(),
+        ok(s.reply(0))["upload_id"].as_u64()
+    );
 }
 
 #[test]
@@ -570,29 +807,91 @@ fn the_crowd_backs_seats_until_the_buzzer_and_is_paid_at_the_end() {
     let run = kitchen(10)
         .spectator("Ann")
         .spectator("Bo")
-        .act(0, 1000, Actor::Spectator("c1".into()), json!({"type": "back", "seat_id": "s3", "stake": 50}))
-        .act(0, 2000, Actor::Spectator("c2".into()), json!({"type": "back", "seat_id": "s2", "stake": 30}))
-        .act(0, 2100, Actor::Spectator("c2".into()), json!({"type": "back", "seat_id": "s2", "stake": 500}))
-        .act(0, 2200, Actor::Spectator("c2".into()), json!({"type": "back", "seat_id": "s9", "stake": 5}))
-        .act(0, 2300, Actor::Spectator("c2".into()), json!({"type": "back", "seat_id": "s2", "stake": 0}))
-        .act(0, 2400, seat("s1"), json!({"type": "back", "seat_id": "s2", "stake": 5}))
-        .act(0, 22_000, Actor::Spectator("c2".into()), json!({"type": "back", "seat_id": "s2", "stake": 5}))
+        .act(
+            0,
+            1000,
+            Actor::Spectator("c1".into()),
+            json!({"type": "back", "seat_id": "s3", "stake": 50}),
+        )
+        .act(
+            0,
+            2000,
+            Actor::Spectator("c2".into()),
+            json!({"type": "back", "seat_id": "s2", "stake": 30}),
+        )
+        .act(
+            0,
+            2100,
+            Actor::Spectator("c2".into()),
+            json!({"type": "back", "seat_id": "s2", "stake": 500}),
+        )
+        .act(
+            0,
+            2200,
+            Actor::Spectator("c2".into()),
+            json!({"type": "back", "seat_id": "s9", "stake": 5}),
+        )
+        .act(
+            0,
+            2300,
+            Actor::Spectator("c2".into()),
+            json!({"type": "back", "seat_id": "s2", "stake": 0}),
+        )
+        .act(
+            0,
+            2400,
+            seat("s1"),
+            json!({"type": "back", "seat_id": "s2", "stake": 5}),
+        )
+        .act(
+            0,
+            22_000,
+            Actor::Spectator("c2".into()),
+            json!({"type": "back", "seat_id": "s2", "stake": 5}),
+        )
         .run();
     let s = stage(&run);
-    let names: Vec<String> = s.replies.iter().map(|r| match &r.result {
-        Ok(_) => "ok".into(),
-        Err(_) => error_name(&r.result),
-    }).collect();
-    assert_eq!(names, vec!["ok", "ok", "insufficient", "unknown_seat", "bad_stake", "forbidden", "betting_closed"]);
+    let names: Vec<String> = s
+        .replies
+        .iter()
+        .map(|r| match &r.result {
+            Ok(_) => "ok".into(),
+            Err(_) => error_name(&r.result),
+        })
+        .collect();
+    assert_eq!(
+        names,
+        vec![
+            "ok",
+            "ok",
+            "insufficient",
+            "unknown_seat",
+            "bad_stake",
+            "forbidden",
+            "betting_closed"
+        ]
+    );
     assert_eq!(ok(s.reply(1))["pool"], 80);
-    let payout = frames(s, "si.crowd").into_iter().find(|c| c["kind"] == "payout").unwrap();
+    let payout = frames(s, "si.crowd")
+        .into_iter()
+        .find(|c| c["kind"] == "payout")
+        .unwrap();
     let winner = s.end.as_ref().unwrap().rows[0].seat_id.clone();
     assert_eq!(payout["winner"], winner.as_str());
     assert_eq!(payout["pool"], 80);
-    let (ann, bo) = (s.view(&Viewer::Spectator("c1".into())).mine, s.view(&Viewer::Spectator("c2".into())).mine);
+    let (ann, bo) = (
+        s.view(&Viewer::Spectator("c1".into())).mine,
+        s.view(&Viewer::Spectator("c2".into())).mine,
+    );
     match winner.as_str() {
-        "s3" => assert_eq!((ann["balance"].as_i64(), bo["balance"].as_i64()), (Some(230), Some(170))),
-        "s2" => assert_eq!((ann["balance"].as_i64(), bo["balance"].as_i64()), (Some(150), Some(250))),
+        "s3" => assert_eq!(
+            (ann["balance"].as_i64(), bo["balance"].as_i64()),
+            (Some(230), Some(170))
+        ),
+        "s2" => assert_eq!(
+            (ann["balance"].as_i64(), bo["balance"].as_i64()),
+            (Some(150), Some(250))
+        ),
         _ => assert_eq!(payout["remainder"], 80),
     }
     let admin = s.view(&Viewer::Admin).admin;
@@ -612,9 +911,17 @@ fn end_training_rings_the_buzzer_at_once_with_one_last_slice() {
     assert_eq!(error_name(s.reply(1)), "not_training");
     assert_eq!(error_name(s.reply(2)), "forbidden");
     // Tastings at 6 and 9 s, then the third at once as the last.
-    let ks: Vec<u64> = frames(s, "si.tasting").iter().map(|t| t["k"].as_u64().unwrap()).collect();
+    let ks: Vec<u64> = frames(s, "si.tasting")
+        .iter()
+        .map(|t| t["k"].as_u64().unwrap())
+        .collect();
     assert_eq!(ks, vec![1, 2, 3]);
-    let lock_at = s.records.iter().find(|r| r.kind == "si.lock").unwrap().at_ms;
+    let lock_at = s
+        .records
+        .iter()
+        .find(|r| r.kind == "si.lock")
+        .unwrap()
+        .at_ms;
     assert_eq!(lock_at, 10_000);
     assert!(s.end.is_some());
 }
@@ -655,12 +962,20 @@ fn rulings_and_a_disqualification() {
 fn a_cancelled_stage_refunds_the_crowd_and_opens_the_commitment() {
     let run = kitchen(13)
         .spectator("Ann")
-        .act(0, 1000, Actor::Spectator("c1".into()), json!({"type": "back", "seat_id": "s2", "stake": 70}))
+        .act(
+            0,
+            1000,
+            Actor::Spectator("c1".into()),
+            json!({"type": "back", "seat_id": "s2", "stake": 70}),
+        )
         .cancel_at(0, 12_000)
         .run();
     let cancelled = &run.stages[0];
     assert!(cancelled.end.is_none());
-    let void = frames(cancelled, "si.crowd").into_iter().find(|c| c["kind"] == "void").unwrap();
+    let void = frames(cancelled, "si.crowd")
+        .into_iter()
+        .find(|c| c["kind"] == "void")
+        .unwrap();
     assert_eq!(void["refunds"]["c1"], 70);
     let open = frames(cancelled, "si.open")[0];
     assert_eq!(open["verified"], true);
@@ -675,10 +990,21 @@ fn a_cancelled_stage_refunds_the_crowd_and_opens_the_commitment() {
 
 fn determined(run: &MatchRun) -> Vec<String> {
     let s = stage(run);
-    let mut out: Vec<String> = ["si.upload", "si.taste", "si.lock", "si.pit", "si.fills", "si.actions"]
-        .iter()
-        .flat_map(|kind| frames(s, kind).into_iter().map(move |f| format!("{kind} {f}")))
-        .collect();
+    let mut out: Vec<String> = [
+        "si.upload",
+        "si.taste",
+        "si.lock",
+        "si.pit",
+        "si.fills",
+        "si.actions",
+    ]
+    .iter()
+    .flat_map(|kind| {
+        frames(s, kind)
+            .into_iter()
+            .map(move |f| format!("{kind} {f}"))
+    })
+    .collect();
     out.push(format!("{:?}", run.standings));
     out
 }
@@ -709,11 +1035,23 @@ fn nothing_hidden_is_shown_before_the_end() {
     let over_at = s
         .patches
         .iter()
-        .find(|p| p.public.as_ref().is_some_and(|v| v["clock"]["phase"] == "over"))
+        .find(|p| {
+            p.public
+                .as_ref()
+                .is_some_and(|v| v["clock"]["phase"] == "over")
+        })
         .map(|p| p.clock_ms)
         .unwrap();
-    let hidden = ["\"kind\":\"lead\"", "\"kind\":\"pair\"", "\"kind\":\"regime\"", "\"kind\":\"fade\"",
-                  "\"kind\":\"storm\"", "\"decoys\"", "\"phi\"", "\"lag\""];
+    let hidden = [
+        "\"kind\":\"lead\"",
+        "\"kind\":\"pair\"",
+        "\"kind\":\"regime\"",
+        "\"kind\":\"fade\"",
+        "\"kind\":\"storm\"",
+        "\"decoys\"",
+        "\"phi\"",
+        "\"lag\"",
+    ];
     for patch in s.patches.iter().filter(|p| p.clock_ms < over_at) {
         let mut parts: Vec<String> = Vec::new();
         parts.extend(patch.public.iter().map(Value::to_string));
@@ -727,21 +1065,39 @@ fn nothing_hidden_is_shown_before_the_end() {
         }
         for part in parts {
             for word in hidden {
-                assert!(!part.contains(word), "{word} shown at {} ms: {part:.300}", patch.clock_ms);
+                assert!(
+                    !part.contains(word),
+                    "{word} shown at {} ms: {part:.300}",
+                    patch.clock_ms
+                );
             }
         }
     }
     for record in &s.records {
-        if record.visibility == botshot_kit::Visibility::Public && record.kind != "si.open" && record.kind != "si.result" {
+        if record.visibility == botshot_kit::Visibility::Public
+            && record.kind != "si.open"
+            && record.kind != "si.result"
+        {
             let text = record.body.to_string();
-            assert!(!text.contains("\"phi\"") && !text.contains("\"decoys\""), "{}", record.kind);
+            assert!(
+                !text.contains("\"phi\"") && !text.contains("\"decoys\""),
+                "{}",
+                record.kind
+            );
         }
     }
     // Files: the card and dataset at once, the rest only at the end.
-    let served: Vec<(&str, u64)> = s.files.iter().map(|f| (f.file.name.as_str(), f.at_ms)).collect();
+    let served: Vec<(&str, u64)> = s
+        .files
+        .iter()
+        .map(|f| (f.file.name.as_str(), f.at_ms))
+        .collect();
     assert!(served.contains(&("si-card.json", 0)) && served.contains(&("si-dataset.csv", 0)));
     for (name, at) in &served {
-        if name.starts_with("si-validation") || name.starts_with("si-service") || name.starts_with("upload-") {
+        if name.starts_with("si-validation")
+            || name.starts_with("si-service")
+            || name.starts_with("upload-")
+        {
             assert!(*at >= over_at, "{name} served at {at}");
         }
     }
@@ -753,15 +1109,23 @@ fn the_record_rescores_from_the_published_files() {
     let s = stage(&run);
     // Every upload's file is published under its digest and its tastes recompute from the
     // validation file.
-    let validation = String::from_utf8(s.file("si-validation.csv").unwrap().file.bytes.clone()).unwrap();
+    let validation =
+        String::from_utf8(s.file("si-validation.csv").unwrap().file.bytes.clone()).unwrap();
     let rows = super::market::parse_csv(&validation).unwrap();
     let paper = Rules::read(&run_settings()).paper();
     for frame in frames(s, "si.taste").into_iter().take(20) {
         let digest = frame["digest"].as_str().unwrap();
-        let bytes = s.file(&format!("upload-{digest}.onnx")).unwrap().file.bytes.clone();
+        let bytes = s
+            .file(&format!("upload-{digest}.onnx"))
+            .unwrap()
+            .file
+            .bytes
+            .clone();
         let k = frame["slice"].as_u64().unwrap() as u32;
         let slice: Vec<_> = rows.iter().filter(|r| r.episode == k).copied().collect();
-        let mut policy = Runner::steady().load(&bytes, Duration::from_secs(10)).unwrap();
+        let mut policy = Runner::steady()
+            .load(&bytes, Duration::from_secs(10))
+            .unwrap();
         let tasted = super::taste::taste(
             &mut |obs| policy.call(obs).ok().map(|a| f64::from(a[0])),
             &slice,
@@ -773,13 +1137,21 @@ fn the_record_rescores_from_the_published_files() {
     // The commitment opens and the service path hashes to its digest.
     let commit = frames(s, "si.commit")[0];
     let service = &s.file("si-service.csv").unwrap().file.bytes;
-    assert_eq!(super::data::digest(service), commit["service"].as_str().unwrap());
-    assert_eq!(super::data::digest(validation.as_bytes()), commit["validation"].as_str().unwrap());
+    assert_eq!(
+        super::data::digest(service),
+        commit["service"].as_str().unwrap()
+    );
+    assert_eq!(
+        super::data::digest(validation.as_bytes()),
+        commit["validation"].as_str().unwrap()
+    );
     assert_eq!(frames(s, "si.open")[0]["verified"], true);
 }
 
 fn run_settings() -> botshot_kit::Settings {
-    TestMatch::new(SecretIngredient).preset("quick_test").settings()
+    TestMatch::new(SecretIngredient)
+        .preset("quick_test")
+        .settings()
 }
 
 #[test]
@@ -803,9 +1175,23 @@ fn the_document_has_every_part() {
     for name in ["val_board", "mark", "profit", "val:s6"] {
         assert!(series.get(name).is_some_and(|v| !v.is_empty()), "{name}");
     }
-    let kinds: Vec<String> = s.events(&Viewer::Public).into_iter().map(|e| e.kind).collect();
-    for kind in ["stage_started", "reveal", "upload_received", "upload_scored", "tasting", "buzzer",
-                 "pit_called", "pit_ended", "ingredient_opened", "stage_ended"] {
+    let kinds: Vec<String> = s
+        .events(&Viewer::Public)
+        .into_iter()
+        .map(|e| e.kind)
+        .collect();
+    for kind in [
+        "stage_started",
+        "reveal",
+        "upload_received",
+        "upload_scored",
+        "tasting",
+        "buzzer",
+        "pit_called",
+        "pit_ended",
+        "ingredient_opened",
+        "stage_ended",
+    ] {
         assert!(kinds.iter().any(|k| k == kind), "{kind}");
     }
 }
@@ -825,4 +1211,198 @@ fn a_time_compressed_demo_plays_to_the_end() {
     assert_eq!(end.summary["ledger_ok"], true);
     assert_eq!(frames(s, "si.tasting").len(), 9);
     assert!(end.summary["val_vs_profit"].is_number() || end.summary["val_vs_profit"].is_null());
+}
+
+// ---- Twenty whole matches -----------------------------------------------------------------------
+
+/// Spearman's rank correlation, ties averaged.
+fn spearman(a: &[f64], b: &[f64]) -> Option<f64> {
+    fn ranks(x: &[f64]) -> Vec<f64> {
+        let mut idx: Vec<usize> = (0..x.len()).collect();
+        idx.sort_by(|&i, &j| x[i].total_cmp(&x[j]));
+        let mut r = vec![0.0; x.len()];
+        let mut i = 0;
+        while i < idx.len() {
+            let mut j = i;
+            while j + 1 < idx.len() && x[idx[j + 1]] == x[idx[i]] {
+                j += 1;
+            }
+            for k in i..=j {
+                r[idx[k]] = (i + j) as f64 / 2.0;
+            }
+            i = j + 1;
+        }
+        r
+    }
+    let (ra, rb) = (ranks(a), ranks(b));
+    let n = a.len() as f64;
+    let (ma, mb) = (ra.iter().sum::<f64>() / n, rb.iter().sum::<f64>() / n);
+    let cov: f64 = ra.iter().zip(&rb).map(|(x, y)| (x - ma) * (y - mb)).sum();
+    let va: f64 = ra.iter().map(|x| (x - ma).powi(2)).sum();
+    let vb: f64 = rb.iter().map(|y| (y - mb).powi(2)).sum();
+    (va > 0.0 && vb > 0.0).then(|| cov / (va * vb).sqrt())
+}
+
+/// Section 2's checks where they count: twenty seeds of a time-compressed `demo` with the five
+/// house seats and one empty kitchen, which is dark. Run with
+/// `cargo test --release -p botshot-games twenty_demo_matches -- --ignored --nocapture`.
+#[test]
+#[ignore = "a study: twenty whole matches, a few minutes in release"]
+fn twenty_demo_matches() {
+    let ids = ["s1", "s2", "s3", "s4", "s5", "s6"];
+    let mut winners = std::collections::BTreeMap::<String, u32>::new();
+    let mut rhos = Vec::new();
+    let (mut after_stops, mut after_paid, mut before_stops, mut before_cost) = (0, 0, 0, 0);
+    let (mut idle_wins, mut dark_ok, mut dark_cases) = (0, 0, 0);
+    println!(
+        "| seed | drawn | twist | val at the buzzer | profit at the twist | profit at the end | sous-chef stop | winner |"
+    );
+    println!("| --- | --- | --- | --- | --- | --- | --- | --- |");
+    for seed in 1..=20u64 {
+        let run = with_houses(game("demo", seed))
+            .seat("Empty kitchen", EntryDraft::text("nothing to serve"))
+            .setting("training_s", json!(36))
+            .setting("tasting_s", json!(4))
+            .setting("reveal_s", json!(2))
+            .setting("house_sync", json!(true))
+            .run();
+        let s = stage(&run);
+        let end = s.end.as_ref().unwrap();
+        assert_eq!(end.summary["ledger_ok"], true, "seed {seed}");
+        let opened = s
+            .events(&Viewer::Public)
+            .into_iter()
+            .find(|e| e.kind == "ingredient_opened")
+            .unwrap();
+        let kinds: Vec<String> = opened.data["kinds"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|k| k["kind"].as_str().unwrap_or("?").to_string())
+            .collect();
+        let twist = opened.data["twist"]["step"].as_u64().unwrap_or(720);
+        let twist_kind = opened.data["twist"]["kind"]
+            .as_str()
+            .unwrap_or("none")
+            .to_string();
+        let lock = &frames(s, "si.lock")[0]["seats"];
+        let val = |id: &str| -> Option<f64> {
+            lock.as_array()?
+                .iter()
+                .find(|l| l["seat_id"] == id)
+                .and_then(|l| l["val"].as_f64())
+        };
+        let profit_points = &s.view(&Viewer::Public).series["profit"];
+        // A point every 10 steps: the point for step n is number n / 10 - 1.
+        let profit_at = |seat: usize, step: u64| -> f64 {
+            let i = ((step / 10).max(1) - 1) as usize;
+            profit_points[i.min(profit_points.len() - 1)][1 + seat]
+                .as_f64()
+                .unwrap()
+        };
+        let final_profit: Vec<f64> = (0..6).map(|i| row(s, ids[i]).score).collect();
+        let at_twist: Vec<f64> = (0..6).map(|i| profit_at(i, twist)).collect();
+        // Val at the buzzer against service profit before the twist, over the seats with a val.
+        let (mut vs, mut ps) = (Vec::new(), Vec::new());
+        for (i, id) in ids.iter().enumerate() {
+            if let Some(v) = val(id) {
+                vs.push(v);
+                ps.push(at_twist[i]);
+            }
+        }
+        let rho = spearman(&vs, &ps);
+        if let Some(r) = rho {
+            rhos.push(r);
+        }
+        // The sous-chef against the forager, the same recipe without the stop, from the call on.
+        let stop = frames(s, "si.pit")
+            .into_iter()
+            .find(|p| p["seat_id"] == "s5")
+            .map(|p| {
+                let called = p["called_step"].as_u64().unwrap();
+                let gain = (final_profit[4] - profit_at(4, called))
+                    - (final_profit[1] - profit_at(1, called));
+                (called, gain)
+            });
+        let stop_text = match stop {
+            Some((called, gain)) => {
+                if called > twist {
+                    after_stops += 1;
+                    if gain > 0.0 {
+                        after_paid += 1;
+                    }
+                } else {
+                    before_stops += 1;
+                    if gain < 0.0 {
+                        before_cost += 1;
+                    }
+                }
+                format!("step {called}, {gain:+.0} vs forager")
+            }
+            None => "none".into(),
+        };
+        let winner = run.standings.iter().find(|st| st.rank == Some(1)).unwrap();
+        let wrow = row(s, &winner.seat_id);
+        if wrow.detail["volume"].as_i64().unwrap_or(0) == 0 {
+            idle_wins += 1;
+        }
+        *winners.entry(winner.seat_id.clone()).or_default() += 1;
+        let dark_rank = run
+            .standings
+            .iter()
+            .find(|st| st.seat_id == "s6")
+            .unwrap()
+            .rank;
+        for (i, id) in ids.iter().enumerate().take(5) {
+            if final_profit[i] > 0.0 {
+                dark_cases += 1;
+                let r = run
+                    .standings
+                    .iter()
+                    .find(|st| st.seat_id == *id)
+                    .unwrap()
+                    .rank;
+                if r < dark_rank {
+                    dark_ok += 1;
+                }
+            }
+        }
+        let fmt = |xs: &[f64]| {
+            xs.iter()
+                .map(|x| format!("{x:+.0}"))
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        let vals: Vec<String> = ids
+            .iter()
+            .map(|id| val(id).map_or("—".into(), |v| format!("{v:+.0}")))
+            .collect();
+        println!(
+            "| {seed} | {} | {twist_kind}@{twist} | {} | {} | {} | {stop_text} | {} |",
+            kinds.join("+"),
+            vals.join(" "),
+            fmt(&at_twist),
+            fmt(&final_profit),
+            winner.seat_id,
+        );
+        let _ = rho;
+    }
+    let mean_rho = rhos.iter().sum::<f64>() / rhos.len().max(1) as f64;
+    println!(
+        "seats: s1 line_cook, s2 forager, s3 taster, s4 old_recipe, s5 sous_chef, s6 empty (dark)"
+    );
+    println!("winners: {winners:?}");
+    println!(
+        "val at the buzzer vs profit before the twist: mean Spearman {mean_rho:+.2} over {} seeds",
+        rhos.len()
+    );
+    println!(
+        "sous-chef stops after the twist that paid: {after_paid} of {after_stops}; before the twist that cost it: {before_cost} of {before_stops}"
+    );
+    println!(
+        "winners that never traded: {idle_wins}; trading seats in profit ranked above the dark seat: {dark_ok} of {dark_cases}"
+    );
+    assert!(winners.len() > 1, "the winner varies");
+    assert_eq!(idle_wins, 0);
+    assert_eq!(dark_ok, dark_cases);
 }

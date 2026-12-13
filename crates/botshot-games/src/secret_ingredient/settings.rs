@@ -183,7 +183,7 @@ pub(crate) fn fields() -> Vec<SettingField> {
         field("max_position", "Largest position", "Money", "The most lots a seat may hold, long or short.")
             .int(10, 10_000, 400, Some("lots")),
         field("taker_fee_bps", "Taker fee", "Money", "Paid on every fill that takes liquidity, and in every tasting.")
-            .int(0, 50, 5, Some("bps")),
+            .int(0, 50, 3, Some("bps")),
         field("idle_fee", "Idle fee", "Money", "Credits a minute a seat pays while nearly flat, dark or in a pit stop.")
             .int(0, 1000, 40, Some("credits")),
         field("min_exposure", "Least exposure", "Money", "A seat holding less than this share of the largest position pays the idle fee.")
@@ -209,7 +209,7 @@ pub(crate) fn fields() -> Vec<SettingField> {
 pub(crate) fn check(raw: &Settings) -> Result<Settings, String> {
     let normalized = settings::normalize(&fields(), raw)?;
     let r = Rules::read(&normalized);
-    if r.training_ms % r.tasting_ms != 0 {
+    if !r.training_ms.is_multiple_of(r.tasting_ms) {
         return Err(format!(
             "Training ({} s) must be a whole number of tastings ({} s each)",
             r.training_ms / 1000,
@@ -264,7 +264,7 @@ pub(crate) fn presets() -> Vec<Preset> {
                 "reveal_s": 20, "lock_s": 10, "over_s": 10, "training_s": 180, "tasting_s": 20,
                 "service_s": 180, "step_ms": 250, "data_episodes": 8, "episode_steps": 1000,
                 "slice_steps": 300, "signal_strength": 1.2, "upload_gap_s": 10, "max_uploads": 15,
-                "pit_s": 45,
+                "pit_s": 45, "idle_fee": 160,
             }),
         ),
         preset(

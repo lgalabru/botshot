@@ -52,7 +52,12 @@ pub fn seed_from_text(text: &str) -> u64 {
 }
 
 /// The card (`si-card.json`): what the reveal says of the market.
-pub fn card(ingredient: &Ingredient, recipe: &Recipe, commit: &str, files: &[(String, usize, String)]) -> Value {
+pub fn card(
+    ingredient: &Ingredient,
+    recipe: &Recipe,
+    commit: &str,
+    files: &[(String, usize, String)],
+) -> Value {
     let layout = recipe.layout;
     json!({
         "feeds": ingredient.feed_names().into_iter().map(|(id, name)| json!({"id": id, "name": name})).collect::<Vec<_>>(),
@@ -66,7 +71,6 @@ pub fn card(ingredient: &Ingredient, recipe: &Recipe, commit: &str, files: &[(St
         "files": files.iter().map(|(name, bytes, digest)| json!({"name": name, "bytes": bytes, "digest": digest})).collect::<Vec<_>>(),
     })
 }
-
 
 pub struct SecretIngredient;
 
@@ -134,7 +138,12 @@ impl Game for SecretIngredient {
         stage::run(ctx)
     }
 
-    fn standings(&self, settings: &Settings, seats: &[SeatBrief], results: &[StageResult]) -> Vec<Standing> {
+    fn standings(
+        &self,
+        settings: &Settings,
+        seats: &[SeatBrief],
+        results: &[StageResult],
+    ) -> Vec<Standing> {
         use botshot_kit::settings::Read;
         results::standings(settings.int("start_equity") as f64, seats, results)
     }

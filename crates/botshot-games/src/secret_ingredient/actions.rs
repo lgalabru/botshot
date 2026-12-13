@@ -30,7 +30,12 @@ impl Stage {
         match (action.actor.clone(), kind.as_str()) {
             (Actor::Seat(id), "upload" | "pit_stop" | "pit_return") => match self.seat_index(&id) {
                 Some(seat) => self.seat_action(ctx, action, seat, By::Seat),
-                None => refuse(action, ErrorCode::Forbidden, "forbidden", "This seat is not playing"),
+                None => refuse(
+                    action,
+                    ErrorCode::Forbidden,
+                    "forbidden",
+                    "This seat is not playing",
+                ),
             },
             (Actor::Organizer, "upload" | "pit_stop" | "pit_return") => {
                 match self.seat_index(&seat_field) {
@@ -46,7 +51,12 @@ impl Stage {
             (Actor::Spectator(id), "back") => self.back(ctx, &id, action),
             (Actor::Organizer, "end_training") => {
                 if self.phase != Phase::Training || self.end_training {
-                    return refuse(action, ErrorCode::Conflict, "not_training", "Training is not running");
+                    return refuse(
+                        action,
+                        ErrorCode::Conflict,
+                        "not_training",
+                        "Training is not running",
+                    );
                 }
                 self.end_training = true;
                 action.ok(json!({"at_ms": self.now_ms}));
@@ -59,10 +69,18 @@ impl Stage {
                 "forbidden",
                 "A seat acts for itself; the organizer may act for any seat",
             ),
-            (_, "back") => refuse(action, ErrorCode::Forbidden, "forbidden", "Only spectators in the crowd back a kitchen"),
-            (_, "end_training" | "ruling" | "disqualify") => {
-                refuse(action, ErrorCode::Forbidden, "forbidden", "Only the organizer does that")
-            }
+            (_, "back") => refuse(
+                action,
+                ErrorCode::Forbidden,
+                "forbidden",
+                "Only spectators in the crowd back a kitchen",
+            ),
+            (_, "end_training" | "ruling" | "disqualify") => refuse(
+                action,
+                ErrorCode::Forbidden,
+                "forbidden",
+                "Only the organizer does that",
+            ),
             (_, other) => {
                 let other = other.to_string();
                 refuse(
@@ -84,7 +102,12 @@ impl Stage {
                     Some(value) => match value.as_u64() {
                         Some(step) => Some(step),
                         None => {
-                            return refuse(action, ErrorCode::BadRequest, "bad_step", "at_step must be a whole step number");
+                            return refuse(
+                                action,
+                                ErrorCode::BadRequest,
+                                "bad_step",
+                                "at_step must be a whole step number",
+                            );
                         }
                     },
                 };
@@ -126,7 +149,10 @@ impl Stage {
             let wait = last + self.rules.upload_gap_ms - now;
             Some((
                 "too_soon",
-                format!("retry_in_ms {wait}: uploads are at least {} s apart", self.rules.upload_gap_ms / 1000),
+                format!(
+                    "retry_in_ms {wait}: uploads are at least {} s apart",
+                    self.rules.upload_gap_ms / 1000
+                ),
             ))
         } else {
             None
@@ -154,24 +180,46 @@ impl Stage {
         };
         let id = self.accept_upload(ctx, seat, &file.filename, bytes, by, in_pit, now, 0);
         let u = self.upload(id);
-        action.ok(json!({"upload_id": id, "digest": u.digest, "bytes": u.size(), "status": "pending"}));
+        action.ok(
+            json!({"upload_id": id, "digest": u.digest, "bytes": u.size(), "status": "pending"}),
+        );
     }
 
     fn back(&mut self, ctx: &mut StageCtx, spectator: &str, action: Incoming) {
         self.crowd.fund(spectator);
         if self.phase > Phase::Training {
-            return refuse(action, ErrorCode::Conflict, "betting_closed", "Backing closes at the buzzer");
+            return refuse(
+                action,
+                ErrorCode::Conflict,
+                "betting_closed",
+                "Backing closes at the buzzer",
+            );
         }
         let seat_id = action.action["seat_id"].as_str().unwrap_or("").to_string();
         let Some(seat) = self.seat_index(&seat_id) else {
-            return refuse(action, ErrorCode::NotFound, "unknown_seat", format!("No seat {seat_id:?} is playing"));
+            return refuse(
+                action,
+                ErrorCode::NotFound,
+                "unknown_seat",
+                format!("No seat {seat_id:?} is playing"),
+            );
         };
         if !self.seats[seat].live() {
             let name = self.seats[seat].name.clone();
-            return refuse(action, ErrorCode::Conflict, "seat_out", format!("{name} is out"));
+            return refuse(
+                action,
+                ErrorCode::Conflict,
+                "seat_out",
+                format!("{name} is out"),
+            );
         }
         let Some(stake) = action.action["stake"].as_i64() else {
-            return refuse(action, ErrorCode::BadRequest, "bad_stake", "stake must be a whole number of chips, at least 1");
+            return refuse(
+                action,
+                ErrorCode::BadRequest,
+                "bad_stake",
+                "stake must be a whole number of chips, at least 1",
+            );
         };
         match self.crowd.back(spectator, &seat_id, stake) {
             Err(CrowdError::BadStake) => refuse(
@@ -182,7 +230,12 @@ impl Stage {
             ),
             Err(CrowdError::Insufficient) => {
                 let balance = self.crowd.balance(spectator);
-                refuse(action, ErrorCode::Conflict, "insufficient", format!("{} chips left", thousands_int(balance)))
+                refuse(
+                    action,
+                    ErrorCode::Conflict,
+                    "insufficient",
+                    format!("{} chips left", thousands_int(balance)),
+                )
             }
             Ok(backing_id) => {
                 let pool = self.crowd.pool();
@@ -194,16 +247,27 @@ impl Stage {
                 );
                 super::stage::series(ctx, "pool", json!([pool]));
                 self.refresh_spectator(ctx, spectator, "");
-                action.ok(json!({"backing_id": backing_id, "balance": self.crowd.balance(spectator),
-                                 "pool": pool}));
+                action.ok(
+                    json!({"backing_id": backing_id, "balance": self.crowd.balance(spectator),
+                                 "pool": pool}),
+                );
             }
         }
     }
 
     fn ruling(&mut self, ctx: &mut StageCtx, action: Incoming) {
-        let text = action.action["text"].as_str().unwrap_or("").trim().to_string();
+        let text = action.action["text"]
+            .as_str()
+            .unwrap_or("")
+            .trim()
+            .to_string();
         if text.is_empty() || text.chars().count() > 280 {
-            return refuse(action, ErrorCode::BadRequest, "bad_text", "A ruling is 1 to 280 characters");
+            return refuse(
+                action,
+                ErrorCode::BadRequest,
+                "bad_text",
+                "A ruling is 1 to 280 characters",
+            );
         }
         let seat_id = action.action["seat_id"].as_str().map(str::to_string);
         let mut draft = DocEventDraft::new("ruling", text.clone());
@@ -218,13 +282,27 @@ impl Stage {
 
     fn disqualify(&mut self, ctx: &mut StageCtx, action: Incoming) {
         let id = action.action["seat_id"].as_str().unwrap_or("").to_string();
-        let reason = action.action["reason"].as_str().unwrap_or("").trim().to_string();
+        let reason = action.action["reason"]
+            .as_str()
+            .unwrap_or("")
+            .trim()
+            .to_string();
         let Some(seat) = self.seat_index(&id) else {
-            return refuse(action, ErrorCode::NotFound, "unknown_seat", format!("No seat {id:?} is playing"));
+            return refuse(
+                action,
+                ErrorCode::NotFound,
+                "unknown_seat",
+                format!("No seat {id:?} is playing"),
+            );
         };
         if !self.seats[seat].live() || self.phase == Phase::Over {
             let name = self.seats[seat].name.clone();
-            return refuse(action, ErrorCode::Conflict, "seat_out", format!("{name} is already out"));
+            return refuse(
+                action,
+                ErrorCode::Conflict,
+                "seat_out",
+                format!("{name} is already out"),
+            );
         }
         self.disqualified += 1;
         let account = self.seats[seat].account;

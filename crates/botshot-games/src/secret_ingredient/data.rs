@@ -43,7 +43,12 @@ pub fn episode(
 }
 
 /// `si-dataset.csv`'s rows: `data_episodes` episodes of `episode_steps`, episodes from 1.
-pub fn dataset(ingredient: &Ingredient, rng: &Rng, layout: &Layout, rules: MarketRules) -> Vec<Row> {
+pub fn dataset(
+    ingredient: &Ingredient,
+    rng: &Rng,
+    layout: &Layout,
+    rules: MarketRules,
+) -> Vec<Row> {
     let mut rows = Vec::new();
     for e in 1..=layout.data_episodes {
         let mut stream = rng.clone();
@@ -65,8 +70,20 @@ pub fn dataset(ingredient: &Ingredient, rng: &Rng, layout: &Layout, rules: Marke
 
 /// Validation slice `k`: 16 rows of history, then `slice_steps` rows tasted. The episode column
 /// holds `k`.
-pub fn slice(ingredient: &Ingredient, rng: Rng, k: u32, layout: &Layout, rules: MarketRules) -> Vec<Row> {
-    episode(ingredient, rng, k, HISTORY as u32 + layout.slice_steps, rules)
+pub fn slice(
+    ingredient: &Ingredient,
+    rng: Rng,
+    k: u32,
+    layout: &Layout,
+    rules: MarketRules,
+) -> Vec<Row> {
+    episode(
+        ingredient,
+        rng,
+        k,
+        HISTORY as u32 + layout.slice_steps,
+        rules,
+    )
 }
 
 /// The service path: the warm-up steps, then `service_steps`, the twist from its step.
@@ -136,7 +153,15 @@ impl Pantry {
         );
         let dataset = dataset(&ingredient, &rng("data"), &layout, recipe.rules);
         let slices = (1..=layout.slices)
-            .map(|k| slice(&ingredient, rng(&format!("validation/{k}")), k, &layout, recipe.rules))
+            .map(|k| {
+                slice(
+                    &ingredient,
+                    rng(&format!("validation/{k}")),
+                    k,
+                    &layout,
+                    recipe.rules,
+                )
+            })
             .collect();
         let (service_seed, path) = service_path(&ingredient, rng("service"), &layout);
         Self {

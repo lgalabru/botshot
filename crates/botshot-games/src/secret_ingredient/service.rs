@@ -57,8 +57,13 @@ impl Stage {
             if self.trading(seat, step) {
                 let (target, urgency) = (self.seats[seat].target, self.seats[seat].urgency);
                 let mut working = self.seats[seat].working.take();
-                self.m
-                    .work(account, &mut working, target, urgency, self.rules.max_position);
+                self.m.work(
+                    account,
+                    &mut working,
+                    target,
+                    urgency,
+                    self.rules.max_position,
+                );
                 self.seats[seat].working = working;
             } else if self.seats[seat].in_pit(step) || !self.seats[seat].live() {
                 self.seats[seat].working = None;
@@ -76,8 +81,7 @@ impl Stage {
         // (4) The exchange, along the committed path.
         let tick = self.pantry.path[(WARMUP_STEPS + step - 1) as usize];
         self.m.step(&tick);
-        self.rows
-            .push(self.m.row(0, (WARMUP_STEPS + step) as u32));
+        self.rows.push(self.m.row(0, (WARMUP_STEPS + step) as u32));
         self.read_fills();
         // (5) The idle fee, dark seats and stops included.
         let fee = self.rules.idle_units();
@@ -98,7 +102,11 @@ impl Stage {
             self.seats[seat].profits.push(profit);
         }
         self.check_ledgers(ctx, step);
-        series(ctx, "mark", json!([round2(self.m.mark()), round2(self.m.fair())]));
+        series(
+            ctx,
+            "mark",
+            json!([round2(self.m.mark()), round2(self.m.fair())]),
+        );
         if step.is_multiple_of(PROFIT_EVERY) || step == steps {
             let profits: Vec<Value> = (0..n).map(|s| json!(credits(self.profit(s)))).collect();
             series(ctx, "profit", Value::Array(profits));
@@ -166,12 +174,15 @@ impl Stage {
                     error.status()
                 );
                 let seat_id = s.id.clone();
-                ctx.doc().event(
-                    DocEventDraft::new("model_fault", text).seat(&seat_id).data(json!({
-                        "seat_id": seat_id, "upload_id": upload, "status": error.status(),
-                        "detail": error.to_string(),
-                    })),
-                );
+                ctx.doc()
+                    .event(
+                        DocEventDraft::new("model_fault", text)
+                            .seat(&seat_id)
+                            .data(json!({
+                                "seat_id": seat_id, "upload_id": upload, "status": error.status(),
+                                "detail": error.to_string(),
+                            })),
+                    );
             }
         }
     }
@@ -195,8 +206,9 @@ impl Stage {
             } else {
                 "sell"
             };
+            // The service step the fill came in (0 in the warm-up), not the exchange's count.
             self.fills.push(json!([
-                trade.step,
+                self.step,
                 self.account_name(trade.taker),
                 self.account_name(trade.maker),
                 side,
@@ -284,6 +296,13 @@ impl Stage {
                 format!("The pit window closed at step {close}"),
             ));
         }
+        // A stop booked ahead names its step; one called now must be in the window.
+        if at_step.is_none() && next < open {
+            return Err((
+                "pit_closed",
+                format!("The pit window opens at step {open}; book a stop ahead with at_step"),
+            ));
+        }
         if s.pit.is_some() {
             return Err(("in_pit", format!("{} is already in a pit stop", s.name)));
         }
@@ -363,8 +382,10 @@ impl Stage {
                 ),
             )
             .seat(&seat_id)
-            .data(json!({"seat_id": seat_id, "start_step": start, "end_step": end,
-                         "tape": tape_name, "profit": credits(profit)})),
+            .data(
+                json!({"seat_id": seat_id, "start_step": start, "end_step": end,
+                         "tape": tape_name, "profit": credits(profit)}),
+            ),
         );
         Ok(json!({"start_step": start, "end_step": end, "tape": tape_name}))
     }
@@ -432,7 +453,16 @@ impl Stage {
                     p.house_due = None;
                 }
                 let now = ctx.clock_ms();
-                self.accept_upload(ctx, seat, "sous_chef-stop.onnx", Arc::from(bytes), By::House, true, now, width);
+                self.accept_upload(
+                    ctx,
+                    seat,
+                    "sous_chef-stop.onnx",
+                    Arc::from(bytes),
+                    By::House,
+                    true,
+                    now,
+                    width,
+                );
             }
         }
         let pit = self.seats[seat].pit.clone().expect("checked above");
@@ -464,12 +494,13 @@ impl Stage {
                         "{}'s stop upload #{id} failed to load: the locked model resumes.",
                         s.name
                     );
-                    ctx.doc().event(
-                        DocEventDraft::new("model_fault", text).seat(&seat_id).data(json!({
-                            "seat_id": seat_id, "upload_id": id, "status": "load_failed",
-                            "detail": error,
-                        })),
-                    );
+                    ctx.doc()
+                        .event(DocEventDraft::new("model_fault", text).seat(&seat_id).data(
+                            json!({
+                                "seat_id": seat_id, "upload_id": id, "status": "load_failed",
+                                "detail": error,
+                            }),
+                        ));
                 }
             }
         }
@@ -514,12 +545,11 @@ impl Stage {
             (_, Some(id)) => format!("{name} is back on its locked model #{id}."),
             _ => format!("{name} is back, with no model."),
         };
-        ctx.doc().event(
-            DocEventDraft::new("pit_ended", text)
-                .seat(&seat_id)
-                .data(json!({"seat_id": seat_id, "at_step": step, "upload_id": running,
-                             "digest": digest_now, "retrained": retrained})),
-        );
+        ctx.doc()
+            .event(DocEventDraft::new("pit_ended", text).seat(&seat_id).data(
+                json!({"seat_id": seat_id, "at_step": step, "upload_id": running,
+                             "digest": digest_now, "retrained": retrained}),
+            ));
     }
 
     /// The sous-chef's rule: in the window, with a stop left, when its profit fell
@@ -617,9 +647,10 @@ impl Stage {
                 ),
                 _ => "Nobody backed the winner: the pool goes to the house.".into(),
             };
-            ctx.doc().event(DocEventDraft::new("backing_paid", text).data(json!({
-                "pool": payout.pool, "winners": payout.paid.len(), "paid": paid,
-            })));
+            ctx.doc()
+                .event(DocEventDraft::new("backing_paid", text).data(json!({
+                    "pool": payout.pool, "winners": payout.paid.len(), "paid": paid,
+                })));
         }
         let spectators: Vec<(String, String)> = ctx
             .spectators()
@@ -633,7 +664,10 @@ impl Stage {
         let (text, data) = match self.winner {
             Some(w) => {
                 let s = &self.seats[w];
-                let bytes = s.running.as_ref().map_or(0, |r| self.upload(r.upload).size());
+                let bytes = s
+                    .running
+                    .as_ref()
+                    .map_or(0, |r| self.upload(r.upload).size());
                 (
                     format!(
                         "{} wins, {}, on {}.",

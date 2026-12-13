@@ -123,7 +123,14 @@ impl Scorer {
     }
 
     /// Tastes a model on a slice: state zeroed first, an erring call keeping the last target.
-    pub fn taste(&mut self, upload: u32, slice: u32, taster: Taster, rows: Arc<Vec<Row>>, paper: Paper) {
+    pub fn taste(
+        &mut self,
+        upload: u32,
+        slice: u32,
+        taster: Taster,
+        rows: Arc<Vec<Row>>,
+        paper: Paper,
+    ) {
         let tx = self.tx.clone();
         self.busy += 1;
         std::thread::spawn(move || {

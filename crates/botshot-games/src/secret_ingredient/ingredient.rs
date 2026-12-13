@@ -124,8 +124,10 @@ impl Structure {
 
     pub fn to_json(&self) -> Value {
         match *self {
-            Self::Lead { feed, lag, sign, a } => json!({"kind": "lead", "feed": letter(feed).to_string(),
-                "lag": lag, "sign": sign, "a": round4(a)}),
+            Self::Lead { feed, lag, sign, a } => {
+                json!({"kind": "lead", "feed": letter(feed).to_string(),
+                "lag": lag, "sign": sign, "a": round4(a)})
+            }
             Self::Pair {
                 feed,
                 gate,
@@ -257,8 +259,8 @@ impl Ingredient {
             })
             .collect();
         let twist = twist.then(|| {
-            let step = ((rng.range(TWIST_AT.0, TWIST_AT.1) * service_steps as f64).round() as u64)
-                .max(1);
+            let step =
+                ((rng.range(TWIST_AT.0, TWIST_AT.1) * service_steps as f64).round() as u64).max(1);
             let strongest = structures
                 .iter()
                 .enumerate()
@@ -441,8 +443,13 @@ impl<'a> Path<'a> {
 
     /// The structures in force at this step.
     fn active(&self) -> Vec<(usize, Structure)> {
-        let mut out: Vec<(usize, Structure)> =
-            self.ingredient.structures.iter().cloned().enumerate().collect();
+        let mut out: Vec<(usize, Structure)> = self
+            .ingredient
+            .structures
+            .iter()
+            .cloned()
+            .enumerate()
+            .collect();
         if let (true, Some(twist)) = (self.twisted(), &self.ingredient.twist) {
             match twist.kind {
                 TwistKind::Flip => {
@@ -566,7 +573,11 @@ mod tests {
     }
 
     /// The slope of `r_t / σ` on the weight `pick` gives, over the steps where it gives one.
-    fn mean_where(ing: &Ingredient, twist_from: Option<u64>, pick: impl Fn(&Path, &Tick) -> Option<f64>) -> f64 {
+    fn mean_where(
+        ing: &Ingredient,
+        twist_from: Option<u64>,
+        pick: impl Fn(&Path, &Tick) -> Option<f64>,
+    ) -> f64 {
         let mut path = Path::new(ing, Rng::new(7, "t"), twist_from);
         let (mut sum, mut n) = (0.0, 0.0);
         for _ in 0..60_000 {

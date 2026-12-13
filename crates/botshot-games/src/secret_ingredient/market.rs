@@ -34,7 +34,9 @@ const HALF_SPREAD: f64 = 0.0002;
 const LEVEL_SPACING: f64 = 0.0004;
 /// The house ladder's depth as a multiple of the exchange's default, so twelve seats at their
 /// cap do not empty it.
-const DEPTH: f64 = 8.0;
+const DEPTH: f64 = 32.0;
+/// The share of a taken level the house puts back each step.
+const REFILL: f64 = 1.0;
 /// Credits the house accounts are funded with by the exchange's bank, whatever they lose.
 const SCRATCH_EXCHANGE_LABEL: u64 = 0x5EC2E7;
 
@@ -201,6 +203,7 @@ fn makers() -> MakerConfig {
         level_spacing: LEVEL_SPACING,
         mid_weight: 0.0,
         depth: default.depth.iter().map(|d| d * DEPTH).collect(),
+        refill_rate: REFILL,
         ..default
     }
 }
@@ -535,8 +538,16 @@ mod tests {
             Some((Side::Sell, 99.7, 500))
         );
         // A gap under a lot cancels; a target past ±1 is held to it.
-        assert_eq!(order_for(0.501, 0.5, 200, Some(99.0), Some(101.0), 100.0, 400), None);
-        assert_eq!(order_for(3.0, 0.0, 0, Some(99.0), None, 100.0, 400).unwrap().2, 400);
+        assert_eq!(
+            order_for(0.501, 0.5, 200, Some(99.0), Some(101.0), 100.0, 400),
+            None
+        );
+        assert_eq!(
+            order_for(3.0, 0.0, 0, Some(99.0), None, 100.0, 400)
+                .unwrap()
+                .2,
+            400
+        );
     }
 
     #[test]

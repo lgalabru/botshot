@@ -226,10 +226,7 @@ impl Unit {
             let i = *rng.pick(&pool).expect("inputs");
             v[i] += normal(rng) * gain;
         }
-        Self {
-            v,
-            c: normal(rng),
-        }
+        Self { v, c: normal(rng) }
     }
 
     /// Four units over one random pair of inputs.
@@ -494,8 +491,14 @@ impl Gram {
         for (row, value) in self.a.iter_mut().zip(&line) {
             row.push(*value);
         }
-        self.b
-            .push(self.w.iter().zip(&col).zip(&self.y).map(|((w, c), y)| w * c * y).sum());
+        self.b.push(
+            self.w
+                .iter()
+                .zip(&col)
+                .zip(&self.y)
+                .map(|((w, c), y)| w * c * y)
+                .sum(),
+        );
         self.a.push(line);
         self.cols.push(col);
     }
@@ -574,11 +577,16 @@ mod tests {
 
     #[test]
     fn ridge_recovers_a_line() {
-        let h: Vec<Vec<f64>> = (0..400).map(|i| vec![i as f64 / 100.0, (i % 7) as f64]).collect();
+        let h: Vec<Vec<f64>> = (0..400)
+            .map(|i| vec![i as f64 / 100.0, (i % 7) as f64])
+            .collect();
         let y: Vec<f64> = h.iter().map(|r| 2.0 * r[0] - 0.5 * r[1] + 1.0).collect();
         let w = vec![1.0; 400];
         let (beta, intercept) = ridge(&h, &y, &w);
-        assert!((beta[0] - 2.0).abs() < 0.01 && (beta[1] + 0.5).abs() < 0.01, "{beta:?}");
+        assert!(
+            (beta[0] - 2.0).abs() < 0.01 && (beta[1] + 0.5).abs() < 0.01,
+            "{beta:?}"
+        );
         assert!((intercept - 1.0).abs() < 0.05, "{intercept}");
     }
 }

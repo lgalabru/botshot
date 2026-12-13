@@ -3,11 +3,12 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
-use std::sync::mpsc::TryRecvError;
 
 use botshot_exchange::{AccountId, OrderId};
 use botshot_kit::commit::{Commitment, Opening};
-use botshot_kit::{DocEventDraft, Flow, Policy, PolicyError, Release, StageCtx, StageEnd, Visibility};
+use botshot_kit::{
+    DocEventDraft, Flow, Policy, PolicyError, Release, StageCtx, StageEnd, Visibility,
+};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
@@ -238,6 +239,9 @@ impl SeatState {
     }
 }
 
+/// A tasting's uploads still out, and each seat's current upload when it fell.
+pub(super) type TastingWait = (BTreeSet<u32>, Vec<(usize, u32)>);
+
 pub(super) struct Stage {
     pub rules: Rules,
     pub pantry: Pantry,
@@ -265,7 +269,7 @@ pub(super) struct Stage {
     pub tastings: u32,
     pub end_training: bool,
     /// Tastings whose frame waits for its slice's results: the uploads still out.
-    pub tasting_wait: BTreeMap<u32, (BTreeSet<u32>, Vec<(usize, u32)>)>,
+    pub tasting_wait: BTreeMap<u32, TastingWait>,
     pub step: u64,
     pub rotate: usize,
     pub trade_seq: u64,
@@ -515,15 +519,10 @@ impl Stage {
             if self.phase == Phase::Training {
                 changed |= self.submit_ready(ctx, None);
             }
-            loop {
-                match self.scorer.rx.try_recv() {
-                    Ok(done) => {
-                        self.scorer.finished(&done);
-                        self.apply(ctx, done);
-                        changed = true;
-                    }
-                    Err(TryRecvError::Empty | TryRecvError::Disconnected) => break,
-                }
+            while let Ok(done) = self.scorer.rx.try_recv() {
+                self.scorer.finished(&done);
+                self.apply(ctx, done);
+                changed = true;
             }
         }
         changed
@@ -625,13 +624,20 @@ impl Stage {
         let _ = ctx.publish_file("si-service.csv", service, "text/csv", Release::AtEnd);
         let card_bytes = serde_json::to_vec_pretty(&self.card).unwrap_or_default();
         let dataset = to_csv(&self.pantry.dataset);
-        let _ = ctx.publish_file("si-card.json", card_bytes.clone(), "application/json", Release::Now);
+        let _ = ctx.publish_file(
+            "si-card.json",
+            card_bytes.clone(),
+            "application/json",
+            Release::Now,
+        );
         let _ = ctx.publish_file("si-dataset.csv", dataset, "text/csv", Release::Now);
-        let mut files = vec![json!({"name": "si-card.json", "bytes": card_bytes.len(), "digest": digest(&card_bytes)})];
+        let mut files = vec![
+            json!({"name": "si-card.json", "bytes": card_bytes.len(), "digest": digest(&card_bytes)}),
+        ];
         files.extend(
-            self.files
-                .iter()
-                .map(|(name, bytes, digest)| json!({"name": name, "bytes": bytes, "digest": digest})),
+            self.files.iter().map(
+                |(name, bytes, digest)| json!({"name": name, "bytes": bytes, "digest": digest}),
+            ),
         );
         ctx.record(
             "si.reveal",
@@ -657,8 +663,16 @@ impl Stage {
                 format!(
                     "Ten feeds, {} {}{}.",
                     count_word(structures).to_lowercase(),
-                    if structures == 1 { "structure" } else { "structures" },
-                    if self.rules.twist { ", a twist in service" } else { ", no twist" }
+                    if structures == 1 {
+                        "structure"
+                    } else {
+                        "structures"
+                    },
+                    if self.rules.twist {
+                        ", a twist in service"
+                    } else {
+                        ", no twist"
+                    }
                 ),
             )
             .data(json!({
@@ -668,9 +682,11 @@ impl Stage {
         );
         // Entry files are the first uploads, received at 0 ms.
         for seat in 0..self.seats.len() {
-            let file = ctx.seats().iter().find(|s| s.id == self.seats[seat].id).and_then(|s| {
-                s.entry.as_ref().and_then(|e| e.file(SLOT)).cloned()
-            });
+            let file = ctx
+                .seats()
+                .iter()
+                .find(|s| s.id == self.seats[seat].id)
+                .and_then(|s| s.entry.as_ref().and_then(|e| e.file(SLOT)).cloned());
             if let Some(file) = file {
                 match file.bytes() {
                     Ok(bytes) => {
@@ -807,7 +823,13 @@ impl Stage {
         }
     }
 
-    fn apply_check(&mut self, ctx: &mut StageCtx, id: u32, checked: Checked, taster: Option<Taster>) {
+    fn apply_check(
+        &mut self,
+        ctx: &mut StageCtx,
+        id: u32,
+        checked: Checked,
+        taster: Option<Taster>,
+    ) {
         let passed = checked.passed() && taster.is_some();
         ctx.record(
             "si.check",
@@ -818,7 +840,11 @@ impl Stage {
             Visibility::Public,
         );
         let u = &mut self.uploads[id as usize];
-        u.status = if passed { Status::Passed } else { Status::Failed };
+        u.status = if passed {
+            Status::Passed
+        } else {
+            Status::Failed
+        };
         u.taster = taster;
         let seat = u.seat;
         let (code, detail) = (checked.code, checked.detail.clone());
@@ -920,7 +946,11 @@ impl Stage {
         let (name, seat_id) = (s.name.clone(), s.id.clone());
         let mut text = format!("{name}: {} a slice", signed1(val.unwrap_or(0.0)));
         if let Some(p) = prev {
-            let word = if val.unwrap_or(0.0) >= p { "up" } else { "down" };
+            let word = if val.unwrap_or(0.0) >= p {
+                "up"
+            } else {
+                "down"
+            };
             text.push_str(&format!(", {word} from {}", signed1(p)));
         }
         text.push('.');
@@ -935,8 +965,10 @@ impl Stage {
         ctx.doc().event(
             DocEventDraft::new("upload_scored", text)
                 .seat(&seat_id)
-                .data(json!({"seat_id": seat_id, "upload_id": id, "val": val, "prev_val": prev,
-                             "shape": shape})),
+                .data(
+                    json!({"seat_id": seat_id, "upload_id": id, "val": val, "prev_val": prev,
+                             "shape": shape}),
+                ),
         );
     }
 
@@ -1004,7 +1036,8 @@ impl Stage {
             None => format!("Tasting {k} of {of}: nobody has a passing model yet."),
         };
         let moves = leader.is_some() && self.leader != leader;
-        ctx.doc().event(DocEventDraft::new("tasting", text).data(json!({
+        ctx.doc()
+            .event(DocEventDraft::new("tasting", text).data(json!({
             "k": k, "of": of, "leader": leader.map(|l| self.seats[l].id.clone()), "moves": moves,
         })));
         self.leader = leader;
@@ -1027,7 +1060,9 @@ impl Stage {
                 let Some(h) = self.seats[seat].house else {
                     continue;
                 };
-                if !self.seats[seat].live() || !house::boundaries(h.id, self.rules.tastings).contains(&k) {
+                if !self.seats[seat].live()
+                    || !house::boundaries(h.id, self.rules.tastings).contains(&k)
+                {
                     continue;
                 }
                 while !self.seats[seat].cooked.contains_key(&k) {
@@ -1053,7 +1088,11 @@ impl Stage {
             if self.seats[seat].house.is_none() || !self.seats[seat].live() {
                 continue;
             }
-            let ready: Vec<u32> = self.seats[seat].cooked.range(..=upto).map(|(k, _)| *k).collect();
+            let ready: Vec<u32> = self.seats[seat]
+                .cooked
+                .range(..=upto)
+                .map(|(k, _)| *k)
+                .collect();
             let Some(&newest) = ready.last() else {
                 continue;
             };
@@ -1065,9 +1104,21 @@ impl Stage {
                 }
             }
             if let Some((bytes, width)) = taken {
-                let name = format!("{}-{newest}.onnx", self.seats[seat].house.map_or("house", |h| h.id));
+                let name = format!(
+                    "{}-{newest}.onnx",
+                    self.seats[seat].house.map_or("house", |h| h.id)
+                );
                 if self.seats[seat].counted < self.rules.max_uploads {
-                    self.accept_upload(ctx, seat, &name, Arc::from(bytes), By::House, false, now, width);
+                    self.accept_upload(
+                        ctx,
+                        seat,
+                        &name,
+                        Arc::from(bytes),
+                        By::House,
+                        false,
+                        now,
+                        width,
+                    );
                     any = true;
                 }
             }
@@ -1110,15 +1161,19 @@ impl Stage {
                         let s = &self.seats[seat];
                         let next = candidates.iter().find(|&&c| c < id);
                         let text = match next {
-                            Some(n) => format!("{}'s locked model failed to load: running #{n}.", s.name),
+                            Some(n) => {
+                                format!("{}'s locked model failed to load: running #{n}.", s.name)
+                            }
                             None => format!("{}'s locked model failed to load: dark.", s.name),
                         };
                         let seat_id = s.id.clone();
                         ctx.doc().event(
-                            DocEventDraft::new("model_fault", text).seat(&seat_id).data(json!({
-                                "seat_id": seat_id, "upload_id": id, "status": "load_failed",
-                                "detail": error,
-                            })),
+                            DocEventDraft::new("model_fault", text)
+                                .seat(&seat_id)
+                                .data(json!({
+                                    "seat_id": seat_id, "upload_id": id, "status": "load_failed",
+                                    "detail": error,
+                                })),
                         );
                     }
                 }
@@ -1274,7 +1329,9 @@ pub(super) fn count_word(n: usize) -> String {
         "No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten",
         "Eleven", "Twelve",
     ];
-    WORDS.get(n).map_or_else(|| n.to_string(), |w| w.to_string())
+    WORDS
+        .get(n)
+        .map_or_else(|| n.to_string(), |w| w.to_string())
 }
 
 /// Appends a point to a series, the show clock first.

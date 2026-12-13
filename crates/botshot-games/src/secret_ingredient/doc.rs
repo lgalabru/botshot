@@ -146,8 +146,12 @@ impl Stage {
         let step_ms = self.rules.step_ms;
         let in_service = self.phase == Phase::Service;
         let pit_open = in_service && self.step + 1 >= open && self.step + 1 < close;
-        let next_tasting = (self.phase == Phase::Training && self.opened < self.tastings)
-            .then(|| self.rules.tasting_at(self.opened + 1).saturating_sub(self.now_ms));
+        let next_tasting =
+            (self.phase == Phase::Training && self.opened < self.tastings).then(|| {
+                self.rules
+                    .tasting_at(self.opened + 1)
+                    .saturating_sub(self.now_ms)
+            });
         let opened = (self.phase == Phase::Over).then(|| {
             json!({
                 "kinds": self.pantry.ingredient.structures.iter().map(|s| s.to_json()).collect::<Vec<_>>(),
@@ -194,9 +198,10 @@ impl Stage {
         let locked = summary(s.locked).map(|(id, u)| {
             json!({"upload_id": id, "digest": u.digest, "bytes": u.size(), "val": u.val()})
         });
-        let running = s.running.as_ref().map(|r| {
-            json!({"upload_id": r.upload, "digest": self.upload(r.upload).digest})
-        });
+        let running = s
+            .running
+            .as_ref()
+            .map(|r| json!({"upload_id": r.upload, "digest": self.upload(r.upload).digest}));
         let failed = s
             .uploads
             .iter()
@@ -225,9 +230,9 @@ impl Stage {
 
     fn seat_mine(&self, seat: usize) -> Value {
         let s = &self.seats[seat];
-        let next = s
-            .last_upload_ms
-            .map_or(0, |last| (last + self.rules.upload_gap_ms).saturating_sub(self.now_ms));
+        let next = s.last_upload_ms.map_or(0, |last| {
+            (last + self.rules.upload_gap_ms).saturating_sub(self.now_ms)
+        });
         let uploads: Vec<Value> = s
             .uploads
             .iter()

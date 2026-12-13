@@ -2,10 +2,9 @@
 //! and upload through the same path as a team. Checkpoint `k` is a pure function of the
 //! dataset, the recipe and `k`, so a checkpoint is the same file however the threads ran.
 
-use botshot_kit::{HouseOption, Rng};
+use botshot_kit::HouseOption;
 use botshot_runner::{Dense, write_mlp};
 
-use super::data::{Pantry, Recipe};
 use super::learn::{self, Table};
 use super::market::Row;
 
@@ -14,25 +13,13 @@ pub const FORAGER_MAX_WIDTH: usize = 256;
 /// The forager's random features.
 pub const FORAGER_SEED: u64 = 0xF0_8A6E;
 
-/// Last year's recipe, as layers. Stand-in until the kit's file is checked in.
-pub fn old_recipe_layers() -> Vec<Dense> {
-    let recipe = Recipe {
-        layout: super::data::Layout {
-            data_episodes: 24,
-            episode_steps: 2000,
-            slices: 0,
-            slice_steps: 0,
-            service_steps: 0,
-        },
-        structures: 3,
-        signal: 1.0,
-        twist: false,
-        rules: super::market::MarketRules { taker_fee_bps: 5 },
-    };
-    let seed = super::seed_from_text("last-year");
-    let pantry = Pantry::make(&|label| Rng::new(seed, label), &recipe);
-    learn::rff(&learn::table(&pantry.dataset, None), 128, 1)
-}
+/// Last year's recipe (section 4): the training kit's `rff` recipe, 128 units, on the dataset of
+/// ingredient seed `last-year` at the show's sizes, written by
+/// `apps/harness/kit/secret_ingredient/chef.py`. It knows the family, not this market.
+pub const OLD_RECIPE: &[u8] = include_bytes!("house/old_recipe.onnx");
+/// Its SHA-256, so a changed file is noticed.
+pub const OLD_RECIPE_DIGEST: &str =
+    "36134a8fc33f726c6723cbcb8e3281d6a2c8a0f04eac5eed06739269613f6662";
 
 /// The share of a pit tape, from its end, a retrain weights more, and by how much.
 pub const RETRAIN_TAIL: f64 = 0.25;
@@ -155,7 +142,8 @@ pub(crate) fn train(
             for k in boundaries(id, tastings) {
                 // Checkpoint k+1 sees min(1, 4(k+1)/K) of the rows.
                 let share = (4.0 * f64::from(k + 1) / f64::from(tastings.max(1))).min(1.0);
-                let n = ((rows.len() as f64 * share) as usize).clamp(learn::HORIZON + 2, rows.len());
+                let n =
+                    ((rows.len() as f64 * share) as usize).clamp(learn::HORIZON + 2, rows.len());
                 let layers = learn::linear(&learn::table(&rows[..n], None));
                 if !out(k, write_mlp(&layers, urgency), 0) {
                     return;
@@ -202,5 +190,20 @@ pub(crate) fn stop_upload(rows: &[Row], tape: &[Row], width: usize, cap: u64) ->
 
 /// Last year's recipe as a file.
 pub(crate) fn old_recipe_file() -> Vec<u8> {
-    write_mlp(&old_recipe_layers(), 0.5)
+    OLD_RECIPE.to_vec()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn last_years_recipe_is_the_kits_file_and_fits_every_preset() {
+        assert_eq!(super::super::data::digest(OLD_RECIPE), OLD_RECIPE_DIGEST);
+        // quick_test's cap is the smallest of the presets'.
+        assert!(OLD_RECIPE.len() <= 32_768, "{} bytes", OLD_RECIPE.len());
+        let shape = botshot_runner::describe(OLD_RECIPE).expect("an ONNX file");
+        assert_eq!(shape.depth, 2);
+        assert!(!shape.stateful);
+    }
 }
