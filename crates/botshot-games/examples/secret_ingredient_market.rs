@@ -1,0 +1,346 @@
+//! Secret Ingredient's market, offline (`docs/games/secret-ingredient.md`, section 4).
+//!
+//! ```text
+//! cargo run --release -p botshot-games --example secret_ingredient_market -- dump --seed 7 --out <dir> [--preset show] [--hidden]
+//! cargo run --release -p botshot-games --example secret_ingredient_market -- sweep --seeds 1-40 [--signal 1.0]
+//! ```
+//!
+//! `dump` writes a reveal's files for a seed as a match makes them: `si-card.json` and
+//! `si-dataset.csv`; with `--hidden`, also what a match publishes only at the end,
+//! `si-validation.csv` and `si-service.csv`, and `si-service-tape.csv`, the service as the market
+//! alone plays it. A text seed (`--seed last-year`) is read the way a match's seed setting is.
+//!
+//! `sweep` runs section 2's skill checks on the show's sizes, a seed at a time on every core:
+//! the house's recipes trained on the dataset, tasted on the validation slices and paper-traded
+//! on the quiet service with the idle fee, before and after the twist, and a retrain on the pit
+//! tape after it.
+
+use std::path::PathBuf;
+use std::sync::Mutex;
+
+use botshot_games::secret_ingredient::data::{Layout, Pantry, Recipe, digest, service_csv, validation_csv};
+use botshot_games::secret_ingredient::ingredient::Structure;
+use botshot_games::secret_ingredient::learn::{self, predict, table};
+use botshot_games::secret_ingredient::market::{
+    Account, HISTORY, MarketRules, Row, WARMUP_STEPS, observe, to_csv,
+};
+use botshot_games::secret_ingredient::taste::{Paper, desired, taste};
+use botshot_games::secret_ingredient::{card, house, seed_from_text};
+use botshot_kit::Rng;
+use botshot_runner::Dense;
+use serde_json::json;
+
+fn arg(args: &[String], name: &str) -> Option<String> {
+    args.iter()
+        .position(|a| a == name)
+        .and_then(|i| args.get(i + 1))
+        .cloned()
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match args.first().map(String::as_str) {
+        Some("dump") => dump(&args),
+        Some("sweep") => sweep(&args),
+        _ => {
+            eprintln!("usage: secret_ingredient_market dump --seed <s> --out <dir> [--preset p] [--hidden] | sweep --seeds 1-40 [--signal 1.0]");
+            std::process::exit(2);
+        }
+    }
+}
+
+/// The show's sizes, or a preset's.
+fn recipe(preset: &str, signal: Option<f64>) -> Recipe {
+    let (layout, structures, s) = match preset {
+        "demo" => (
+            Layout {
+                data_episodes: 8,
+                episode_steps: 1000,
+                slices: 9,
+                slice_steps: 300,
+                service_steps: 720,
+            },
+            3,
+            1.2,
+        ),
+        "quick_test" => (
+            Layout {
+                data_episodes: 2,
+                episode_steps: 400,
+                slices: 6,
+                slice_steps: 150,
+                service_steps: 180,
+            },
+            2,
+            1.5,
+        ),
+        _ => (
+            Layout {
+                data_episodes: 24,
+                episode_steps: 2000,
+                slices: 40,
+                slice_steps: 400,
+                service_steps: 2100,
+            },
+            3,
+            1.0,
+        ),
+    };
+    Recipe {
+        layout,
+        structures,
+        signal: signal.unwrap_or(s),
+        twist: true,
+        rules: MarketRules { taker_fee_bps: 5 },
+    }
+}
+
+fn dump(args: &[String]) {
+    let seed_text = arg(args, "--seed").unwrap_or_else(|| "1".into());
+    let out = PathBuf::from(arg(args, "--out").expect("--out <dir>"));
+    let preset = arg(args, "--preset").unwrap_or_else(|| "show".into());
+    let recipe = recipe(&preset, arg(args, "--signal").map(|s| s.parse().expect("a number")));
+    let seed = seed_from_text(&seed_text);
+    let pantry = Pantry::make(&|label| Rng::new(seed, label), &recipe);
+    std::fs::create_dir_all(&out).expect("the output directory");
+    let dataset = to_csv(&pantry.dataset);
+    let files = vec![("si-dataset.csv".to_string(), dataset.len(), digest(&dataset))];
+    let card = card(&pantry.ingredient, &recipe, "", &files);
+    std::fs::write(out.join("si-card.json"), serde_json::to_vec_pretty(&card).unwrap()).unwrap();
+    std::fs::write(out.join("si-dataset.csv"), &dataset).unwrap();
+    if args.iter().any(|a| a == "--hidden") {
+        std::fs::write(out.join("si-validation.csv"), validation_csv(&pantry.slices)).unwrap();
+        std::fs::write(out.join("si-service.csv"), service_csv(&pantry.path)).unwrap();
+        std::fs::write(
+            out.join("si-service-tape.csv"),
+            to_csv(&pantry.quiet_service(recipe.rules)),
+        )
+        .unwrap();
+        std::fs::write(
+            out.join("si-ingredient.json"),
+            serde_json::to_vec_pretty(&json!({
+                "ingredient": pantry.ingredient.to_json(),
+                "twist": pantry.ingredient.twist.as_ref().map(|t| t.to_json()),
+                "sentence": pantry.ingredient.sentence(),
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+    }
+    eprintln!(
+        "{} rows, {} slices, {} service steps → {}",
+        pantry.dataset.len(),
+        pantry.slices.len(),
+        recipe.layout.service_steps,
+        out.display()
+    );
+}
+
+/// What one seat earned on part of a tape.
+#[derive(Debug, Clone, Copy, Default)]
+struct Run {
+    profit: f64,
+    steps: u64,
+}
+
+impl Run {
+    fn per_step(&self) -> f64 {
+        self.profit / self.steps.max(1) as f64
+    }
+}
+
+fn paper_rules() -> Paper {
+    Paper {
+        max_position: 400,
+        start_equity: 10_000.0,
+        taker_fee_bps: 5,
+    }
+}
+/// The idle fee per step at the show's 1-second steps: 40 credits a minute.
+const IDLE_PER_STEP: f64 = 40.0 / 60.0;
+const MIN_EXPOSURE: f64 = 0.1;
+
+/// Paper-trades `model` on service rows `from..to` (indexes into `rows`, the whole tape), with
+/// the idle fee. `None` trades nothing.
+fn paper(model: Option<&[Dense]>, rows: &[Row], from: usize, to: usize, total: usize) -> Run {
+    let fee = paper_rules().taker_fee_bps as f64 / 10_000.0;
+    let (mut pos, mut equity) = (0i64, paper_rules().start_equity);
+    let start = equity;
+    for t in from..to.min(rows.len() - 1) {
+        if let Some(layers) = model {
+            let account = Account {
+                time_left: 1.0 - (t - WARMUP_STEPS as usize) as f64 / total as f64,
+                position: pos as f64 / paper_rules().max_position as f64,
+                equity: equity / paper_rules().start_equity,
+            };
+            let obs = observe(rows, t, account);
+            let want = desired(predict(layers, &obs), paper_rules().max_position);
+            let change = (want - pos).abs();
+            equity -= change as f64 * rows[t].mark * (rows[t].spread / 200.0 + fee);
+            pos = want;
+        }
+        equity += pos as f64 * (rows[t + 1].mark - rows[t].mark);
+        if (pos.abs() as f64) < MIN_EXPOSURE * paper_rules().max_position as f64 {
+            equity -= IDLE_PER_STEP;
+        }
+    }
+    Run {
+        profit: equity - start,
+        steps: (to.min(rows.len() - 1) - from) as u64,
+    }
+}
+
+fn val(layers: &[Dense], slices: &[Vec<Row>]) -> f64 {
+    let total: f64 = slices
+        .iter()
+        .map(|rows| taste(&mut |obs| Some(predict(layers, obs)), rows, HISTORY, paper_rules()).profit)
+        .sum();
+    total / slices.len() as f64
+}
+
+struct SeedResult {
+    seed: u64,
+    kinds: String,
+    twist: String,
+    nonlinear: bool,
+    val_line: f64,
+    val_forager: f64,
+    old: Run,
+    flat: Run,
+    before: Run,
+    after: Run,
+    line_before: Run,
+    stale_rest: Run,
+    retrained_rest: Run,
+}
+
+fn one_seed(seed: u64, recipe: &Recipe, old_recipe: &[Dense]) -> SeedResult {
+    let pantry = Pantry::make(&|label| Rng::new(seed, label), recipe);
+    let data = table(&pantry.dataset, None);
+    let line = learn::linear(&data);
+    let forager = learn::rff(&data, house::FORAGER_MAX_WIDTH, house::FORAGER_SEED);
+    let tape = pantry.quiet_service(recipe.rules);
+    let steps = recipe.layout.service_steps as usize;
+    let w = WARMUP_STEPS as usize;
+    let b = pantry.ingredient.twist.as_ref().map_or(steps, |t| t.step as usize);
+    let end = w + steps;
+    let twist_at = w + b;
+    // The stop: soon after the twist, as a team watching the board might, within the window.
+    let stop = (twist_at + steps * 20 / 100).min(w + steps * 75 / 100);
+    let pit = 240usize;
+    let back = (stop + pit).min(end);
+    let retrained = house::retrain(&data, &tape[..stop], house::FORAGER_MAX_WIDTH);
+    let kinds: Vec<&str> = pantry.ingredient.structures.iter().map(Structure::kind).collect();
+    SeedResult {
+        seed,
+        kinds: kinds.join("+"),
+        twist: pantry
+            .ingredient
+            .twist
+            .as_ref()
+            .map_or("none".into(), |t| format!("{}@{}", t.kind.as_str(), t.step)),
+        nonlinear: kinds.iter().any(|k| *k == "pair" || *k == "regime"),
+        val_line: val(&line, &pantry.slices),
+        val_forager: val(&forager, &pantry.slices),
+        old: paper(Some(old_recipe), &tape, w, end, steps),
+        flat: paper(None, &tape, w, end, steps),
+        before: paper(Some(&forager), &tape, w, twist_at, steps),
+        after: paper(Some(&forager), &tape, twist_at, end, steps),
+        line_before: paper(Some(&line), &tape, w, twist_at, steps),
+        stale_rest: paper(Some(&forager), &tape, back, end, steps),
+        retrained_rest: paper(Some(&retrained), &tape, back, end, steps),
+    }
+}
+
+fn sweep(args: &[String]) {
+    let range = arg(args, "--seeds").unwrap_or_else(|| "1-40".into());
+    let (lo, hi) = range
+        .split_once('-')
+        .map(|(a, b)| (a.parse::<u64>().unwrap(), b.parse::<u64>().unwrap()))
+        .unwrap_or_else(|| {
+            let s = range.parse().unwrap();
+            (s, s)
+        });
+    let signal = arg(args, "--signal").map(|s| s.parse().expect("a number"));
+    let recipe = recipe(&arg(args, "--preset").unwrap_or_else(|| "show".into()), signal.or(Some(1.0)));
+    let old_recipe = house::old_recipe_layers();
+    let seeds: Vec<u64> = (lo..=hi).collect();
+    let results = Mutex::new(Vec::new());
+    let next = Mutex::new(0usize);
+    let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).min(12);
+    std::thread::scope(|scope| {
+        for _ in 0..threads {
+            scope.spawn(|| loop {
+                let i = {
+                    let mut n = next.lock().unwrap();
+                    let i = *n;
+                    *n += 1;
+                    i
+                };
+                let Some(&seed) = seeds.get(i) else { break };
+                let result = one_seed(seed, &recipe, &old_recipe);
+                results.lock().unwrap().push(result);
+            });
+        }
+    });
+    let mut results = results.into_inner().unwrap();
+    results.sort_by_key(|r| r.seed);
+    println!(
+        "| seed | drawn | twist | val line | val forager | old / flat | before / after a step | rest stale / retrained a step |"
+    );
+    println!("| --- | --- | --- | --- | --- | --- | --- | --- |");
+    for r in &results {
+        println!(
+            "| {} | {} | {} | {:+.1} | {:+.1} | {:+.0} / {:+.0} | {:+.3} / {:+.3} | {:+.3} / {:+.3} |",
+            r.seed,
+            r.kinds,
+            r.twist,
+            r.val_line,
+            r.val_forager,
+            r.old.profit,
+            r.flat.profit,
+            r.before.per_step(),
+            r.after.per_step(),
+            r.stale_rest.per_step(),
+            r.retrained_rest.per_step()
+        );
+    }
+    let n = results.len() as f64;
+    let nonlinear: Vec<&SeedResult> = results.iter().filter(|r| r.nonlinear).collect();
+    let forager_wins = nonlinear
+        .iter()
+        .filter(|r| r.val_forager > r.val_line)
+        .count();
+    let forager_service = nonlinear
+        .iter()
+        .filter(|r| r.before.profit > r.line_before.profit)
+        .count();
+    let old_below = results.iter().filter(|r| r.old.profit < r.flat.profit).count();
+    let mean = |f: &dyn Fn(&SeedResult) -> f64| results.iter().map(f).sum::<f64>() / n;
+    let before = mean(&|r| r.before.per_step());
+    let after = mean(&|r| r.after.per_step());
+    let stale = mean(&|r| r.stale_rest.per_step());
+    let retrained = mean(&|r| r.retrained_rest.per_step());
+    let mut lines = Vec::new();
+    lines.push(format!(
+        "forager above line_cook where a pair or regime is drawn: {forager_wins} of {} by val, {forager_service} of {} by service before the twist",
+        nonlinear.len(),
+        nonlinear.len()
+    ));
+    lines.push(format!(
+        "old_recipe below a flat seat (both paying the idle fee): {old_below} of {} ({:.0} %)",
+        results.len(),
+        100.0 * old_below as f64 / n
+    ));
+    lines.push(format!(
+        "forager's edge a step: {before:+.3} before the twist, {after:+.3} after ({:.0} % kept)",
+        100.0 * after / before
+    ));
+    lines.push(format!(
+        "after a pit stop: stale {stale:+.3} a step, retrained on the tape {retrained:+.3}: {:.0} % of the lost edge won back",
+        100.0 * (retrained - stale) / (before - stale)
+    ));
+    for line in &lines {
+        println!("{line}");
+    }
+}

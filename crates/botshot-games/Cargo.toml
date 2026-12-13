@@ -13,9 +13,14 @@ sandbox = []
 [dependencies]
 botshot-exchange = { path = "../botshot-exchange" }
 botshot-kit = { path = "../botshot-kit" }
+# Secret Ingredient's house seats write their model files with the runner's `write_mlp` and
+# its check reads a file's shape with `describe`; files are still only run through the kit's
+# Loader.
+botshot-runner = { path = "../botshot-runner" }
 serde.workspace = true
 serde_json.workspace = true
 sha2 = "0.10"
 
 [dev-dependencies]
 botshot-kit = { path = "../botshot-kit", features = ["testing"] }
+botshot-proto = { path = "../botshot-proto" }

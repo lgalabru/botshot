@@ -11,6 +11,7 @@ use botshot_kit::Game;
 pub mod burn_rate;
 #[cfg(feature = "sandbox")]
 pub mod sandbox;
+pub mod secret_ingredient;
 pub mod table_stakes;
 pub mod the_pit;
 
@@ -23,6 +24,7 @@ pub fn games() -> Vec<Arc<dyn Game>> {
     games.push(Arc::new(burn_rate::BurnRate));
     games.push(Arc::new(table_stakes::TableStakes));
     games.push(Arc::new(the_pit::ThePit));
+    games.push(Arc::new(secret_ingredient::SecretIngredient));
     #[cfg(feature = "sandbox")]
     games.push(Arc::new(sandbox::CoinToss));
     games
