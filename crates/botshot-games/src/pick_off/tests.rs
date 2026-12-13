@@ -564,6 +564,53 @@ fn the_flow_bonus_counts_at_most_count_cap_lots_per_taker_and_maker() {
 }
 
 #[test]
+fn an_account_under_the_funds_floor_may_only_reduce() {
+    // A start of 2 credits and a maker 40 ticks wide: one buy of 5 marks the account down to
+    // nothing, under 5 % of its start.
+    let rules = Rules {
+        crowd_start: 2,
+        crowd_cooldown_ms: 0,
+        ..quick()
+    };
+    let mut e = engine(rules, &[ticks(40, 40)]);
+    run_to_trading(&mut e);
+    let t = e.spectator("c1", "Broke", 0);
+    let at = e.step_ms(e.step);
+    e.take(t, Side::Buy, 5, at).unwrap();
+    let refused = e.take(t, Side::Buy, 1, at).unwrap_err();
+    assert_eq!(refused.name, "funds");
+    // Reducing is still allowed.
+    e.take(t, Side::Sell, 1, at).unwrap();
+    assert_ledger(&e);
+}
+
+#[test]
+fn an_order_with_no_opposite_quote_is_refused() {
+    // The maker may sell only up to its inventory room: once that is taken no ask rests until
+    // the next requote, and a buy finds nothing.
+    let rules = Rules {
+        max_inventory: 10,
+        crowd_cooldown_ms: 0,
+        ..quick()
+    };
+    let mut e = engine(rules, &[ticks(1, 1)]);
+    run_to_trading(&mut e);
+    let t = e.spectator("c1", "Buyer", 0);
+    let at = e.step_ms(e.step);
+    // Whatever the maker holds after warm-up, buying until the ask is gone empties it.
+    let mut bought = 0;
+    while e.touch().1.is_some() {
+        bought += e.take(t, Side::Buy, 1, at).unwrap().filled;
+        assert!(bought <= 20, "the ask never ran out");
+    }
+    let refused = e.take(t, Side::Buy, 1, at).unwrap_err();
+    assert_eq!(refused.name, "no_quote");
+    // The other side is still quoted.
+    e.take(t, Side::Sell, 1, at).unwrap();
+    assert_ledger(&e);
+}
+
+#[test]
 fn the_bonus_splits_by_counted_lots_and_a_window_with_none_carries() {
     let rules = Rules {
         count_cap: 4,
