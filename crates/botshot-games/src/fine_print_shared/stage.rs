@@ -1158,8 +1158,9 @@ impl Stage {
             })
             .collect();
         for slot in &turn.slots {
-            if let Some(result) = &slot.result {
-                self.add_usage(slot.seat, result);
+            match &slot.result {
+                Some(result) => self.add_usage(slot.seat, result),
+                None => self.add_unanswered("decide"),
             }
         }
         let mut order: Vec<usize> = (0..n).filter(|&i| statuses[i].0 == "ok").collect();
@@ -1303,8 +1304,9 @@ impl Stage {
             Visibility::Public,
         );
         for slot in &turn.slots {
-            if let Some(result) = &slot.result {
-                self.add_usage(slot.seat, result);
+            match &slot.result {
+                Some(result) => self.add_usage(slot.seat, result),
+                None => self.add_unanswered("decide"),
             }
             self.seats[slot.seat].answers.add("voided");
             let run = self.heat.as_mut().expect("a heat runs");
@@ -1341,6 +1343,15 @@ impl Stage {
                 ),
             );
         }
+    }
+
+    /// A call given up on before it came back still counts as a call, so `usage` agrees with
+    /// the answers and the record; it has no tokens yet.
+    fn add_unanswered(&mut self, purpose: &str) {
+        self.usage
+            .entry(purpose.to_string())
+            .or_insert((0, 0, None))
+            .0 += 1;
     }
 
     fn add_usage(&mut self, seat: usize, result: &CallResult) {
@@ -2337,8 +2348,9 @@ impl Stage {
         call: RewriteCall,
         result: Option<CallResult>,
     ) {
-        if let Some(r) = &result {
-            self.add_usage(seat, r);
+        match &result {
+            Some(r) => self.add_usage(seat, r),
+            None => self.add_unanswered("rewrite"),
         }
         let status = match &result {
             None => "late",

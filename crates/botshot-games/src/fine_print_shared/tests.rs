@@ -606,6 +606,27 @@ fn late_invalid_and_refused_answers_change_nothing() {
     assert_eq!(mine.mine["copies"][0]["last"]["status"], "invalid");
 }
 
+/// A call that never comes back is late, and still counted in `usage` with the answers.
+#[test]
+fn a_call_that_never_returns_is_counted_as_a_late_call() {
+    let models = Scripted::new(|spec| {
+        (spec.tag.purpose == "decide" && seat_of(spec) == "s1").then_some(Outcome::Hang)
+    });
+    let run = three(7, [TEAM, "Quote both sides.", "Fade the stretch."])
+        .models(models)
+        .run();
+    // No invariant check: the in-memory host records a call frame only when a call returns,
+    // and these never do (the server records them late).
+    let result = &run.results[0];
+    let row = result.rows.iter().find(|r| r.seat_id == "s1").unwrap();
+    assert_eq!(row.detail["answers"]["late"], 24);
+    let summary = &result.summary;
+    assert_eq!(
+        summary["usage"]["decide"]["calls"],
+        summary["calls"]["decide"]
+    );
+}
+
 #[test]
 fn an_outage_voids_the_turn_and_three_raise_the_alarm() {
     let models = Scripted::new(|spec| {
