@@ -1425,8 +1425,8 @@ fn impact_row(seed: u64) -> ImpactRow {
 }
 
 /// The page's impact table: a second seat on the same prompt cuts each to at most 0.75 of
-/// its solo return (a loss made at least a quarter worse counts the same way) on 9 of 12
-/// seeds; with the book 100 times as deep the share is about 1.
+/// its solo return (or makes a loss at least a quarter worse) on 9 of 12 seeds; with the book
+/// 100 times as deep the share is about 1.
 #[test]
 fn copying_costs_because_copies_crowd_the_book() {
     let rows: Vec<ImpactRow> = (1..13).map(impact_row).collect();
@@ -1435,7 +1435,15 @@ fn copying_costs_because_copies_crowd_the_book() {
         mean_a > 0.0,
         "the momentum seat alone should make money: {mean_a}"
     );
-    let cut = |x: f64, solo: f64| x <= 0.75 * solo;
+    // A loss alone counts only when the twin makes it at least a quarter worse: 0.75 × a
+    // negative return would also pass a twin that lost less.
+    let cut = |x: f64, solo: f64| {
+        if solo >= 0.0 {
+            x <= 0.75 * solo
+        } else {
+            x <= 1.25 * solo
+        }
+    };
     let hits = rows
         .iter()
         .filter(|r| cut(r.b.0, r.a) && cut(r.b.1, r.a))
@@ -1457,18 +1465,59 @@ fn copying_costs_because_copies_crowd_the_book() {
             r.c.1 / r.a_deep
         );
     }
+    let median = (shares[5] + shares[6]) / 2.0;
     println!(
-        "mean A {:+.3}%, hits {hits}/12, median C {:.2}",
-        mean_a * 100.0,
-        shares[6]
+        "mean A {:+.3}%, hits {hits}/12, median C {median:.2}",
+        mean_a * 100.0
     );
     assert!(
         hits >= 9,
         "copying cut both seats on only {hits} of 12 seeds"
     );
-    let median = (shares[5] + shares[6]) / 2.0;
     assert!(
         (0.9..=1.1).contains(&median),
         "impact off should leave about 1.0: {median}"
     );
+}
+
+/// A side of the book with nothing near the mark reads as 0.0, never "-0.0".
+#[test]
+fn an_empty_side_of_the_book_reads_as_zero() {
+    use super::agent::{Obs, render};
+    let obs = Obs {
+        heat: 1,
+        heats: 3,
+        turn: 2,
+        turns: 12,
+        left_ms: 100_000,
+        copy: "s1#1".into(),
+        mark: 100.0,
+        bid: Some((99.9, 5.0)),
+        ask: None,
+        depth: (5.0, [0.0_f64; 0].iter().sum()),
+        r_turn: 0.0,
+        r5: 0.0,
+        r_heat: 0.0,
+        flow: (0.0, 0.0),
+        copies_live: 18,
+        copies_mine: 3,
+        same_prompt: 3,
+        position: 0.0,
+        share: 0.0,
+        max_ink: 200.0,
+        value: 10_000.0,
+        ret: 0.0,
+        resting: Vec::new(),
+        target: None,
+        urgency: None,
+        last_status: "ok".into(),
+        seat_ret: 0.0,
+        seat_rank: 1,
+        seats: 6,
+        leader: "Fader".into(),
+        leader_ret: 0.0,
+        memo: String::new(),
+    };
+    let text = render(&obs);
+    assert!(text.contains("5.0 INK bid, 0.0 INK offered."), "{text}");
 }

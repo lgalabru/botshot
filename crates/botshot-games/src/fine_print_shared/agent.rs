@@ -196,8 +196,9 @@ pub(crate) fn render(o: &Obs) -> String {
         o.mark,
         side(o.bid),
         side(o.ask),
-        o.depth.0,
-        o.depth.1
+        // An empty f64 sum is -0.0, which would print as "-0.0 INK".
+        o.depth.0 + 0.0,
+        o.depth.1 + 0.0
     );
     let _ = writeln!(
         t,
