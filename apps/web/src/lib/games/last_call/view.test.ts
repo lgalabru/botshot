@@ -12,7 +12,6 @@ import {
 	entryLine,
 	entryWords,
 	factSheet,
-	heldEvents,
 	historyTiles,
 	lcMoments,
 	multipleText,
@@ -262,6 +261,7 @@ describe('the fact sheet', () => {
 		expect(top.flag).toBe(true);
 		expect(top.note).toBe('three wallets did most of the buying');
 		expect(f.find((x) => x.label === 'Dust')!.flag).toBe(true);
+		expect(f.find((x) => x.label === 'Buys · sells')!.note).toBe('$9.0k in · $7.0k out');
 		expect(f.find((x) => x.label === 'Largest trade')!.value).toBe('Sell $2,500');
 		expect(walletLine(hand.flow)).toBe('Largest wallet W1 bought $3,000 and sold $2,500, from 0:12');
 	});
@@ -375,12 +375,6 @@ describe('moments', () => {
 		];
 		expect(lcMoments(events, 0, agents, 3).map((x) => x.title)).toEqual(['Pool drained', '6.2× payout', 'Agent out']);
 	});
-
-	test('the answer is held back while the hour plays', () => {
-		const events = [ev(1, 'revealed', {}), ev(2, 'betting_closed', {})];
-		expect(heldEvents(events, 'playback').map((e) => e.kind)).toEqual(['betting_closed']);
-		expect(heldEvents(events, 'payout').length).toBe(2);
-	});
 });
 
 describe('the stake control', () => {
@@ -452,15 +446,15 @@ describe('results, lobby and entry', () => {
 	});
 });
 
-describe('all in is not out', () => {
-	test('an agent with every chip staked stays in until the payout says otherwise', () => {
-		const agent = (status: string, stack: number, stakes: Json, busted: number | null): Json => ({ seat_id: 's1', name: 'A', stack, status, stakes, busted_hand: busted, stats: {} });
-		const pub = (a: Json) => readPublic({ ...PUBLIC, agents: [a], counts: { ...PUBLIC.counts, agents_in: 0 } });
-		const allIn = pub(agent('out', 0, { down: 0, between: 900, up: 0 }, null));
+describe('in or out', () => {
+	test('the status is the game\'s: all in reads as in until the payout settles it', () => {
+		const agent = (status: string, stack: number, stakes: Json): Json => ({ seat_id: 's1', name: 'A', stack, status, stakes, busted_hand: null, stats: {} });
+		const pub = (a: Json, agentsIn: number) => readPublic({ ...PUBLIC, agents: [a], counts: { ...PUBLIC.counts, agents_in: agentsIn } });
+		const allIn = pub(agent('in', 0, { down: 0, between: 900, up: 0 }), 1);
 		expect(allIn.agents[0].status).toBe('in');
 		expect(allIn.counts.agents_in).toBe(1);
-		expect(pub(agent('out', 0, { down: 0, between: 900, up: 0 }, 4)).agents[0].status).toBe('out');
-		expect(pub(agent('out', 0, null, null)).agents[0].status).toBe('out');
+		expect(pub(agent('out', 0, null), 0).agents[0].status).toBe('out');
+		expect(pub(agent('out', 0, null), 0).counts.agents_in).toBe(0);
 	});
 });
 

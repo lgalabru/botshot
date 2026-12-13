@@ -89,8 +89,9 @@
 	.join input {
 		width: 14rem;
 	}
+	/* Grows into the row, and on a phone takes a line of its own rather than a sliver beside the name. */
 	.in span.small {
-		flex: 1;
+		flex: 1 1 14rem;
 	}
 	.problem {
 		color: var(--bad);

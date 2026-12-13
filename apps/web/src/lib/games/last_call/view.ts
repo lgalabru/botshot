@@ -58,13 +58,6 @@ export function readSplit(v: unknown): Split {
 }
 const splitOrNull = (v: unknown): Split | null => (v != null && typeof v === 'object' ? readSplit(v) : null);
 
-/**
- * The game marks a player out as soon as their stack is zero, which from the close to the payout
- * includes anyone who staked everything. Chips still on the table mean all in, not out.
- */
-function notOutWhileStaked<S extends string>(st: S | 'out', stakes: Split | null, busted: number | null): S | 'in' | 'out' {
-	return st === 'out' && busted == null && stakes != null && stakes.down + stakes.between + stakes.up > 0 ? 'in' : st;
-}
 export const splitTotal = (s: Split): number => s.down + s.between + s.up;
 
 function readCandle(v: unknown): Candle | null {
@@ -159,7 +152,7 @@ function readAgent(v: unknown): Agent | null {
 		name: str(a.name, a.seat_id),
 		entry: str(a.entry),
 		stack: num(a.stack),
-		status: notOutWhileStaked(status(a.status), splitOrNull(a.stakes), numOrNull(a.busted_hand)),
+		status: status(a.status),
 		staked: a.staked === true,
 		stakes: splitOrNull(a.stakes),
 		dead: a.dead === true,
@@ -189,8 +182,7 @@ export function readPublic(pub: Json): LcPublic {
 		hand: readHand(p.hand),
 		level: { level: num(l.level, 1), blind: num(l.blind), next_blind: num(l.next_blind), hands_to_next: numOrNull(l.hands_to_next) },
 		counts: {
-			// Counted from the agents themselves so one who went all in is not counted out mid-hand.
-			agents_in: arr(p.agents).length ? arr(p.agents).map(readAgent).filter((a) => a != null && a.status !== 'out').length : num(n.agents_in),
+			agents_in: num(n.agents_in),
 			agents_total: num(n.agents_total),
 			humans_in: num(n.humans_in),
 			humans_seated: num(n.humans_seated),
@@ -367,6 +359,15 @@ export function usd(n: number): string {
 	return `$${Math.round(n).toLocaleString('en-US')}`;
 }
 
+/** Dollars in four characters or so, for a tile's small line: "$3.9k", "$812". */
+export function usdShort(n: number): string {
+	const a = Math.abs(n);
+	if (a >= 1e6) return `$${(n / 1e6).toFixed(1)}M`;
+	if (a >= 1e4) return `$${Math.round(n / 1e3)}k`;
+	if (a >= 1e3) return `$${(n / 1e3).toFixed(1)}k`;
+	return `$${Math.round(n)}`;
+}
+
 /** Seconds into the launch as a clock: "3:11". */
 export function mmss(s: number): string {
 	const t = Math.max(0, Math.round(s));
@@ -539,7 +540,7 @@ export function factSheet(hand: Hand): Fact[] {
 	out.push({
 		label: 'Buys · sells',
 		value: `${chips(f.buys)} · ${chips(f.sells)}`,
-		note: `${usd(f.buy_usd)} in, ${usd(f.sell_usd)} out`,
+		note: `${usdShort(f.buy_usd)} in · ${usdShort(f.sell_usd)} out`,
 		flag: false
 	});
 	const top3 = Math.round(f.top3_buy_share * 100);
@@ -553,7 +554,8 @@ export function factSheet(hand: Hand): Fact[] {
 	out.push({
 		label: 'Dust',
 		value: chips(f.dust),
-		note: f.dust ? `trades under $1${dustShare >= 0.3 ? `, ${Math.round(dustShare * 100)} % of the tape` : ''}` : 'no trades under $1',
+		// The tile's small line holds about twenty characters: a big share says only that.
+		note: f.dust ? (dustShare >= 0.3 ? `${Math.round(dustShare * 100)} % of the tape` : 'trades under $1') : 'no trades under $1',
 		flag: dustShare >= 0.4
 	});
 	const big = largestTrade(f);
@@ -787,12 +789,6 @@ function weight(m: Moment): number {
 	if (m.kind === 'think') return 4;
 	if (m.kind === 'info') return 3;
 	return 2;
-}
-
-/** Events the banners must not see yet: the answer is held back until the hour has played. */
-export function heldEvents(events: DocEvent[], phase: Phase): DocEvent[] {
-	if (phase !== 'playback') return events;
-	return events.filter((e) => e.kind !== 'revealed');
 }
 
 // --- The spectator's stake ---

@@ -76,7 +76,7 @@ recording works on machines with no system fonts and looks the same everywhere. 
 | `summary.json` | Game, preset, options, settings, seats with persona and every entry text, standings, per-stage results, model usage (the writer's calls, tokens and cost; the match's model calls, tokens, cost, outcomes and latency from the record's `model_call` frames), crowd numbers, every feed's message count and gaps, every check, durations, the server's revision and binary hash |
 | `video.webm`, `video-pov.webm` | The spectator page (and the `--pov` page), start to finish |
 | `poster.png` | The spectator page in the middle of the middle stage |
-| `shots/*.png` | Stills at the moments the scenario marks, numbered in order |
+| `shots/*.png` | Stills at the moments the scenario marks, numbered in order; `<view>-<name>.png` for a scenario's other pages (a player's phone, the organizer's console), each also shot at the end as `<view>-final.png` |
 | `record.jsonl` | The match record as the server serves it |
 | `replay.jsonl` | The public replay, when the server has the route |
 | `feed-public.jsonl` | Every public feed message, with milliseconds since connecting |
@@ -209,7 +209,8 @@ Write `src/games/<game_id>.ts` exporting a `Scenario` (`src/scenario.ts`) and ad
 | `between(ctx, stage)` | Optional: what teams do in an intermission |
 | `crowd` | Optional: `{ everyMs, act(view) }`, from a spectator's view of the doc to actions for `POST /act` |
 | `puppets(ctx)` | Optional: live roles, each an async function with a seat or organizer token, its own feed and `act` |
-| `moment(event, ctx)` | Optional: a name for a still, from a phase change or a public feed message; each name is shot once |
+| `moment(event, ctx)` | Optional: a name for a still (or several), from a phase change or a public feed message; each name is shot once. `<view>:<name>` shoots one of `views` |
+| `views(ctx)` | Optional: other pages to take stills of beside the broadcast, each with its path, viewport, localStorage (a held spectator token) or the organizer key; no video, and their page errors count as the broadcast's |
 | `stageTimeoutMs`, `posterDelayMs` | How long a stage may take; when to take the poster after the middle stage starts |
 | `checks(ctx, final)`, `headline(final)` | Game-specific checks and the gallery's one-line result |
 

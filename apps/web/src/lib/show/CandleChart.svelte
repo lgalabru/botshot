@@ -327,7 +327,8 @@
 		border: 3px solid var(--c);
 		border-radius: 8px;
 		color: var(--c);
-		background: color-mix(in srgb, var(--stage-bg) 80%, transparent);
+		/* Opaque enough that the band labels and level lines under it do not read through. */
+		background: color-mix(in srgb, var(--stage-bg) 94%, transparent);
 		font-family: var(--display);
 		font-size: 1.35rem;
 		font-weight: 900;
@@ -335,7 +336,10 @@
 		text-transform: uppercase;
 		transform: rotate(-4deg);
 		animation: stamp 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.4) both;
-		white-space: nowrap;
+		/* Kept inside the future part: a long stamp wraps rather than spill over the axis labels. */
+		max-width: 100%;
+		text-align: center;
+		text-wrap: balance;
 	}
 	/* In a narrow chart the future part is a few dozen pixels: the stamp wraps and shrinks to fit. */
 	.stamp.narrow span {

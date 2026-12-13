@@ -24,7 +24,7 @@ import { crowdName } from '../crowd.ts';
 import type { FeedMessage, Json, MatchAdminView, Settings } from '../contract.ts';
 import { Feed } from '../feed.ts';
 import type { Persona } from '../personas.ts';
-import type { ActionBody, CheckResult, Ctx, Puppet, PuppetCtx, Scenario, SpectatorView } from '../scenario.ts';
+import type { ActionBody, CheckResult, Ctx, Puppet, PuppetCtx, Scenario, SpectatorView, StillView } from '../scenario.ts';
 
 const RULES = `Last Call. Each hand shows the first minutes of a real token launch with every name removed:
 a price chart per minute and a summary of the trades (buyers, sellers, the largest wallets, bot
@@ -157,9 +157,11 @@ const state = {
 	sits: [] as { name: string; sit: SitAt; ok: boolean; from_hand: number | null; error: string | null }[],
 	refusals: {} as Record<string, number>,
 	seal: { docs: 0, mine: 0, bad: [] as string[] },
-	drained: new Map<number, number>(),
 	shot: new Set<string>(),
-	rollover: null as Promise<RolloverRun> | null
+	rollover: null as Promise<RolloverRun> | null,
+	/** A seated player whose phone, and desk, the stills show. */
+	phone: null as { spectator_id: string; token: string; name: string } | null,
+	phoneHands: [] as { hand: number; stake: Split; ok: boolean }[]
 };
 
 function resetState(): void {
@@ -170,9 +172,10 @@ function resetState(): void {
 	state.sits = [];
 	state.refusals = {};
 	state.seal = { docs: 0, mine: 0, bad: [] };
-	state.drained.clear();
 	state.shot.clear();
 	state.rollover = null;
+	state.phone = null;
+	state.phoneHands = [];
 }
 
 function stakeFor(view: SpectatorView, role: Role, pub: Pub, mine: Mine, hand: number): ActionBody[] {
@@ -251,6 +254,7 @@ function crowdWatch(seen: { spectator_id: string; name: string; msg: FeedMessage
 	const pub = pubOf(seen.doc);
 	if (!pub) return;
 	const bad = (text: string) => state.seal.bad.length < 8 && state.seal.bad.push(`${seen.name}: ${text}`);
+	if ('public' in seen.msg && seen.msg.public !== undefined && pub.clock.phase === 'playback' && (pub.reveal !== null || pub.payout !== null)) bad(`the answer in ${pub.clock.label}, before the hour has played`);
 	if ('public' in seen.msg && seen.msg.public !== undefined && SEALED.has(pub.clock.phase)) {
 		state.seal.docs++;
 		if (pub.pool !== null) bad(`a pool in ${pub.clock.label}`);
@@ -681,6 +685,42 @@ async function heckler(p: PuppetCtx): Promise<void> {
 	}
 }
 
+/** The phone player: sits, then stakes the blind on the prior's most common answer every hand,
+ *  as a careful person would, so it stays in long enough to be seen on the drained hands. */
+async function phonePlayer(p: PuppetCtx): Promise<void> {
+	const me = state.phone;
+	if (!me) return;
+	await p.ctx.untilPhase(['running'], 120_000);
+	const own = new Feed(p.ctx.api.base, p.ctx.matchId, { token: me.token, label: 'phone' });
+	try {
+		await own.whenReady();
+		let sat = false;
+		let staked = 0;
+		while (!p.ctx.done()) {
+			const pub = pubOf(own.doc);
+			const mine = own.doc?.mine as Mine | null;
+			if (pub && mine && own.match?.phase === 'running') {
+				if (mine.status === 'watching' && !sat && pub.counts.late_join_open) {
+					sat = true;
+					await p.ctx.api.act(p.ctx.matchId, me.token, { type: 'sit' }).catch(() => null);
+				} else if (mine.status === 'in' && pub.clock.phase === 'betting' && pub.hand && pub.hand.number > staked && (mine.from_hand ?? 99) <= pub.hand.number && (pub.clock.ends_in_ms ?? 0) > 2500) {
+					staked = pub.hand.number;
+					const stake = one(top(pub.prior), mine.min_stake);
+					const ok = await p.ctx.api.act(p.ctx.matchId, me.token, { type: 'stake', ...stake }).then(
+						() => true,
+						() => false
+					);
+					state.phoneHands.push({ hand: staked, stake, ok });
+				}
+			}
+			await p.ctx.sleep(200);
+		}
+	} finally {
+		own.close();
+		p.ctx.notes.phone_player = { hands: state.phoneHands.length, refused: state.phoneHands.filter((h) => !h.ok).length } as unknown as Json;
+	}
+}
+
 // ---- The rollover match ----------------------------------------------------------------------
 
 /** A seed that, on the test model with two survivors and graduated pools only, leaves a pool
@@ -806,7 +846,23 @@ export const scenario: Scenario = {
 			ctx.seats.push({ seat_id: seat.seat_id, name: slot.persona.team, token: seat.token, persona: slot.persona, how: 'joined', entries: [{ stage: 0, summary: entry.summary, text: brief.text, source: brief.source, note: entry.check.status }] });
 			ctx.log.line(`${slot.persona.team}: ${entry.summary} (${brief.source}${brief.note ? `: ${brief.note}` : ''})`);
 		}
+		// The player whose phone the stills show; it plays in every run, filmed or not.
+		const phone = await ctx.api.joinCrowd(ctx.matchId, 'Phone player');
+		state.phone = { spectator_id: phone.spectator_id, token: phone.token, name: phone.name };
 		ctx.notes.model = String(ctx.settings.model ?? 'default');
+	},
+
+	views(ctx): StillView[] {
+		const out: StillView[] = [{ id: 'organizer', path: `/admin/matches/${encodeURIComponent(ctx.matchId)}`, viewport: { width: 1440, height: 900 }, admin: true }];
+		const me = state.phone;
+		if (me) {
+			// The web app keeps a spectator's token in localStorage (src/lib/credentials.ts).
+			const held = JSON.stringify([{ match_id: ctx.matchId, spectator_id: me.spectator_id, token: me.token, name: me.name, saved_at: new Date().toISOString() }]);
+			const path = `/watch/${encodeURIComponent(ctx.matchId)}`;
+			out.push({ id: 'phone', path, viewport: { width: 390, height: 844 }, storage: { 'botshot.crowd': held } });
+			out.push({ id: 'player', path, viewport: { width: 1440, height: 900 }, storage: { 'botshot.crowd': held } });
+		}
+		return out;
 	},
 
 	crowd: { everyMs: 1500, act: crowdAct, watch: crowdWatch, settled: crowdSettled },
@@ -815,6 +871,7 @@ export const scenario: Scenario = {
 		{ name: 'organizer', role: 'admin', run: organizer },
 		// The heckler acts with its own spectator token; the organizer's feed tells it the answer.
 		{ name: 'heckler', role: 'admin', run: heckler },
+		{ name: 'phone', role: 'admin', run: phonePlayer },
 		{
 			name: 'rollover',
 			role: 'admin',
@@ -826,34 +883,52 @@ export const scenario: Scenario = {
 	],
 
 	moment(event, _ctx) {
-		if (event.kind === 'phase') return event.phase === 'paused' ? 'paused' : null;
+		if (event.kind === 'phase') return event.phase === 'paused' ? ['paused', 'organizer:paused'] : null;
 		const msg = event.msg as { type: string; public?: Json; append?: Record<string, Json[]>; events?: { kind: string; data?: Record<string, any> }[] };
 		if (msg.type !== 'doc') return null;
 		const evs = msg.events ?? [];
 		const has = (kind: string, pred: (e: { data?: Record<string, any> }) => boolean = () => true) => evs.find((e) => e.kind === kind && pred(e));
-		for (const e of evs) if (e.kind === 'revealed' && e.data?.drained_at_min !== null && e.data?.drained_at_min !== undefined) state.drained.set(Number(e.data.hand), Number(e.data.drained_at_min));
-		// One payout document carries several moments at once, and the runner takes one name per
-		// message, so the first not yet shot wins rather than the same one every hand.
+		// One payout document carries several moments at once: the broadcast takes the first not
+		// yet shot rather than the same one every hand; the other pages take theirs beside it.
 		const names: string[] = [];
-		// A drain is worth a still once the playback has reached the drop.
-		for (const point of (msg.append?.reveal ?? []) as number[][]) {
-			const at = state.drained.get(point[0]!);
-			if (at !== undefined && point[1]! >= at - 1) names.push('drain');
+		const views: string[] = [];
+		// A drain is worth a still once the playback reaches the drop. The answer is not on the
+		// feed until the hour has played, so the chart's own point says it: a drained pool's
+		// last minute closes at zero.
+		const drained = ((msg.append?.reveal ?? []) as number[][]).some((point) => point[5]! <= 0 || point[4]! <= 0);
+		if (drained) {
+			names.push('drain');
+			views.push('phone:drain', 'player:drain');
 		}
 		if (has('stage_ended')) names.push('winner');
-		if (has('rollover')) names.push('rollover');
+		if (has('rollover')) {
+			names.push('rollover');
+			views.push('phone:rollover');
+		}
 		if (has('confidently_wrong')) names.push('confidently-wrong');
-		if (has('eliminated')) names.push('agent-out');
+		if (has('eliminated')) {
+			names.push('agent-out');
+			views.push('organizer:agent-out');
+		}
 		if (has('crowd_out')) names.push('crowd-out');
 		if (has('paid', (e) => Number(e.data?.multiple ?? 0) >= 4)) names.push('big-multiple');
-		if (has('stakes_revealed')) names.push('stake-bars');
+		if (has('paid')) views.push('phone:payout');
+		if (has('stakes_revealed')) {
+			names.push('stake-bars');
+			views.push('phone:closed', 'player:closed');
+		}
 		if (has('blind_up')) names.push('blind-up');
 		if (has('hand_dealt')) names.push('first-chart');
 		const pub = msg.public as Pub | undefined;
-		if (pub && pub.clock.phase === 'betting' && pub.counts.staked_humans >= 20 && pub.counts.staked_agents >= 3) names.push('countdown');
+		if (pub && pub.clock.phase === 'betting' && pub.counts.staked_humans >= 20 && pub.counts.staked_agents >= 3) {
+			names.push('countdown');
+			views.push('phone:betting', 'player:betting', 'organizer:betting');
+		}
+		if (pub && pub.clock.phase === 'playback' && (pub.hand?.number ?? 0) >= 2) views.push('phone:playback', 'organizer:playback');
 		const name = names.find((n) => !state.shot.has(n)) ?? null;
-		if (name) state.shot.add(name);
-		return name;
+		const out = [...(name ? [name] : []), ...views.filter((v) => !state.shot.has(v))];
+		for (const n of out) state.shot.add(n);
+		return out.length ? out : null;
 	},
 
 	stageTimeoutMs: (settings) => {
@@ -967,11 +1042,21 @@ async function lastCallChecks(ctx: Ctx, final: MatchAdminView): Promise<CheckRes
 		for (const k of ctx.feed.kept) msgs.push(k.msg as { type: string });
 		for (const m of msgs) {
 			const pub = (m.type === 'doc' ? m.public : m.type === 'snapshot' ? ((m as { doc?: { public?: Json } }).doc?.public ?? null) : null) as Pub | null | undefined;
+			if (pub && pub.clock.phase === 'playback' && (pub.reveal !== null || pub.payout !== null)) bad.push(`${pub.clock.label}: the answer before the hour has played`);
 			if (!pub || !SEALED.has(pub.clock.phase)) continue;
 			docs++;
 			if (pub.pool !== null) bad.push(`${pub.clock.label}: a pool`);
 			if (pub.reveal !== null || pub.payout !== null) bad.push(`${pub.clock.label}: an answer or a payout`);
 			for (const a of pub.agents) if (a.stakes !== null || a.reason !== null || a.say !== null) bad.push(`${pub.clock.label}: ${a.name}'s stake or reason`);
+		}
+		// The answer reaches the feed with the payout, never while the hour plays.
+		let revealed = 0;
+		for (const k of ctx.feed.kept) {
+			const m = k.msg as { type: string; public?: Json; events?: { kind: string }[] };
+			if (m.type !== 'doc' || !(m.events ?? []).some((e) => e.kind === 'revealed')) continue;
+			revealed++;
+			const phase = (m.public as unknown as Pub | undefined)?.clock.phase;
+			if (phase !== 'payout') bad.push(`an answer on the feed in ${phase ?? 'a document without a phase change'}, before the payout`);
 		}
 		const closes = new Map(of('lc.stakes').map((f) => [Number(f.body.hand), Number(f.body.closed_at_ms)]));
 		let late = 0;
@@ -979,7 +1064,7 @@ async function lastCallChecks(ctx: Ctx, final: MatchAdminView): Promise<CheckRes
 		if (late) bad.push(`${late} accepted stakes after their hand's close`);
 		bad.push(...state.seal.bad.map((b) => `crowd ${b}`));
 		out.push(check('lc_sealed', docs > 0 && state.seal.docs > 0 && bad.length === 0,
-			`${docs} public documents in deal or betting (replay and live feed) and ${state.seal.docs} more on ${ctx.opts.crowd ?? scenario.defaultCrowd} spectators' feeds hold no pool, answer or agent stake; ${state.seal.mine} spectator parts show only their own stake; all ${of('lc.stake').length} accepted stakes precede their close`,
+			`${docs} public documents in deal or betting (replay and live feed) and ${state.seal.docs} more on ${ctx.opts.crowd ?? scenario.defaultCrowd} spectators' feeds hold no pool, answer or agent stake, no playback document holds the answer and all ${revealed} answers reached the feed with their payout; ${state.seal.mine} spectator parts show only their own stake; all ${of('lc.stake').length} accepted stakes precede their close`,
 			bad.slice(0, 4).join('; ') || 'no sealed document was seen'));
 	}
 
@@ -1175,6 +1260,8 @@ async function lastCallChecks(ctx: Ctx, final: MatchAdminView): Promise<CheckRes
 	ctx.notes.answers = [...r.answers].map(([h, a]) => `${h}:${a}`);
 	ctx.notes.busts_by_hand = Object.fromEntries([...new Set(busts.map((f) => Number(f.body.hand)))].map((h) => [String(h), { agents: busts.filter((f) => Number(f.body.hand) === h && String(f.body.pid).startsWith('seat:')).map((f) => name(f.body.pid)), people: busts.filter((f) => Number(f.body.hand) === h && String(f.body.pid).startsWith('spec:')).length }])) as Json;
 	ctx.notes.rollovers = r.rollovers as unknown as Json;
+	// Whether a pool rolled over in the main match on its own, beside the rollover match made for it.
+	ctx.notes.rollover_happened = { main_match: r.rollovers.length > 0, carried_into_next_hand: r.carriedPaid.length, given_back: r.returns } as unknown as Json;
 	{
 		// The public part's size: a viewer receives it whole on every change.
 		let largest = 0;

@@ -53,7 +53,8 @@
 				{#if shown && settledOn}
 					<div class="nums">
 						<span class="num amt">{chips(r.total)}</span>
-						<span class="split num">crowd {shortChips(r.crowd)} · agents {shortChips(r.agents)}</span>
+						<!-- After the payout a missed answer's line has "would have paid" to fit: the split is left to the right answer. -->
+						{#if r.right}<span class="split num">crowd {shortChips(r.crowd)} · agents {shortChips(r.agents)}</span>{/if}
 						<span class="pays num">{r.right ? `paid ${r.pays != null ? multipleText(r.pays) : '—'}` : r.pays != null ? `would have paid ${multipleText(r.pays)}` : 'nobody'}</span>
 					</div>
 				{:else if shown}

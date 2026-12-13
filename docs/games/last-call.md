@@ -124,7 +124,7 @@ audit.
 `graduated` with probability `mix_graduated` %, then a uniform unused hand of that kind (the other
 when exhausted). Kit `Commitment` commits `{ bank_digest, ids }` (label `deck`, opened at the end)
 and, at each deal, `{ hand, id, answer, ratio, drained_at_min }` (label `hand/<n>`, opened when
-playback starts), both before any stake. A voided hand uses up its slot. Before hand 1 there is an
+the playback has run, with the payout), both before any stake. A voided hand uses up its slot. Before hand 1 there is an
 opening break of `max(break_s, 3)` seconds so the crowd can sit. A show hand is 90 s (40 in an
 hour), a demo hand 40 s.
 
@@ -133,12 +133,14 @@ hour), a demo hand 40 s.
 | Deal: blind fixed, hand committed, chart drawn in to the cut | `deal` | 8 s | 4 s | 1 s |
 | Betting: stakes sealed; agent calls start at its open | `betting` | 30 s | 13 s | 6 s |
 | Closed: stakes taken, shown as bars per answer | `closed` | 8 s | 5 s | 1 s |
-| Playback: hand opened, the next 60 minutes play | `playback` | 24 s | 10 s | 2 s |
-| Payout: pool paid or rolled over, busts; then break | `payout`, `break` | 12 + 8 s | 6 + 2 s | 1 + 0 s |
+| Playback: the next 60 minutes play; the answer is not told yet | `playback` | 24 s | 10 s | 2 s |
+| Payout: hand opened, pool paid or rolled over, busts; then break | `payout`, `break` | 12 + 8 s | 6 + 2 s | 1 + 0 s |
 
 **Players.** A *player* is a seat (`seat:<seat_id>`, `start_stack`) or a seated spectator
 (`spec:<spectator_id>`): `sit` mints `crowd_start` from the next deal, refused once hand
-`late_join_hands` is dealt. A player is *in* while its stack is above zero.
+`late_join_hands` is dealt. A player is *in* while its stack is above zero, and from the close to
+the payout while its chips are in the pool: a player all in reads as in until the payout, and as
+out only if the payout leaves it with nothing.
 
 **The stake** is `{ down, between, up }` in whole chips, total `min(blind, stack) ≤ t ≤ stack` (a
 short stack goes all in; an agent's top is its `risk` share, section 4, and in the *opening*, the
@@ -281,7 +283,10 @@ The schema carries no `maxLength`: some providers void a whole answer that runs 
 lengths are stated in the field descriptions and the game cuts `reason` to 240 bytes and `say` to
 `say_max_bytes`, then cleans both with the kit's chat cleaner. With `say_max_bytes` 0, `say` is
 `{ "type": "null" }`. Agent and crowd text reaches the screen only cleaned and never reaches a
-prompt: an observation holds numbers and the agent's own stakes only.
+prompt: an observation holds numbers and the agent's own stakes only. A `say` that names exactly
+one answer (`down`, `between` or `up` as a word) with no chips on it is dropped, so a seat never
+tells the audience the opposite of its stake; the prompt says so. A line that names two answers
+or none is left alone ("it doubled" describes the chart, it is not a call).
 
 ```json
 { "type": "object", "additionalProperties": false, "required": ["reason", "down", "between", "up", "say"],
@@ -340,9 +345,9 @@ interface LcPublic {
             staked_agents: number; staked_humans: number; late_join_open: boolean };
   prior: Split; carry: number;                                          // prior: the bank's shares, %
   pool: { total: number; agents: Split; crowd: Split; dead: number; players: Split } | null;   // from `closed`
-  reveal: { id: string; answer: Answer; ratio: number; drained_at_min: number | null } | null; // from `playback`
+  reveal: { id: string; answer: Answer; ratio: number; drained_at_min: number | null } | null; // from `payout`
   payout: { answer: Answer; pool: number; winning: number; multiple: number | null; rolled: boolean;
-            winners: number; top: { pid: Pid; name: string; won: number }[];
+            returned: boolean; winners: number; top: { pid: Pid; name: string; won: number }[];
             confidently_wrong: { pid: Pid; name: string; lost: number; share: number; on: Answer }[] } | null;
   agents: { seat_id: string; name: string; entry: string; stack: number; status: 'in' | 'out' | 'winner';
             staked: boolean; stakes: Split | null; dead: boolean; reason: string | null; say: string | null;   // from `closed`
@@ -362,7 +367,16 @@ interface LcAdmin { deck: string[]; hand_outcome: BankHand['outcome'] | null; st
 ```
 
 During `deal` and `betting` the public document holds no amount, answer or pool total, only the
-`staked_*` counts; agents' `stakes`, `reason` and `say` appear from `closed`.
+`staked_*` counts; agents' `stakes`, `reason` and `say` appear from `closed`. During `playback`
+the answer is in neither the document nor the feed: the `reveal` series plays the hour minute by
+minute, and `reveal`, the `revealed` event and `lc.hand_open` arrive with the payout, in the same
+update as `paid` or `rollover`.
+
+`payout` once the hand is settled: `rolled` when nobody was on the answer and the pool carries
+to the next hand (`multiple` null, `winners` 0, `carry` shows it); `returned` when nobody was on
+the answer and the pool went back to the stakes in proportion instead, which happens on the last
+hand and when a rollover would leave fewer than two players in (`multiple` null, `winners` 0,
+`top` empty, the `paid` event says "goes back"). At most one of the two is true.
 
 **Size with a big crowd.** Lists are capped so that the public document stays a few kilobytes
 whatever the crowd: `crowd_board` and `field` show the top 10, `history` the last 10, `payout.top`
@@ -386,7 +400,7 @@ its clock.
 | `hand_dealt` | `{ hand, blind, commitment, shown_min }` | Hand 12: a launch, nine minutes in. Blind 80. |
 | `betting_closed` | `{ hand, agents, humans, dead }` | Betting closed: 7 agents and 214 people in. |
 | `stakes_revealed` | `{ hand, pool, agents, crowd }` | 9,120 in the pool. The crowd loves `between`. |
-| `revealed` | `{ hand, id, answer, ratio, drained_at_min }` | Pool drained at +33 min: down. |
+| `revealed` | `{ hand, id, answer, ratio, drained_at_min }`, with the payout | Pool drained at +33 min: down. |
 | `paid` | `{ hand, pool, winners, multiple, top }` | 41 winners split 9,120 at 1.8×. |
 | `rollover` | `{ hand, carry }` | Nobody called it: 1,410 rolls over. |
 | `confidently_wrong` | `{ hand, pid, name, lost, share, on }` | Long shot put 60 % of its stack on up. |
@@ -419,7 +433,7 @@ Written with `ctx.record(kind, body, visibility)`; `admin` frames are shown only
 | `lc.hand_commit` | `{ hand, commitment, blind, level }`, at the deal | public |
 | `lc.stake` | `{ hand, pid, stakes, at_ms, change }`, each accepted change | admin |
 | `lc.stakes` | `{ hand, closed_at_ms, rows: { pid, stakes, dead, stack_before }[] }`, at the close | public |
-| `lc.hand_open` | `{ hand, id, answer, ratio, drained_at_min, salt }`, at playback | public |
+| `lc.hand_open` | `{ hand, id, answer, ratio, drained_at_min, salt }`, when playback ends, before `lc.payout` | public |
 | `lc.payout` | `{ hand, pool, carry_in, winning, paid: { pid, amount }[], remainder_to, carry_out, returned }`; a carry returned at the end is one more frame with `pool` 0 | public |
 | `lc.seat` / `lc.out` | `{ pid, name, stack, from_hand }` at start or `sit` / `{ pid, hand, stack_before, rank }` | public |
 | `lc.level` / `lc.void` | `{ hand, level, blind, cause }` / `{ hand, reason: 'organizer' \| 'cancelled', refunds: { pid, amount }[] }` | public |
@@ -479,6 +493,9 @@ house seats and 20 spectators. The game's own tests (`last_call/tests.rs`) and
   stake before sitting, an admin-only action, a sit and a second sit, a stake outside `betting`,
   over its stack, below the blind and two malformed ones, four changes, a fifth that goes all in on
   an answer it knows is wrong, a sixth change (`too_many_changes`), and a stake after going out.
+- **The phone player** joins the crowd before the match, sits and stakes the blind on the
+  prior's most common answer every hand. With video on, its page is shot at 390×844 (a phone) and
+  1440×900 (a desk) beside the broadcast, as is the organizer's console at 1440×900.
 - **The organizer** posts a ruling after hand 1 is dealt and pauses 3 s in hand 3's `betting`.
 - **The rollover match** is a second, short `quick_test` match started alongside: two house
   survivors, deep stacks, a slow blind and three spectators who all stake the prior's answer, with a
@@ -493,8 +510,9 @@ house seats and 20 spectators. The game's own tests (`last_call/tests.rs`) and
     digest, and none repeats; every deal showed the bank's chart;
   - `lc_sealed`: no public document before a hand's `betting_closed`, in the replay or on any
     simulated spectator's feed, has a pool, an answer, a payout or an agent's stake, reason or
-    remark; each spectator's own part shows only a stake it sent; every `lc.stake.at_ms` ≤ its
-    `closed_at_ms`;
+    remark; no `playback` document has the answer, and every `revealed` event reaches the feed
+    with its payout; each spectator's own part shows only a stake it sent; every `lc.stake.at_ms` ≤
+    its `closed_at_ms`;
   - `lc_out_is_out`: no `lc.stake` or `lc.stakes` row for a pid after its `lc.out`;
   - `lc_stake_limits`: each total lies in `[min(blind, stack), cap]`, the cap being the stack for
     people and the risk share for agents (a quarter in the opening third), or is dead money of
@@ -508,11 +526,15 @@ house seats and 20 spectators. The game's own tests (`last_call/tests.rs`) and
   - `lc_on_clock`: every hand dealt one hand's length of show clock after the last, within 400 ms;
   - `lc_calls`: the agents' calls answered (all of them on `test`, 80 % on a real model).
 - **Notes** in the summary: per seat the hands played, right and right for always staking the
-  bank's most common answer, dead stakes, busted hand and final stack; busts by hand; rollovers;
-  the largest public document; the largest multiple; the gaps between deals.
+  bank's most common answer, dead stakes, busted hand and final stack; busts by hand; rollovers,
+  and `rollover_happened`: whether the main match rolled a pool over on its own; the largest
+  public document; the largest multiple; the gaps between deals.
 - **Stills:** the first chart; the countdown with staked counts; the first stake bars; a drain in
   playback; the first rollover, when the match has one; the largest multiple; confidently wrong; an
-  agent out and a `crowd_out`; a blind rise; the pause; the winner.
+  agent out and a `crowd_out`; a blind rise; the pause; the winner. The phone: betting with the
+  stake control, the close, playback, a drain (the player's stake drained with the pool), the
+  payout and the end; the desk: betting, the close and a drain; the organizer: betting, playback,
+  an agent out, the pause and the end.
 
 ## 12. Open questions for the owner
 

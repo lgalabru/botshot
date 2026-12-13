@@ -743,6 +743,177 @@ fn a_player_who_went_out_cannot_stake() {
     audit(stage0(&run));
 }
 
+/// The answer of each hand of the quick stage's deck (seed 1, four hands, mix 50).
+fn quick_answers() -> Vec<Answer> {
+    let sample = bank::sample().unwrap();
+    deck::draw(sample, 4, 50, &mut Rng::for_stage(1, 0, "deck"))
+        .iter()
+        .map(|&i| sample.hands[i].outcome.answer)
+        .collect()
+}
+
+#[test]
+fn a_player_all_in_is_in_until_the_payout_and_out_only_when_it_lost() {
+    // Ana stakes her whole stack on a wrong answer in hand 1: from the close to the payout her
+    // stack is zero but her chips are in the pool, so she is in; after the payout she is out.
+    let wrong = match quick_answers()[0] {
+        Answer::Up => "down",
+        _ => "up",
+    };
+    let run = quick()
+        .spectator("Ana")
+        .act(0, 100, spec(1), json!({"type": "sit"}))
+        .act(0, 4500, spec(1), json!({"type": "stake", wrong: 200}))
+        .run();
+    let stage = stage0(&run);
+    audit(stage);
+    let mut public_phase = String::new();
+    let (mut seen_in, mut seen_out) = (0, 0);
+    for patch in &stage.patches {
+        if let Some(public) = &patch.public {
+            public_phase = format!(
+                "{} {}",
+                public["clock"]["phase"].as_str().unwrap(),
+                public["hand"]["number"]
+            );
+            if public_phase == "closed 1" || public_phase == "playback 1" {
+                let row = public["crowd_board"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|r| r["spectator_id"] == "c1")
+                    .unwrap();
+                assert_eq!(row["status"], "in", "{public_phase}: {row}");
+                assert_eq!(public["counts"]["humans_in"], 1, "{public_phase}");
+            }
+        }
+        if let Some(mine) = patch.spectators.get("c1") {
+            match public_phase.as_str() {
+                "closed 1" | "playback 1" => {
+                    assert_eq!(mine["status"], "in", "{public_phase}: {mine}");
+                    assert_eq!(mine["stack"], 0);
+                    seen_in += 1;
+                }
+                "payout 1" => {
+                    assert_eq!(mine["status"], "out", "{mine}");
+                    seen_out += 1;
+                }
+                _ => {}
+            }
+        }
+    }
+    assert!(seen_in > 0 && seen_out > 0, "{seen_in} {seen_out}");
+    let outs = stage.records_of("lc.out");
+    assert!(
+        outs.iter().any(|o| o["pid"] == "spec:c1" && o["hand"] == 1),
+        "{outs:?}"
+    );
+}
+
+#[test]
+fn a_player_all_in_on_the_answer_stays_in() {
+    let right = quick_answers()[0].as_str();
+    let run = quick()
+        .spectator("Ana")
+        .act(0, 100, spec(1), json!({"type": "sit"}))
+        .act(0, 4500, spec(1), json!({"type": "stake", right: 200}))
+        .run();
+    let stage = stage0(&run);
+    audit(stage);
+    assert!(
+        stage
+            .records_of("lc.out")
+            .iter()
+            .all(|o| o["pid"] != "spec:c1" || o["hand"].as_u64() > Some(1))
+    );
+    let payout = &stage.records_of("lc.payout")[0];
+    let paid: i64 = payout["paid"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|p| p["pid"] == "spec:c1")
+        .map(|p| p["amount"].as_i64().unwrap())
+        .sum();
+    assert!(paid >= 200, "{payout}");
+}
+
+#[test]
+fn the_answer_is_withheld_until_the_hour_has_played() {
+    let run = quick().run();
+    let stage = stage0(&run);
+    let mut revealed = 0;
+    for patch in &stage.patches {
+        let phase = patch
+            .public
+            .as_ref()
+            .map(|p| p["clock"]["phase"].as_str().unwrap_or("").to_string());
+        if let Some(public) = &patch.public
+            && matches!(
+                public["clock"]["phase"].as_str(),
+                Some("deal" | "betting" | "closed" | "playback")
+            )
+        {
+            assert!(public["reveal"].is_null(), "{}", public["clock"]);
+        }
+        let kinds: Vec<&str> = patch.events.iter().map(|e| e.event.kind.as_str()).collect();
+        if kinds.contains(&"revealed") {
+            revealed += 1;
+            // The reveal comes with the payout, after the playback's last minute.
+            assert_eq!(phase.as_deref(), Some("payout"), "{kinds:?}");
+            assert!(
+                kinds.contains(&"paid") || kinds.contains(&"rollover"),
+                "{kinds:?}"
+            );
+        }
+    }
+    assert_eq!(revealed, stage.records_of("lc.hand_commit").len());
+    // The commitment is opened in the record at the same moment, after the last reveal point.
+    for open in stage.records_of("lc.hand_open") {
+        assert!(open["answer"].is_string());
+    }
+}
+
+#[test]
+fn a_line_that_calls_another_answer_than_the_stake_is_not_shown() {
+    let models = OfflineModels::with_answers(|spec: &CallSpec| {
+        let obs: Value = serde_json::from_str(&spec.messages[0].content).ok()?;
+        let min = obs["you"]["min_stake"].as_i64()?;
+        let n = obs["hand"]["number"].as_u64()?;
+        // Odd hands say up and stake down; even hands say down and stake down.
+        let say = if n % 2 == 1 {
+            "Up only from here."
+        } else {
+            "Down it goes."
+        };
+        Some(json!({"reason": "Fading it.", "say": say, "down": min, "between": 0, "up": 0}))
+    });
+    let run = quick().models(Arc::new(models)).run();
+    let stage = stage0(&run);
+    let (mut shown, mut hidden) = (0, 0);
+    for patch in &stage.patches {
+        let Some(public) = &patch.public else {
+            continue;
+        };
+        if public["clock"]["phase"] != "closed" {
+            continue;
+        }
+        let n = public["hand"]["number"].as_u64().unwrap();
+        for agent in public["agents"].as_array().unwrap() {
+            if agent["stakes"].is_null() {
+                continue;
+            }
+            if n % 2 == 1 {
+                assert!(agent["say"].is_null(), "{agent}");
+                hidden += 1;
+            } else {
+                assert_eq!(agent["say"], "Down it goes.");
+                shown += 1;
+            }
+        }
+    }
+    assert!(shown > 0 && hidden > 0);
+}
+
 // ---- The organizer's actions -------------------------------------------------------------
 
 #[test]
@@ -939,6 +1110,23 @@ fn a_pool_nobody_called_rolls_over_and_the_last_hand_gives_it_back() {
     assert_eq!(last["carry_out"], 0);
     let k = kinds(stage);
     assert!(k.iter().any(|x| x == "rollover"));
+    // The screen is told: the payout says it rolled, and the carry shows until the next pool.
+    let rolled = stage
+        .patches
+        .iter()
+        .find(|p| p.events.iter().any(|e| e.event.kind == "rollover"))
+        .and_then(|p| p.public.as_ref())
+        .expect("a document with the rollover");
+    assert_eq!(rolled["payout"]["rolled"], true, "{}", rolled["payout"]);
+    assert_eq!(rolled["payout"]["winners"], 0);
+    assert_eq!(rolled["carry"], payouts[0]["carry_out"]);
+    let next_deal = stage
+        .patches
+        .iter()
+        .filter_map(|p| p.public.as_ref())
+        .find(|p| p["clock"]["phase"] == "betting" && p["hand"]["number"] == 2)
+        .expect("hand 2 betting");
+    assert_eq!(next_deal["carry"], payouts[0]["carry_out"]);
     // Nobody won or lost anything over the stage but dead money moving: chips are all back.
     let summary = &stage.end.as_ref().unwrap().summary;
     assert!(summary["rollovers"].as_u64().unwrap() >= 1);

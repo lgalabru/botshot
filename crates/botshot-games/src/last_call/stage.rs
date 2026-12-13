@@ -464,10 +464,22 @@ impl Stage {
         self.ledger.balance(&self.players[player].pid)
     }
 
-    /// Still in: not out and not removed, with chips. A person seated for a later hand is in.
+    /// Still in: not out and not removed, with chips, or with chips in a pool not yet settled
+    /// (all in from the close to the payout). A person seated for a later hand is in.
     pub fn is_in(&self, player: usize) -> bool {
         let p = &self.players[player];
-        p.out.is_none() && self.stack(player) > 0
+        p.out.is_none() && (self.stack(player) > 0 || self.at_stake(player))
+    }
+
+    /// Chips of the player's in a closed hand's pool that has not been paid out yet.
+    fn at_stake(&self, player: usize) -> bool {
+        self.hand.as_ref().is_some_and(|h| {
+            h.closed
+                && h.settled.is_none()
+                && h.taken
+                    .iter()
+                    .any(|&(p, stake, dead)| p == player && stake.map_or(dead, |s| s.total()) > 0)
+        })
     }
 
     pub fn players_in(&self) -> usize {
@@ -650,7 +662,8 @@ impl Stage {
             next = self.wait(ctx, until);
         }
         if next == Next::Go {
-            self.open_hand(ctx);
+            // The answer is opened when the hour has played out, at the payout: a feed reader
+            // must not learn it before the screen shows it.
             let until = ctx.clock_ms() + self.rules.playback_ms;
             self.set_phase(ctx, Phase::Playback, Some(until));
             next = self.wait(ctx, until);
@@ -660,6 +673,7 @@ impl Stage {
             Next::Void => self.void(ctx),
             Next::Go => {
                 self.stream_all(ctx);
+                self.open_hand(ctx);
                 self.payout(ctx);
                 let until = ctx.clock_ms() + self.rules.payout_ms;
                 self.set_phase(ctx, Phase::Payout, Some(until));
@@ -1080,11 +1094,13 @@ impl Stage {
             if let Some(answer) = &agent.answer {
                 let reason = clean(&answer.reason, agent::REASON_MAX);
                 agent.reason = (!reason.is_empty()).then_some(reason);
+                // A line that calls an answer the seat put no chips on would tell the audience
+                // the opposite of its stake: it is not shown.
                 agent.say = answer
                     .say
                     .as_deref()
                     .map(|s| clean(s, self.rules.say_max_bytes))
-                    .filter(|s| !s.is_empty());
+                    .filter(|s| !s.is_empty() && !agent::says_other(s, &answer.stake));
             }
         }
         let hand = self.hand.as_mut().expect("a hand");
@@ -1129,7 +1145,7 @@ impl Stage {
 
     // ---- Playback --------------------------------------------------------------------------
 
-    /// Opens the hand's commitment when playback starts.
+    /// Opens the hand's commitment when playback has run to the end, just before the payout.
     fn open_hand(&mut self, ctx: &mut StageCtx) {
         let Some(hand) = self.hand.as_mut() else {
             return;

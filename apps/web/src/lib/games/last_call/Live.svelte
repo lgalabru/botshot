@@ -24,7 +24,6 @@
 		CARE_LINE,
 		chartModel,
 		finalResult,
-		heldEvents,
 		historyTiles,
 		lcMoments,
 		readAdmin,
@@ -60,7 +59,6 @@
 
 	const controls = $derived(!replay && !broadcast && match.phase === 'running');
 	const spectator = $derived(mine?.kind === 'spectator' ? mine : null);
-	const momentEvents = $derived(heldEvents(doc.events, phase));
 	const pick = (events: typeof doc.events, afterId: number) => lcMoments(events, afterId, pub.agents);
 </script>
 
@@ -90,7 +88,7 @@
 		{/if}
 
 		<p class="care">{CARE_LINE}</p>
-		<Moments events={momentEvents} stage={doc.stage} {seatName} {pick} />
+		<Moments events={doc.events} stage={doc.stage} {seatName} {pick} />
 	</div>
 </div>
 

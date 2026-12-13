@@ -105,6 +105,20 @@ export interface PuppetCtx {
 	act(action: ActionBody): Promise<Json>;
 }
 
+/** Another page to take stills of beside the broadcast: a player's phone, the organizer's
+ *  console. No video; a still of it is taken when `moment` names `<id>:<name>`, and once at the
+ *  end as `final-<id>`. */
+export interface StillView {
+	id: string;
+	/** The page's path on the web app, e.g. `/watch/<match>`. */
+	path: string;
+	viewport: { width: number; height: number };
+	/** localStorage entries set before the page loads (a held spectator token, for one). */
+	storage?: Record<string, string>;
+	/** Signed in with the organizer key. */
+	admin?: boolean;
+}
+
 /** A moment worth a still: the runner asks on every public feed message and phase change. */
 export type MomentEvent =
 	| { kind: 'phase'; phase: string; stage: number; match: MatchView }
@@ -130,8 +144,11 @@ export interface Scenario {
 	between?(ctx: Ctx, finishedStage: number): Promise<void>;
 	crowd?: CrowdBehaviour;
 	puppets?(ctx: Ctx): Puppet[];
-	/** A name for a still, or null. Each name is shot once. */
-	moment?(event: MomentEvent, ctx: Ctx): string | null;
+	/** A name for a still (or several), or null. Each name is shot once. `<view id>:<name>`
+	 *  shoots one of `views` instead of the broadcast. */
+	moment?(event: MomentEvent, ctx: Ctx): string | string[] | null;
+	/** Optional pages to take stills of beside the broadcast, opened after `setup`. */
+	views?(ctx: Ctx): StillView[];
 	/** How long one stage may take before the run gives up. */
 	stageTimeoutMs(settings: Settings): number;
 	/** When to take the poster after the middle stage starts. */

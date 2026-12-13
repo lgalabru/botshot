@@ -210,7 +210,7 @@ Stakes are sealed: nobody sees anyone's stake until betting closes. Your reason 
 \n\
 The observation: hand.summary restates the chart in a few numbers: now_x (the last price over the launch price), high_x (the highest price), off_high_pct (how far below that high it is now), last3_change_pct (the move over the last three minutes), volume_trend (volume of the last two minutes over the two before; null when those were empty), quiet_last_min (minutes at the end with no trading at all), buy_share_pct and dust_pct. hand.candles are the minutes themselves, [minute, open, high, low, close, volume_usd], prices relative to the first open. hand.flow sums up the trades before the cut: dust are trades under $1 (mostly bots); traders, buyers and sellers count distinct wallets; top3_buy_share is the three largest buyers' share of the buying; wallets are the six largest traders (W1 to W6, first_s seconds after launch); largest are the six largest trades (t_s seconds after launch). table.prior is how often each answer comes up in this game's hands, in percent. history is your last hands.\n\
 \n\
-Answer with JSON only, in the schema given: down, between and up are whole chips on each answer; their total must lie between you.min_stake and you.max_stake. There is no sitting out: a total of 0, or any total outside those limits, is dead money. These limits come before your brief's sizing: if the brief's size comes to less than you.min_stake, stake you.min_stake; if more than you.max_stake, stake you.max_stake. reason: why, in one or two plain sentences under {REASON_MAX} characters, read from the chart and the flow. {say}"
+Answer with JSON only, in the schema given: down, between and up are whole chips on each answer; their total must lie between you.min_stake and you.max_stake. There is no sitting out: a total of 0, or any total outside those limits, is dead money. These limits come before your brief's sizing: if the brief's size comes to less than you.min_stake, stake you.min_stake; if more than you.max_stake, stake you.max_stake. reason: why, in one or two plain sentences under {REASON_MAX} characters, read from the chart and the flow. {say} Your reason and say must agree with your stake: a say that calls an answer you put no chips on is not shown."
     )
 }
 
@@ -276,6 +276,28 @@ pub(crate) fn read(answer: &Value) -> Option<StakeAnswer> {
             .filter(|s| !s.is_empty())
             .map(str::to_string),
     })
+}
+
+/// Whether a line for the audience calls an answer the stake has no chips on: it names exactly
+/// one answer by its word and that part of the stake is empty. A line that weighs two answers,
+/// or names none, is left alone: "it doubled" describes the chart, it is not a call.
+pub(crate) fn says_other(text: &str, stake: &Split) -> bool {
+    let mut named = Vec::new();
+    for word in text
+        .split(|c: char| !c.is_alphanumeric())
+        .map(str::to_lowercase)
+    {
+        let answer = match word.as_str() {
+            "down" => Answer::Down,
+            "between" => Answer::Between,
+            "up" => Answer::Up,
+            _ => continue,
+        };
+        if !named.contains(&answer) {
+            named.push(answer);
+        }
+    }
+    matches!(named.as_slice(), [one] if stake.get(*one) == 0)
 }
 
 // ---- The offline heuristic -----------------------------------------------------------------
@@ -459,7 +481,7 @@ pub(crate) fn heuristic(obs: &Obs, character: Character, frac: Option<f64>, seed
         why = format!("Up {} and volume climbing: big on up.", x(r.g));
     }
     let say = match rng.below(4) {
-        0 => json!(format!("{} it is.", capital(pick.as_str()))),
+        0 => json!(format!("{} it is.", capital(stake.top().as_str()))),
         1 => json!("Read the tape, not the hype."),
         _ => Value::Null,
     };
@@ -495,6 +517,22 @@ pub(crate) fn offline(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_line_naming_one_answer_must_have_chips_on_it() {
+        let down = Split::new(80, 0, 0);
+        assert!(says_other("Up only from here.", &down));
+        assert!(!says_other(
+            "It doubled; it will double again.",
+            &Split::new(0, 80, 0)
+        ));
+        assert!(!says_other("Down it goes.", &down));
+        assert!(!says_other("Read the tape, not the hype.", &down));
+        // Weighing two answers is not a call.
+        assert!(!says_other("Not up, down.", &down));
+        assert!(!says_other("Halved, or between.", &Split::new(60, 20, 0)));
+        assert!(says_other("BETWEEN!", &Split::new(40, 0, 40)));
+    }
     use botshot_kit::schema;
 
     fn obs(candles: Vec<Vec<f64>>, flow: Flow) -> Obs {

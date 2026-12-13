@@ -48,9 +48,6 @@
 	let note = $state<{ text: string; tone: 'good' | 'bad' } | null>(null);
 
 	const phase = $derived(pub.clock.phase);
-	// The game reports a zero stack as out, even while every chip is staked on the hand being
-	// played; until the payout that is all in.
-	const allIn = $derived(me.status === 'out' && (phase === 'closed' || phase === 'playback') && me.stake != null && splitTotal(me.stake) > 0);
 	const betting = $derived(phase === 'betting');
 	const handNo = $derived(pub.hand?.number ?? 0);
 	// The amount follows the limits as the blind and the stack move.
@@ -154,7 +151,7 @@
 		{:else}
 			<p class="small muted">Seating is closed for this match. Watch along: the boards show who is still in.</p>
 		{/if}
-	{:else if me.status === 'out' && !allIn}
+	{:else if me.status === 'out'}
 		<p class="small">You are out of chips. {me.last ? `Your last hand was hand ${me.last.hand}.` : ''} Watch how the rest of the field does.</p>
 	{:else if me.from_hand != null && handNo < me.from_hand}
 		<p class="small">You are seated. You play from hand {me.from_hand}.</p>
