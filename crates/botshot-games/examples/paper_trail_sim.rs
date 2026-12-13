@@ -3,18 +3,20 @@
 //! sections 4 and 11).
 //!
 //! ```text
-//! cargo run --release -p botshot-games --example paper_trail_sim -- dump --preset show --seeds 1-40 --out <dir>
-//! cargo run --release -p botshot-games --example paper_trail_sim -- sweep --preset show --seeds 1-8 [--crowd 30] [--set key=value]
+//! cargo run --release -p botshot-games --example paper_trail_sim -- dump --seeds 1-200 --crowd 30 --out <dir>
+//! cargo run --release -p botshot-games --example paper_trail_sim -- sweep --seeds 1-50 [--readers <dir>] [--crowd 30] [--set key=value]
 //! cargo run --release -p botshot-games --example paper_trail_sim -- verify --record <record.jsonl> [--readers <dir>]
 //! ```
 //!
-//! Every mode plays on its own host with a virtual clock, so a nine-minute round takes as long
-//! as its reader calls. `dump` seats the five house readers, adds no crowd, and writes
-//! `calls.bin` (per trading call, little-endian float32: the round's sequence number, the 16
-//! context values, then `rows` × 16 tape values) and `rounds.json` (per sequence number the
-//! seed, round, insiders and the true outcome of each company). `sweep` plays the five house
-//! readers, with `--crowd n` simulated spectators beside the backfill, and prints a table per
-//! reader. `verify` checks a record's frames against each other and reruns every reader call.
+//! Every mode plays on its own host with a virtual clock, so a round takes as long as its reader
+//! calls; `--preset` picks the timings (`demo` by default). `dump` plays stages with no seats,
+//! all traders simulated, every even seed with `--crowd n` simulated spectators, and writes `calls.bin` (per trading call, little-endian
+//! float32: the round's sequence number, the 16 context values, then `rows` × 16 tape values)
+//! and `rounds.json` (per sequence number the seed, round, insiders and the true outcome of each
+//! company). `sweep` seats the five house readers (from `--readers <dir>`, `<id>.onnx`, in place
+//! of the built-in files when given), adds `--crowd n` simulated spectators beside the
+//! backfill, and prints a table per reader. `verify` checks a record's frames against each other
+//! and reruns every reader call; `--readers` holds the uploaded files, found by digest.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead, Write};
@@ -45,6 +47,17 @@ use serde_json::{Value, json};
 /// depends only on its inputs. `measure` keeps the slowest call.
 struct Runner {
     fixed: Option<Duration>,
+    /// `--readers <dir>`: a house file's bytes, by digest, swapped for `<id>.onnx` from the
+    /// directory, so the kit's output can be swept before it is checked in.
+    swap: BTreeMap<String, Vec<u8>>,
+}
+
+impl Runner {
+    fn bytes<'a>(&'a self, bytes: &'a [u8]) -> &'a [u8] {
+        self.swap
+            .get(&tape::sha256_hex(bytes))
+            .map_or(bytes, Vec::as_slice)
+    }
 }
 
 struct RunnerReader(botshot_runner::OnnxReader);
@@ -56,11 +69,13 @@ impl Reader for RunnerReader {
         context: &[f32; READER_CONTEXT_LEN],
         file: &[f32; READER_FILE_LEN],
     ) -> Result<[f32; READER_FILE_LEN], PolicyError> {
-        self.0.read(tape, context, file).map_err(|error| match error {
-            RunnerError::Late { limit_ms } => PolicyError::Late { limit_ms },
-            RunnerError::Invalid(detail) => PolicyError::Invalid(detail),
-            RunnerError::Failed(detail) => PolicyError::Failed(detail),
-        })
+        self.0
+            .read(tape, context, file)
+            .map_err(|error| match error {
+                RunnerError::Late { limit_ms } => PolicyError::Late { limit_ms },
+                RunnerError::Invalid(detail) => PolicyError::Invalid(detail),
+                RunnerError::Failed(detail) => PolicyError::Failed(detail),
+            })
     }
 }
 
@@ -78,13 +93,13 @@ impl Loader for Runner {
     }
 
     fn load_reader(&self, bytes: &[u8], deadline: Duration) -> Result<Box<dyn Reader>, String> {
-        botshot_runner::load_reader(bytes, self.fixed.unwrap_or(deadline))
+        botshot_runner::load_reader(self.bytes(bytes), self.fixed.unwrap_or(deadline))
             .map(|reader| Box::new(RunnerReader(reader)) as Box<dyn Reader>)
             .map_err(|error| error.to_string())
     }
 
     fn qualify_reader(&self, bytes: &[u8], deadline: Duration) -> Result<String, String> {
-        botshot_runner::qualify_reader(bytes, self.fixed.unwrap_or(deadline))
+        botshot_runner::qualify_reader(self.bytes(bytes), self.fixed.unwrap_or(deadline))
             .map(|q| format!("{} calls answered", q.calls))
             .map_err(|error| error.to_string())
     }
@@ -116,6 +131,8 @@ struct CrowdLog {
     sent: BTreeMap<String, usize>,
     refused: BTreeMap<String, usize>,
     chosen: usize,
+    /// Per drawn spectator, by round and code (`#0412`): whether it traded obviously.
+    styles: BTreeMap<(u64, String), bool>,
 }
 
 /// Spectators who act on what they see: 2/3 tap at random every 8–20 s, the rest follow or
@@ -159,7 +176,11 @@ impl Crowd {
     }
 
     fn next_due(&self) -> u64 {
-        self.people.iter().map(|p| p.next_ms).min().unwrap_or(u64::MAX)
+        self.people
+            .iter()
+            .map(|p| p.next_ms)
+            .min()
+            .unwrap_or(u64::MAX)
     }
 
     fn hottest(&self) -> Option<(usize, usize)> {
@@ -179,7 +200,10 @@ impl Crowd {
     /// The actions due by `now`.
     fn due(&mut self, now: u64) -> Vec<(String, Value)> {
         let mut out = Vec::new();
-        let phase = self.public["clock"]["phase"].as_str().unwrap_or("").to_string();
+        let phase = self.public["clock"]["phase"]
+            .as_str()
+            .unwrap_or("")
+            .to_string();
         let open = phase == "warmup" || phase == "trading";
         for i in 0..self.people.len() {
             if self.people[i].next_ms > now {
@@ -192,17 +216,32 @@ impl Crowd {
             if self.people[i].opts_out && phase == "warmup" {
                 self.people[i].opts_out = false;
                 out.push((id.clone(), json!({"type": "opt_out", "out": true})));
-            } else if phase == "trading" && insider.is_object() && !insider["busted"].as_bool().unwrap_or(false) {
+            } else if phase == "trading"
+                && insider.is_object()
+                && !insider["busted"].as_bool().unwrap_or(false)
+            {
                 let round = insider["round"].as_u64().unwrap_or(0) as u32;
                 if insider["choice"].is_null() {
                     match self.people[i].choose_at {
                         Some((r, at)) if r == round && at <= now => {
-                            let s = insider["shortlist"][self.rng.below(2) as usize].as_u64().unwrap_or(0);
+                            let s = insider["shortlist"][self.rng.below(2) as usize]
+                                .as_u64()
+                                .unwrap_or(0);
                             let event = OUTCOME_LIST[1 + self.rng.below(6) as usize].key;
-                            let ticker = botshot_games::paper_trail::COMPANY_LIST[s as usize].ticker;
-                            out.push((id.clone(), json!({"type": "choose", "company": ticker, "event": event})));
+                            let ticker =
+                                botshot_games::paper_trail::COMPANY_LIST[s as usize].ticker;
+                            out.push((
+                                id.clone(),
+                                json!({"type": "choose", "company": ticker, "event": event}),
+                            ));
                             self.people[i].obvious = self.drawn % 2 == 1;
                             self.drawn += 1;
+                            let code = mine["trader"].as_str().unwrap_or("").to_string();
+                            self.log
+                                .lock()
+                                .unwrap()
+                                .styles
+                                .insert((u64::from(round), code), self.people[i].obvious);
                             wait = 500;
                         }
                         Some((r, at)) if r == round => wait = at - now,
@@ -215,8 +254,15 @@ impl Crowd {
                 } else {
                     let choice = &insider["choice"];
                     let c = choice["company"].as_u64().unwrap_or(0) as usize;
-                    let event = choice["event"].as_str().and_then(outcome_index).unwrap_or(1);
-                    let side = if OUTCOME_LIST[event].jump > 0.0 { "buy" } else { "sell" };
+                    let event = choice["event"]
+                        .as_str()
+                        .and_then(outcome_index)
+                        .unwrap_or(1);
+                    let side = if OUTCOME_LIST[event].jump > 0.0 {
+                        "buy"
+                    } else {
+                        "sell"
+                    };
                     let size = if self.people[i].obvious { 50 } else { 20 };
                     let held = mine["positions"]
                         .as_array()
@@ -227,7 +273,10 @@ impl Crowd {
                     let cap = mine["max_lots"][c].as_f64().unwrap_or(0.0);
                     if held + size as f64 <= cap {
                         let ticker = botshot_games::paper_trail::COMPANY_LIST[c].ticker;
-                        out.push((id.clone(), json!({"type": "trade", "company": ticker, "side": side, "size": size})));
+                        out.push((
+                            id.clone(),
+                            json!({"type": "trade", "company": ticker, "side": side, "size": size}),
+                        ));
                     }
                     wait = if self.people[i].obvious { 3000 } else { 20_000 };
                 }
@@ -236,7 +285,10 @@ impl Crowd {
                 let (c, side) = match (habit, self.hottest()) {
                     (Habit::Follow, Some((c, o))) => (c, OUTCOME_LIST[o].jump > 0.0),
                     (Habit::Fade, Some((c, o))) => (c, OUTCOME_LIST[o].jump < 0.0),
-                    _ => (self.rng.below(COMPANIES as u64) as usize, self.rng.chance(0.5)),
+                    _ => (
+                        self.rng.below(COMPANIES as u64) as usize,
+                        self.rng.chance(0.5),
+                    ),
                 };
                 let size = [5, 20, 50][self.rng.below(3) as usize];
                 let ticker = botshot_games::paper_trail::COMPANY_LIST[c].ticker;
@@ -257,6 +309,8 @@ struct Shared {
     records: Vec<(String, Value, Visibility)>,
     public_events: Vec<Value>,
     crowd: Option<Crowd>,
+    /// Per publish with both parts: `(show time, mark / fair value − 1 per company)`.
+    premiums: Vec<(u64, [f64; COMPANIES])>,
 }
 
 struct SimHost {
@@ -277,17 +331,21 @@ impl SimHost {
             let kind = action["type"].as_str().unwrap_or("").to_string();
             *log.lock().unwrap().sent.entry(kind.clone()).or_default() += 1;
             let log = log.clone();
-            self.inbox.push(Incoming::new(Actor::Spectator(id), action, move |result: ActResult| {
-                let mut log = log.lock().unwrap();
-                match result {
-                    Ok(_) if kind == "choose" => log.chosen += 1,
-                    Ok(_) => {}
-                    Err((_, message)) => {
-                        let name = message.split(':').next().unwrap_or("").to_string();
-                        *log.refused.entry(name).or_default() += 1;
+            self.inbox.push(Incoming::new(
+                Actor::Spectator(id),
+                action,
+                move |result: ActResult| {
+                    let mut log = log.lock().unwrap();
+                    match result {
+                        Ok(_) if kind == "choose" => log.chosen += 1,
+                        Ok(_) => {}
+                        Err((_, message)) => {
+                            let name = message.split(':').next().unwrap_or("").to_string();
+                            *log.refused.entry(name).or_default() += 1;
+                        }
                     }
-                }
-            }));
+                },
+            ));
         }
     }
 }
@@ -328,6 +386,14 @@ impl Host for SimHost {
 
     fn publish(&mut self, patch: DocPatch) {
         let mut shared = self.shared.lock().unwrap();
+        if let (Some(public), Some(admin)) = (&patch.public, &patch.admin) {
+            let premium: [f64; COMPANIES] = std::array::from_fn(|c| {
+                let price = public["companies"][c]["price"].as_f64().unwrap_or(0.0);
+                let fair = admin["fair"][c].as_f64().unwrap_or(0.0);
+                if fair > 0.0 { price / fair - 1.0 } else { 0.0 }
+            });
+            shared.premiums.push((patch.clock_ms, premium));
+        }
         for posted in &patch.events {
             if let Some(event) = posted.for_viewer(&Viewer::Public) {
                 shared.public_events.push(json!({"kind": event.kind, "text": event.text, "data": event.data, "at_ms": event.at_ms}));
@@ -357,6 +423,7 @@ impl Host for SimHost {
 struct Played {
     records: Vec<(String, Value, Visibility)>,
     events: Vec<Value>,
+    premiums: Vec<(u64, [f64; COMPANIES])>,
     end: StageEnd,
     crowd: Option<CrowdLog>,
     seats: Vec<(String, String)>,
@@ -376,20 +443,42 @@ fn settings_for(preset: &str, sets: &[(String, Value)]) -> Settings {
     for (key, value) in sets {
         raw.insert(key.clone(), value.clone());
     }
-    game.settings(&raw, &env).unwrap_or_else(|e| panic!("settings: {e}"))
+    game.settings(&raw, &env)
+        .unwrap_or_else(|e| panic!("settings: {e}"))
 }
 
 fn env() -> Env {
+    env_with(None)
+}
+
+/// The host's environment; with `readers`, each house file is read from `<id>.onnx` there.
+fn env_with(readers: Option<&Path>) -> Env {
+    let mut swap = BTreeMap::new();
+    if let Some(dir) = readers {
+        for h in &HOUSES {
+            let path = dir.join(format!("{}.onnx", h.id));
+            let bytes = std::fs::read(&path)
+                .unwrap_or_else(|e| panic!("{} cannot be read: {e}", path.display()));
+            let replaced = swap.insert(tape::sha256_hex(h.bytes), bytes);
+            assert!(
+                replaced.is_none(),
+                "two built-in readers have the same bytes; build the kit into the house directory"
+            );
+        }
+    }
     Env {
         models: Arc::new(botshot_kit::offline::OfflineModels::new()),
         loader: Some(Arc::new(Runner {
             fixed: Some(Duration::from_secs(10)),
+            swap,
         })),
         data_dir: None,
     }
 }
 
-fn play(settings: &Settings, seed: u64, crowd: usize) -> Played {
+/// One stage: the five house readers seated (none with `seated` false, as the training dump
+/// plays, so the dump does not depend on the readers it trains), `crowd` simulated spectators.
+fn play(settings: &Settings, seed: u64, crowd: usize, seated: bool, env: &Env) -> Played {
     let seats: Vec<SeatBrief> = HOUSES
         .iter()
         .enumerate()
@@ -401,6 +490,7 @@ fn play(settings: &Settings, seed: u64, crowd: usize) -> Played {
             carry: Value::Null,
             eliminated: false,
         })
+        .filter(|_| seated)
         .collect();
     let spectators: Vec<Spectator> = (0..crowd)
         .map(|i| Spectator {
@@ -413,6 +503,7 @@ fn play(settings: &Settings, seed: u64, crowd: usize) -> Played {
         records: Vec::new(),
         public_events: Vec::new(),
         crowd: (crowd > 0).then(|| Crowd::new(crowd, seed)),
+        premiums: Vec::new(),
     }));
     let host = SimHost {
         clock: 0,
@@ -420,7 +511,6 @@ fn play(settings: &Settings, seed: u64, crowd: usize) -> Played {
         inbox: Vec::new(),
         spectators,
     };
-    let env = env();
     let setup = StageSetup {
         match_id: "sim".into(),
         stage: 0,
@@ -443,14 +533,19 @@ fn play(settings: &Settings, seed: u64, crowd: usize) -> Played {
             sent: log.sent.clone(),
             refused: log.refused.clone(),
             chosen: log.chosen,
+            styles: log.styles.clone(),
         }
     });
     Played {
         records: std::mem::take(&mut shared.records),
         events: std::mem::take(&mut shared.public_events),
+        premiums: std::mem::take(&mut shared.premiums),
         end,
         crowd,
-        seats: seats.iter().map(|s| (s.id.clone(), s.name.clone())).collect(),
+        seats: seats
+            .iter()
+            .map(|s| (s.id.clone(), s.name.clone()))
+            .collect(),
     }
 }
 
@@ -470,19 +565,24 @@ fn main() {
         .filter(|w| w[0] == "--set")
         .map(|w| {
             let (k, v) = w[1].split_once('=').expect("--set key=value");
-            (k.to_string(), serde_json::from_str(v).unwrap_or(Value::String(v.into())))
+            (
+                k.to_string(),
+                serde_json::from_str(v).unwrap_or(Value::String(v.into())),
+            )
         })
         .collect();
-    let preset = flag("--preset").unwrap_or_else(|| "show".into());
+    let preset = flag("--preset").unwrap_or_else(|| "demo".into());
     let seeds = parse_seeds(&flag("--seeds").unwrap_or_else(|| "1-8".into()));
     match mode.as_str() {
         "dump" => {
             let out = PathBuf::from(flag("--out").unwrap_or_else(|| usage()));
-            dump(&settings_for(&preset, &sets), &seeds, &out);
+            let crowd: usize = flag("--crowd").map_or(0, |c| c.parse().expect("--crowd n"));
+            dump(&settings_for(&preset, &sets), &seeds, crowd, &out);
         }
         "sweep" => {
             let crowd: usize = flag("--crowd").map_or(0, |c| c.parse().expect("--crowd n"));
-            sweep(&preset, &settings_for(&preset, &sets), &seeds, crowd);
+            let env = env_with(flag("--readers").as_deref().map(Path::new));
+            sweep(&preset, &settings_for(&preset, &sets), &seeds, crowd, &env);
         }
         "verify" => {
             let record = PathBuf::from(flag("--record").unwrap_or_else(|| usage()));
@@ -496,8 +596,8 @@ fn main() {
 
 fn usage() -> ! {
     eprintln!(
-        "usage: paper_trail_sim dump --preset show --seeds 1-40 --out <dir> [--set key=value]\n       \
-         paper_trail_sim sweep --preset show --seeds 1-8 [--crowd 30] [--set key=value]\n       \
+        "usage: paper_trail_sim dump [--preset demo] --seeds 1-200 [--crowd 30] --out <dir> [--set key=value]\n       \
+         paper_trail_sim sweep [--preset demo] --seeds 1-50 [--readers <dir>] [--crowd 30] [--set key=value]\n       \
          paper_trail_sim verify --record <record.jsonl> [--readers <dir>]"
     );
     std::process::exit(2);
@@ -525,7 +625,7 @@ fn public_records(played: &Played) -> Vec<(String, Value)> {
 
 // ---- Dump -----------------------------------------------------------------------------------
 
-fn dump(settings: &Settings, seeds: &[u64], out: &Path) {
+fn dump(settings: &Settings, seeds: &[u64], crowd: usize, out: &Path) {
     std::fs::create_dir_all(out).expect("the output directory can be made");
     let mut calls = std::io::BufWriter::new(
         std::fs::File::create(out.join("calls.bin")).expect("calls.bin can be written"),
@@ -533,7 +633,9 @@ fn dump(settings: &Settings, seeds: &[u64], out: &Path) {
     let mut rounds = Vec::new();
     let mut n_calls = 0u64;
     for &seed in seeds {
-        let played = play(settings, seed, 0);
+        // Every other seed with the simulated crowd, so the readers learn both rooms.
+        let crowd = if seed % 2 == 0 { crowd } else { 0 };
+        let played = play(settings, seed, crowd, false, &env());
         let records = public_records(&played);
         let rules = rules_of(&records);
         let mut replay = Replay::new(rules.rounds, rules.warmup_ms, rules.trading_ms);
@@ -550,7 +652,9 @@ fn dump(settings: &Settings, seeds: &[u64], out: &Path) {
                     }
                 }
                 "pt.tape" => {
-                    let Some(tick) = replay.tape(body) else { continue };
+                    let Some(tick) = replay.tape(body) else {
+                        continue;
+                    };
                     if current == 0 {
                         continue;
                     }
@@ -586,7 +690,10 @@ fn dump(settings: &Settings, seeds: &[u64], out: &Path) {
                 _ => {}
             }
         }
-        eprintln!("seed {seed}: {} rounds so far, {n_calls} calls", rounds.len());
+        eprintln!(
+            "seed {seed}: {} rounds so far, {n_calls} calls",
+            rounds.len()
+        );
     }
     calls.flush().unwrap();
     std::fs::write(
@@ -594,10 +701,17 @@ fn dump(settings: &Settings, seeds: &[u64], out: &Path) {
         serde_json::to_vec_pretty(&rounds).unwrap(),
     )
     .unwrap();
-    println!("wrote {n_calls} calls over {} rounds to {}", rounds.len(), out.display());
+    println!(
+        "wrote {n_calls} calls over {} rounds to {}",
+        rounds.len(),
+        out.display()
+    );
 }
 
 // ---- Sweep ----------------------------------------------------------------------------------
+
+/// The window before and after a line is crossed over which the sweep compares fill prices.
+const FOLLOW_WINDOW_MS: u64 = 15_000;
 
 #[derive(Default)]
 struct ReaderStats {
@@ -616,7 +730,7 @@ fn mean_sd(xs: &[f64]) -> (f64, f64) {
     (m, v.sqrt())
 }
 
-fn sweep(preset: &str, settings: &Settings, seeds: &[u64], crowd: usize) {
+fn sweep(preset: &str, settings: &Settings, seeds: &[u64], crowd: usize, env: &Env) {
     let mut stats: BTreeMap<String, ReaderStats> = BTreeMap::new();
     let mut names: BTreeMap<String, String> = BTreeMap::new();
     let mut by_style: BTreeMap<String, (u64, u64)> = BTreeMap::new();
@@ -628,7 +742,7 @@ fn sweep(preset: &str, settings: &Settings, seeds: &[u64], crowd: usize) {
     let mut ledger_ok = true;
     let rounds_per = settings.get("rounds").and_then(Value::as_u64).unwrap_or(0);
     for &seed in seeds {
-        let played = play(settings, seed, crowd);
+        let played = play(settings, seed, crowd, true, env);
         for (id, name) in &played.seats {
             names.insert(id.clone(), name.clone());
         }
@@ -647,37 +761,68 @@ fn sweep(preset: &str, settings: &Settings, seeds: &[u64], crowd: usize) {
         }
         ledger_ok &= played.end.summary["ledger_ok"].as_bool().unwrap_or(false);
         for slot in played.end.summary["insider_list"].as_array().unwrap() {
-            let key = format!(
-                "{} {}",
-                slot["kind"].as_str().unwrap(),
-                slot["style"].as_str().unwrap_or("")
-            );
+            // A drawn spectator's style is the simulated crowd's; one it never chose for is
+            // "auto".
+            let person_style = played.crowd.as_ref().map(|log| {
+                let key = (
+                    slot["round"].as_u64().unwrap(),
+                    slot["trader"].as_str().unwrap().to_string(),
+                );
+                match log.styles.get(&key) {
+                    Some(true) => "obvious",
+                    Some(false) => "careful",
+                    None => "auto",
+                }
+            });
+            let style = slot["style"]
+                .as_str()
+                .or(person_style.filter(|_| slot["kind"] == "person"))
+                .unwrap_or("");
+            let key = format!("{} {style}", slot["kind"].as_str().unwrap());
             let e = by_style.entry(key.trim().to_string()).or_default();
             e.0 += 1;
             e.1 += u64::from(slot["busted"].as_bool().unwrap());
         }
-        // Followers move prices: the last fill's move in the event's direction over the 30 s
-        // after a line is crossed.
-        let fills: Vec<tape::Row> = played
-            .records
-            .iter()
-            .filter(|(k, _, _)| k == "pt.tape")
-            .flat_map(|(_, b, _)| b["rows"].as_array().unwrap().iter().filter_map(tape::Row::from_json))
-            .filter(|row| row.kind == tape::RowKind::Fill)
-            .collect();
-        let last_before = |c: usize, at: u64| {
-            fills
+        // Followers move prices: a company's premium over its fair value in the window after a
+        // line is crossed against the window before, in the event's direction. Fair value
+        // moves on its own; the premium is what trading adds.
+        let mean_premium = |c: usize, from: u64, to: u64| {
+            let values: Vec<f64> = played
+                .premiums
                 .iter()
-                .filter(|row| row.company == c && row.at_ms <= at)
-                .last()
-                .map(|row| row.price)
+                .filter(|(at, _)| *at > from && *at <= to)
+                .map(|(_, p)| p[c])
+                .collect();
+            (!values.is_empty()).then(|| values.iter().sum::<f64>() / values.len() as f64)
         };
+        // A crossing whose story broke within the window is left out: its jump is not the
+        // followers' doing.
+        let busts: Vec<(u64, u64)> = played
+            .events
+            .iter()
+            .filter(|e| e["kind"] == "busted")
+            .map(|e| {
+                (
+                    e["data"]["company"].as_u64().unwrap(),
+                    e["at_ms"].as_u64().unwrap(),
+                )
+            })
+            .collect();
         for crossing in played.events.iter().filter(|e| e["kind"] == "line_crossed") {
             let c = crossing["data"]["company"].as_u64().unwrap() as usize;
             let o = outcome_index(crossing["data"]["outcome"].as_str().unwrap()).unwrap();
             let at = crossing["at_ms"].as_u64().unwrap();
-            if let (Some(a), Some(b)) = (last_before(c, at), last_before(c, at + 30_000)) {
-                follow_moves.push(100.0 * (b / a - 1.0) * OUTCOME_LIST[o].jump.signum());
+            if busts
+                .iter()
+                .any(|&(bc, bat)| bc == c as u64 && bat >= at && bat <= at + FOLLOW_WINDOW_MS)
+            {
+                continue;
+            }
+            if let (Some(a), Some(b)) = (
+                mean_premium(c, at.saturating_sub(FOLLOW_WINDOW_MS), at),
+                mean_premium(c, at, at + FOLLOW_WINDOW_MS),
+            ) {
+                follow_moves.push(100.0 * (b - a) * OUTCOME_LIST[o].jump.signum());
             }
         }
         if let Some(log) = &played.crowd {
@@ -685,6 +830,9 @@ fn sweep(preset: &str, settings: &Settings, seeds: &[u64], crowd: usize) {
                 *crowd_refused.entry(k.clone()).or_default() += v;
             }
             crowd_chosen += log.chosen;
+        }
+        for fault in played.events.iter().filter(|e| e["kind"] == "model_fault") {
+            eprintln!("seed {seed}: {}", fault["data"]);
         }
         eprintln!("seed {seed} played");
     }
@@ -728,7 +876,7 @@ fn sweep(preset: &str, settings: &Settings, seeds: &[u64], crowd: usize) {
     }
     let (fm, fsd) = mean_sd(&follow_moves);
     println!(
-        "After a line is crossed, the price moves {fm:.2} % (sd {fsd:.2}) its event's way in 30 s, over {} crossings.",
+        "After a line is crossed with no bust, the price's premium over fair value rises {fm:.3} % (sd {fsd:.3}) in its event's way, the 15 s after against the 15 s before, over {} crossings.",
         follow_moves.len()
     );
     println!("Winners: {winners:?}");
@@ -813,6 +961,9 @@ fn verify_file(path: &Path, readers: Option<&Path>) -> bool {
 
 type Report = Vec<(String, bool, String)>;
 
+/// Every seat's file after a tick, by seat id.
+type Files = BTreeMap<String, [f32; READER_FILE_LEN]>;
+
 fn prior_of(k: usize) -> [f64; OUTCOMES] {
     score::prior(k)
 }
@@ -825,6 +976,7 @@ fn verify(frames: &[(String, Value)], uploaded: &BTreeMap<String, Vec<u8>>) -> R
     let entries = &frames.iter().find(|(k, _)| k == "pt.entries").unwrap().1;
     let loader = Runner {
         fixed: Some(Duration::from_secs(10)),
+        swap: BTreeMap::new(),
     };
 
     // Readers.
@@ -847,14 +999,23 @@ fn verify(frames: &[(String, Value)], uploaded: &BTreeMap<String, Vec<u8>>) -> R
         };
         let reader = bytes.and_then(|b| loader.load_reader(&b, Duration::from_secs(10)).ok());
         if reader.is_none() {
-            check("reader files", false, format!("no file for {id}; its calls are not rerun"));
+            check(
+                "reader files",
+                false,
+                format!("no file for {id}; its calls are not rerun"),
+            );
         }
         readers.insert(id, reader);
     }
     let disqualified: BTreeMap<String, u64> = frames
         .iter()
         .filter(|(k, _)| k == "pt.disqualified")
-        .map(|(_, b)| (b["seat_id"].as_str().unwrap().to_string(), b["at_ms"].as_u64().unwrap()))
+        .map(|(_, b)| {
+            (
+                b["seat_id"].as_str().unwrap().to_string(),
+                b["at_ms"].as_u64().unwrap(),
+            )
+        })
         .collect();
 
     // Calls and files.
@@ -866,8 +1027,7 @@ fn verify(frames: &[(String, Value)], uploaded: &BTreeMap<String, Vec<u8>>) -> R
     let mut pending: Option<tape::ReplayedTick> = None;
     let (mut reran, mut mismatched, mut late_house) = (0u64, Vec::new(), 0u64);
     // Per round: per trading tick, the files after it.
-    let mut samples: BTreeMap<u32, Vec<(u64, BTreeMap<String, [f32; READER_FILE_LEN]>)>> =
-        BTreeMap::new();
+    let mut samples: BTreeMap<u32, Vec<(u64, Files)>> = BTreeMap::new();
     let mut round = 0u32;
     let mut k_of: BTreeMap<u32, usize> = BTreeMap::new();
     for (kind, body) in frames {
@@ -879,7 +1039,9 @@ fn verify(frames: &[(String, Value)], uploaded: &BTreeMap<String, Vec<u8>>) -> R
             }
             "pt.tape" => pending = replay.tape(body),
             "pt.call" => {
-                let Some(tick) = pending.as_ref() else { continue };
+                let Some(tick) = pending.as_ref() else {
+                    continue;
+                };
                 for (seat, calls) in body["calls"].as_object().unwrap() {
                     let file = files.get_mut(seat).unwrap();
                     for (i, call) in calls.as_array().unwrap().iter().enumerate() {
@@ -895,17 +1057,23 @@ fn verify(frames: &[(String, Value)], uploaded: &BTreeMap<String, Vec<u8>>) -> R
                         if status != "ok" {
                             continue;
                         }
-                        let Some(Some(reader)) = readers.get(seat) else { continue };
+                        let Some(Some(reader)) = readers.get(seat) else {
+                            continue;
+                        };
                         match reader.read(&chunk.tape, &chunk.context, file) {
                             Ok(out) => {
                                 reran += 1;
                                 let digest = tape::sha256_hex(&tape::file_bytes(&out));
                                 if call["output_sha256"].as_str() != Some(&digest) {
-                                    mismatched.push(format!("tick {} {seat} chunk {i} output", tick.tick));
+                                    mismatched.push(format!(
+                                        "tick {} {seat} chunk {i} output",
+                                        tick.tick
+                                    ));
                                 }
                                 *file = out;
                             }
-                            Err(e) => mismatched.push(format!("tick {} {seat}: rerun failed: {e}", tick.tick)),
+                            Err(e) => mismatched
+                                .push(format!("tick {} {seat}: rerun failed: {e}", tick.tick)),
                         }
                     }
                 }
@@ -915,21 +1083,31 @@ fn verify(frames: &[(String, Value)], uploaded: &BTreeMap<String, Vec<u8>>) -> R
                 for (seat, text) in body["files"].as_object().unwrap() {
                     let bytes = tape::unbase64(text.as_str().unwrap()).unwrap_or_default();
                     if bytes.len() != 4 * READER_FILE_LEN {
-                        mismatched.push(format!("tick {} {seat}: file of {} bytes", body["tick"], bytes.len()));
+                        mismatched.push(format!(
+                            "tick {} {seat}: file of {} bytes",
+                            body["tick"],
+                            bytes.len()
+                        ));
                         continue;
                     }
                     let recorded = tape::file_from_bytes(&bytes).unwrap();
                     if let Some(Some(_)) = readers.get(seat)
                         && files[seat] != recorded
                     {
-                        mismatched.push(format!("tick {} {seat}: pt.case differs from the rerun", body["tick"]));
+                        mismatched.push(format!(
+                            "tick {} {seat}: pt.case differs from the rerun",
+                            body["tick"]
+                        ));
                     }
                     // What follows reads the recorded file, so one mismatch is not counted twice.
                     files.insert(seat.clone(), recorded);
                     after.insert(seat.clone(), recorded);
                 }
                 if round > 0 {
-                    samples.entry(round).or_default().push((body["at_ms"].as_u64().unwrap(), after));
+                    samples
+                        .entry(round)
+                        .or_default()
+                        .push((body["at_ms"].as_u64().unwrap(), after));
                 }
             }
             _ => {}
@@ -939,15 +1117,24 @@ fn verify(frames: &[(String, Value)], uploaded: &BTreeMap<String, Vec<u8>>) -> R
     check(
         "calls rerun",
         mismatched.is_empty(),
-        format!("{reran} calls rerun, {} mismatches {shown:?}", mismatched.len()),
+        format!(
+            "{reran} calls rerun, {} mismatches {shown:?}",
+            mismatched.len()
+        ),
     );
-    check("no late house calls", late_house == 0, format!("{late_house} late"));
+    check(
+        "no late house calls",
+        late_house == 0,
+        format!("{late_house} late"),
+    );
 
     // Commitments, outcomes, scores, busts, closes, forfeits and the pot.
     let by_round = |kind: &str| -> BTreeMap<u32, Vec<&Value>> {
         let mut map: BTreeMap<u32, Vec<&Value>> = BTreeMap::new();
         for (_, b) in frames.iter().filter(|(k, _)| k == kind) {
-            map.entry(b["round"].as_u64().unwrap() as u32).or_default().push(b);
+            map.entry(b["round"].as_u64().unwrap() as u32)
+                .or_default()
+                .push(b);
         }
         map
     };
@@ -961,12 +1148,23 @@ fn verify(frames: &[(String, Value)], uploaded: &BTreeMap<String, Vec<u8>>) -> R
     let opts: Vec<(u32, bool, u64)> = frames
         .iter()
         .filter(|(k, _)| k == "pt.opt")
-        .map(|(_, b)| (b["trader"].as_u64().unwrap() as u32, b["out"].as_bool().unwrap(), b["at_ms"].as_u64().unwrap()))
+        .map(|(_, b)| {
+            (
+                b["trader"].as_u64().unwrap() as u32,
+                b["out"].as_bool().unwrap(),
+                b["at_ms"].as_u64().unwrap(),
+            )
+        })
         .collect();
     let round_start: BTreeMap<u32, u64> = frames
         .iter()
         .filter(|(k, _)| k == "pt.round")
-        .map(|(_, b)| (b["round"].as_u64().unwrap() as u32, b["at_ms"].as_u64().unwrap()))
+        .map(|(_, b)| {
+            (
+                b["round"].as_u64().unwrap() as u32,
+                b["at_ms"].as_u64().unwrap(),
+            )
+        })
         .collect();
     let (mut lottery_ok, mut choice_ok, mut score_ok, mut bust_ok, mut close_ok, mut pot_ok) =
         (true, true, true, true, true, true);
@@ -976,26 +1174,41 @@ fn verify(frames: &[(String, Value)], uploaded: &BTreeMap<String, Vec<u8>>) -> R
     let mut pot_left = 0.0f64;
     let mut max_score_err = 0.0f64;
     for r in 1..=rules.rounds {
-        let Some(open) = lottery_opens.get(&r).and_then(|v| v.first()) else { continue };
+        let Some(open) = lottery_opens.get(&r).and_then(|v| v.first()) else {
+            continue;
+        };
         let commit = lottery_commits[&r][0];
-        let commitment = Commitment { digest: commit["commitment"].as_str().unwrap().into() };
-        let opening = Opening { salt: open["salt"].as_str().unwrap().into(), value: open["value"].clone() };
+        let commitment = Commitment {
+            digest: commit["commitment"].as_str().unwrap().into(),
+        };
+        let opening = Opening {
+            salt: open["salt"].as_str().unwrap().into(),
+            value: open["value"].clone(),
+        };
         if !commitment.verify(&opening) {
             lottery_ok = false;
-            problems.push(format!("round {r}: the lottery does not open to its commitment"));
+            problems.push(format!(
+                "round {r}: the lottery does not open to its commitment"
+            ));
         }
         if !lottery::redraw_matches(&open["value"], rules.insiders, rules.real_first) {
             lottery_ok = false;
             problems.push(format!("round {r}: the redraw differs"));
         }
         let start = round_start[&r];
-        let insiders: Vec<&Value> = open["value"]["insiders"].as_array().unwrap().iter().collect();
-        let now: BTreeSet<u64> = insiders.iter().map(|i| i["trader"].as_u64().unwrap()).collect();
+        let insiders: Vec<&Value> = open["value"]["insiders"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .collect();
+        let now: BTreeSet<u64> = insiders
+            .iter()
+            .map(|i| i["trader"].as_u64().unwrap())
+            .collect();
         for code in &now {
             let opted = opts
                 .iter()
-                .filter(|(c, _, at)| u64::from(*c) == *code && *at <= start)
-                .last()
+                .rfind(|(c, _, at)| u64::from(*c) == *code && *at <= start)
                 .is_some_and(|o| o.1);
             if opted || last_insiders.contains(code) {
                 lottery_ok = false;
@@ -1010,20 +1223,37 @@ fn verify(frames: &[(String, Value)], uploaded: &BTreeMap<String, Vec<u8>>) -> R
             let slot = open["slot"].as_u64().unwrap();
             let company = open["company"].as_u64().unwrap() as usize;
             let event = outcome_index(open["event"].as_str().unwrap()).unwrap();
-            let commit = choice_commits[&r].iter().find(|c| c["slot"] == slot).unwrap();
+            let commit = choice_commits[&r]
+                .iter()
+                .find(|c| c["slot"] == slot)
+                .unwrap();
             let value = json!({"round": r, "slot": slot, "company": company, "event": OUTCOME_LIST[event].key});
-            let ok = Commitment { digest: commit["commitment"].as_str().unwrap().into() }
-                .verify(&Opening { salt: open["salt"].as_str().unwrap().into(), value });
+            let ok = Commitment {
+                digest: commit["commitment"].as_str().unwrap().into(),
+            }
+            .verify(&Opening {
+                salt: open["salt"].as_str().unwrap().into(),
+                value,
+            });
             let on_list = insiders
                 .iter()
                 .find(|i| i["slot"] == slot)
-                .is_some_and(|i| i["shortlist"].as_array().unwrap().iter().any(|c| c == company));
+                .is_some_and(|i| {
+                    i["shortlist"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .any(|c| c == company)
+                });
             if !ok || !on_list {
                 choice_ok = false;
                 problems.push(format!("round {r} slot {slot}: the choice does not check"));
             }
             outcomes[company] = event;
-            chosen_cells.insert(OUTCOMES * company + event, commit["at_ms"].as_u64().unwrap());
+            chosen_cells.insert(
+                OUTCOMES * company + event,
+                commit["at_ms"].as_u64().unwrap(),
+            );
         }
         let reveal = reveals[&r][0];
         let recorded: Vec<usize> = reveal["outcomes"]
@@ -1042,11 +1272,19 @@ fn verify(frames: &[(String, Value)], uploaded: &BTreeMap<String, Vec<u8>>) -> R
             let applied = reveal["applied"][c].as_f64().unwrap();
             let close = reveal["closes"][c].as_f64().unwrap();
             let expect = (fair * (1.0 + applied) * 100.0).round() / 100.0;
-            let broke = busts.get(&r).is_some_and(|b| b.iter().any(|b| b["company"] == c));
-            let jump_ok = if broke { true } else { applied == OUTCOME_LIST[outcomes[c]].jump };
+            let broke = busts
+                .get(&r)
+                .is_some_and(|b| b.iter().any(|b| b["company"] == c));
+            let jump_ok = if broke {
+                true
+            } else {
+                applied == OUTCOME_LIST[outcomes[c]].jump
+            };
             if (close - expect).abs() > 1e-9 || !jump_ok {
                 close_ok = false;
-                problems.push(format!("round {r}: company {c} closes at {close}, expected {expect}"));
+                problems.push(format!(
+                    "round {r}: company {c} closes at {close}, expected {expect}"
+                ));
             }
         }
         // Scores and busts from the files.
@@ -1057,7 +1295,12 @@ fn verify(frames: &[(String, Value)], uploaded: &BTreeMap<String, Vec<u8>>) -> R
             .get(&r)
             .into_iter()
             .flatten()
-            .map(|b| (b["company"].as_u64().unwrap() as usize, b["at_ms"].as_u64().unwrap()))
+            .map(|b| {
+                (
+                    b["company"].as_u64().unwrap() as usize,
+                    b["at_ms"].as_u64().unwrap(),
+                )
+            })
             .collect();
         let mut frozen: BTreeMap<(String, usize), [f64; OUTCOMES]> = BTreeMap::new();
         let mut points: BTreeMap<String, Vec<f64>> = BTreeMap::new();
@@ -1072,7 +1315,10 @@ fn verify(frames: &[(String, Value)], uploaded: &BTreeMap<String, Vec<u8>>) -> R
                         q[OUTCOMES * c..OUTCOMES * (c + 1)].copy_from_slice(f);
                     }
                 }
-                points.entry(seat.clone()).or_default().push(score::points(&q, &outcomes, &prior));
+                points
+                    .entry(seat.clone())
+                    .or_default()
+                    .push(score::points(&q, &outcomes, &prior));
                 qs.insert(seat.clone(), q);
             }
             let pooled_seats: Vec<[f64; CELLS]> = qs
@@ -1101,7 +1347,9 @@ fn verify(frames: &[(String, Value)], uploaded: &BTreeMap<String, Vec<u8>>) -> R
         }
         if busted_seen != bust_at {
             bust_ok = false;
-            problems.push(format!("round {r}: busts {bust_at:?} but the files say {busted_seen:?}"));
+            problems.push(format!(
+                "round {r}: busts {bust_at:?} but the files say {busted_seen:?}"
+            ));
         }
         busted_n += bust_at.len();
         unbusted_n += chosen_cells.len() - bust_at.len();
@@ -1112,7 +1360,9 @@ fn verify(frames: &[(String, Value)], uploaded: &BTreeMap<String, Vec<u8>>) -> R
                 max_score_err = max_score_err.max((expect - got).abs());
                 if (expect - got).abs() > 1e-9 {
                     score_ok = false;
-                    problems.push(format!("round {r} {seat}: score {got} recomputes to {expect}"));
+                    problems.push(format!(
+                        "round {r} {seat}: score {got} recomputes to {expect}"
+                    ));
                 }
             }
         }
@@ -1126,18 +1376,28 @@ fn verify(frames: &[(String, Value)], uploaded: &BTreeMap<String, Vec<u8>>) -> R
         let pot = &reveal["pot"];
         let before = ((pot_left + forfeited) * 100.0).round() as i64;
         let to = pot["to"].as_u64().unwrap() as i64;
-        let each = if to > 0 { (before / to) as f64 / 100.0 } else { 0.0 };
+        let each = if to > 0 {
+            (before / to) as f64 / 100.0
+        } else {
+            0.0
+        };
         let left = (before - (each * 100.0).round() as i64 * to) as f64 / 100.0;
         if (pot["each"].as_f64().unwrap() - each).abs() > 1e-9
             || (pot["left"].as_f64().unwrap() - left).abs() > 1e-9
         {
             pot_ok = false;
-            problems.push(format!("round {r}: the pot recomputes to {each} each, {left} left"));
+            problems.push(format!(
+                "round {r}: the pot recomputes to {each} each, {left} left"
+            ));
         }
         pot_left = pot["left"].as_f64().unwrap();
     }
     check("lotteries open and redraw", lottery_ok, String::new());
-    check("choices open, on their shortlists", choice_ok, String::new());
+    check(
+        "choices open, on their shortlists",
+        choice_ok,
+        String::new(),
+    );
     check("closes", close_ok, String::new());
     check(
         "scores recompute",
@@ -1151,17 +1411,32 @@ fn verify(frames: &[(String, Value)], uploaded: &BTreeMap<String, Vec<u8>>) -> R
         busted_n > 0 && unbusted_n > 0,
         format!("{busted_n} busted, {unbusted_n} not"),
     );
-    let checks: Vec<&Value> = frames.iter().filter(|(k, _)| k == "pt.checks").map(|(_, b)| b).collect();
+    let checks: Vec<&Value> = frames
+        .iter()
+        .filter(|(k, _)| k == "pt.checks")
+        .map(|(_, b)| b)
+        .collect();
     let ledger = checks.iter().all(|c| c["ok"] == true);
     check(
         "ledger",
         ledger && !checks.is_empty(),
-        format!("{} checks{}", checks.len(), if checks.is_empty() { " (admin frames missing)" } else { "" }),
+        format!(
+            "{} checks{}",
+            checks.len(),
+            if checks.is_empty() {
+                " (admin frames missing)"
+            } else {
+                ""
+            }
+        ),
     );
     if let Some((_, people)) = frames.iter().find(|(k, _)| k == "pt.people") {
         let list = people["people"].as_array().unwrap();
         let sorted = list.windows(2).all(|w| {
-            let (a, b) = (w[0]["cash"].as_f64().unwrap(), w[1]["cash"].as_f64().unwrap());
+            let (a, b) = (
+                w[0]["cash"].as_f64().unwrap(),
+                w[1]["cash"].as_f64().unwrap(),
+            );
             a > b || (a == b && w[0]["rounds_traded"].as_u64() >= w[1]["rounds_traded"].as_u64())
         });
         check("people's ranking", sorted, format!("{} people", list.len()));

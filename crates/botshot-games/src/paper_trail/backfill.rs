@@ -41,21 +41,23 @@ pub const MIX: [(Character, f64); 4] = [
 ];
 
 /// A follower acts on a pooled cell only above this.
-pub const FOLLOW_ABOVE: f64 = 0.3;
+pub const FOLLOW_ABOVE: f64 = 0.15;
+/// Seconds between a follower's orders, on average, while it has a cell to follow: a room that
+/// lights up draws a rush, which is how the readers' boards move prices.
+pub const FOLLOW_GAP_S: f64 = 20.0;
 /// How far back a momentum trader looks.
 pub const MOMENTUM_MS: u64 = 30_000;
 /// How far through the touch a simulated order goes.
 pub const REACH: f64 = 0.005;
-/// An insider's rate, in multiples of an ordinary trader's.
-pub const CAREFUL_RATE: f64 = 2.0;
-pub const OBVIOUS_RATE: f64 = 6.0;
+/// Seconds between an insider's orders, on average, whatever the ordinary traders' gap: a careful
+/// insider (and a false trail) every 10 s, an obvious one every 3 s, as the harness's drawn
+/// spectators trade.
+pub const CAREFUL_GAP_S: f64 = 10.0;
+pub const OBVIOUS_GAP_S: f64 = 3.0;
 /// The share of a careful insider's orders sent somewhere else, as cover.
 pub const CAREFUL_COVER: f64 = 0.4;
 /// The share of its target a careful insider stops at.
 pub const CAREFUL_SHARE: f64 = 0.6;
-/// The jump an insider bets its whole cap on; a smaller jump, a smaller bet.
-pub const FULL_BET_JUMP: f64 = 0.20;
-
 /// Each trader's character, drawn once at stage start.
 pub fn characters(rng: &mut Rng, n: usize) -> Vec<Character> {
     (0..n)
@@ -94,10 +96,20 @@ pub fn per_step(step_ms: u64, gap_s: f64) -> f64 {
     (step_ms as f64 / (1000.0 * gap_s)).min(1.0)
 }
 
-/// The position an insider works toward for `event`, in lots, given its cap: the whole cap for
-/// a merger's jump, less for a smaller one, and a careful insider [`CAREFUL_SHARE`] of that.
+/// The jump an insider bets its whole cap on; a smaller jump, a smaller bet.
+pub const FULL_BET_JUMP: f64 = 0.20;
+
+/// The share of its cap an insider bets on `event`: its jump against [`FULL_BET_JUMP`], so a
+/// merger is bet in full and a beat at two fifths. A bet sized to the news is what lets the tape
+/// tell a merger from a beat.
+pub fn bet_share(event: usize) -> f64 {
+    (OUTCOME_LIST[event].jump.abs() / FULL_BET_JUMP).min(1.0)
+}
+
+/// The position an insider works toward for `event`, in lots: its cap times
+/// [`bet_share`], and a careful insider [`CAREFUL_SHARE`] of that.
 pub fn target_lots(cap: i64, event: usize, style: Style) -> i64 {
-    let scale = (OUTCOME_LIST[event].jump.abs() / FULL_BET_JUMP).min(1.0);
+    let scale = bet_share(event);
     let share = match style {
         Style::Careful => CAREFUL_SHARE,
         Style::Obvious => 1.0,

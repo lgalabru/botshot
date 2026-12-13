@@ -525,7 +525,11 @@ impl Stage {
         let mut characters = ctx.rng("backfill");
         let characters = backfill::characters(&mut characters, stage.rules.crowd_target);
         for (i, character) in characters.into_iter().enumerate() {
-            stage.open_trader(Who::Backfill { character }, format!("Sim {}", i + 1), String::new());
+            stage.open_trader(
+                Who::Backfill { character },
+                format!("Sim {}", i + 1),
+                String::new(),
+            );
         }
         stage
     }
@@ -701,7 +705,7 @@ impl Stage {
             }
             self.backfill_orders(t);
             self.check_ledger(ctx, false);
-            if (t - self.phase.start_ms) % self.rules.call_ms == 0 {
+            if (t - self.phase.start_ms).is_multiple_of(self.rules.call_ms) {
                 self.tick(ctx, t);
             }
         }
@@ -889,12 +893,22 @@ impl Stage {
         let mut bf = ctx.rng(&format!("bf/{round}"));
         let mut decoys = BTreeMap::new();
         for (i, tr) in self.traders.iter().enumerate() {
-            if tr.active && matches!(tr.who, Who::Backfill { character: Character::Trail }) {
+            if tr.active
+                && matches!(
+                    tr.who,
+                    Who::Backfill {
+                        character: Character::Trail
+                    }
+                )
+            {
                 let company = bf.below(COMPANIES as u64) as usize;
                 let side = if bf.chance(0.5) { 1 } else { -1 };
-                let event = 1 + bf.below((OUTCOMES - 1) as u64) as usize;
-                let share = (OUTCOME_LIST[event].jump.abs() / backfill::FULL_BET_JUMP).min(1.0)
-                    * backfill::CAREFUL_SHARE;
+                // A decoy sized like a careful insider's bet on a random event of its side.
+                let events: Vec<usize> = (1..OUTCOMES)
+                    .filter(|&o| backfill::direction(o) == side)
+                    .collect();
+                let event = events[bf.below(events.len() as u64) as usize];
+                let share = backfill::bet_share(event) * backfill::CAREFUL_SHARE;
                 decoys.insert(i, (company, side, share));
             }
         }
@@ -1013,11 +1027,11 @@ impl Stage {
     /// The warm-up's markets halt and settle at fair value; they open round 1.
     fn close_warmup(&mut self, ctx: &mut StageCtx) {
         let mut closes = [0.0; COMPANIES];
-        for c in 0..COMPANIES {
+        for (c, close) in closes.iter_mut().enumerate() {
             let market = self.round.markets[c];
             let _ = self.ex.halt(market);
-            closes[c] = to_tick(self.ex.fair_value(market).unwrap_or(self.round.opens[c]));
-            let _ = self.ex.settle(market, closes[c]);
+            *close = to_tick(self.ex.fair_value(market).unwrap_or(self.round.opens[c]));
+            let _ = self.ex.settle(market, *close);
         }
         self.closes = closes;
         self.check_ledger(ctx, true);
@@ -1026,12 +1040,7 @@ impl Stage {
     pub(crate) fn real_active(&self, t: u64) -> usize {
         self.traders
             .iter()
-            .filter(|tr| {
-                tr.person()
-                    && tr
-                        .last_action_ms
-                        .is_some_and(|at| at + ACTIVE_MS > t)
-            })
+            .filter(|tr| tr.person() && tr.last_action_ms.is_some_and(|at| at + ACTIVE_MS > t))
             .count()
     }
 
@@ -1109,8 +1118,10 @@ impl Stage {
                 "insider_chosen",
                 format!("An insider has chosen: {chosen} of {k}."),
             )
-            .data(json!({"round": round, "slot": slot_no, "commitment": commitment.digest,
-                         "by": by.as_str()})),
+            .data(
+                json!({"round": round, "slot": slot_no, "commitment": commitment.digest,
+                         "by": by.as_str()}),
+            ),
         );
         self.dirty = true;
         commitment
@@ -1223,6 +1234,8 @@ impl Stage {
     /// Every active simulated trader's chance to order this step.
     fn backfill_orders(&mut self, t: u64) {
         let p = backfill::per_step(self.rules.step_ms, self.rules.backfill_gap_s);
+        let follow = backfill::per_step(self.rules.step_ms, backfill::FOLLOW_GAP_S);
+        let hot = self.hottest();
         let insiders: BTreeMap<usize, usize> = self
             .round
             .slots
@@ -1244,7 +1257,23 @@ impl Stage {
                 && let Some(choice) = &self.round.slots[n].choice
             {
                 let (company, event) = (choice.company, choice.event);
-                self.insider_order(n, i, company, event, p, t);
+                self.insider_order(n, i, company, event, t);
+                continue;
+            }
+            if character == Character::Trail
+                && let Some(&decoy) = self.round.decoys.get(&i)
+            {
+                self.trail_order(i, decoy, t);
+                continue;
+            }
+            if character == Character::Follower
+                && let Some(cell) = hot
+            {
+                if self.round.bf.chance(follow) {
+                    let size = backfill::size(&mut self.round.bf);
+                    let sign = backfill::direction(cell % OUTCOMES);
+                    self.backfill_order(i, cell / OUTCOMES, sign, size, t);
+                }
                 continue;
             }
             if !self.round.bf.chance(p) {
@@ -1264,50 +1293,48 @@ impl Stage {
                         _ => self.noise_order(i, t),
                     }
                 }
-                Character::Follower => {
-                    let mut best: Option<(usize, f64)> = None;
-                    for cell in 0..CELLS {
-                        let (c, o) = (cell / OUTCOMES, cell % OUTCOMES);
-                        if o == 0 || self.round.stories[c].is_some() {
-                            continue;
-                        }
-                        let v = self.pooled[cell];
-                        if v > backfill::FOLLOW_ABOVE && best.is_none_or(|(_, b)| v > b) {
-                            best = Some((cell, v));
-                        }
-                    }
-                    match best {
-                        Some((cell, _)) => {
-                            let size = backfill::size(&mut self.round.bf);
-                            let sign = backfill::direction(cell % OUTCOMES);
-                            self.backfill_order(i, cell / OUTCOMES, sign, size, t);
-                        }
-                        None => self.noise_order(i, t),
-                    }
-                }
-                Character::Trail => {
-                    let Some(&(company, sign, share)) = self.round.decoys.get(&i) else {
-                        self.noise_order(i, t);
-                        continue;
-                    };
-                    // As a careful insider: more often, smaller, some cover, to a target.
-                    if !self.round.bf.chance(backfill::CAREFUL_RATE - 1.0) && !self.round.bf.chance(0.5) {
-                        // fall through to one order at the ordinary chance already drawn
-                    }
-                    if self.round.bf.chance(backfill::CAREFUL_COVER) {
-                        self.noise_order(i, t);
-                        continue;
-                    }
-                    let target = (self.round.caps[company] as f64 * share).floor() as i64;
-                    let held = self.position(i, company) * i64::from(sign);
-                    if held < target {
-                        let size = backfill::careful_size(&mut self.round.bf)
-                            .min((target - held) as f64);
-                        self.backfill_order(i, company, sign, size, t);
-                    }
-                }
+                // A follower with no cell over the line to follow trades as noise.
+                Character::Follower => self.noise_order(i, t),
+                // A trail trader without a decoy (the warm-up) trades as noise.
+                Character::Trail => self.noise_order(i, t),
             }
         }
+    }
+
+    /// A trail trader with its decoy: as a careful insider, at its rate, sizes 5 and 20, some
+    /// orders elsewhere as cover, up to a target, then holds.
+    fn trail_order(&mut self, i: usize, (company, sign, share): (usize, i8, f64), t: u64) {
+        let p = backfill::per_step(self.rules.step_ms, backfill::CAREFUL_GAP_S);
+        if !self.round.bf.chance(p) {
+            return;
+        }
+        if self.round.bf.chance(backfill::CAREFUL_COVER) {
+            self.noise_order(i, t);
+            return;
+        }
+        let target = (self.round.caps[company] as f64 * share).floor() as i64;
+        let held = self.position(i, company) * i64::from(sign);
+        if held < target {
+            let size = backfill::careful_size(&mut self.round.bf).min((target - held) as f64);
+            self.backfill_order(i, company, sign, size, t);
+        }
+    }
+
+    /// The event cell the followers chase: the highest pooled belief over
+    /// [`backfill::FOLLOW_ABOVE`] whose story has not broken.
+    fn hottest(&self) -> Option<usize> {
+        let mut best: Option<(usize, f64)> = None;
+        for cell in 0..CELLS {
+            let (c, o) = (cell / OUTCOMES, cell % OUTCOMES);
+            if o == 0 || self.round.stories[c].is_some() {
+                continue;
+            }
+            let v = self.pooled[cell];
+            if v > backfill::FOLLOW_ABOVE && best.is_none_or(|(_, b)| v > b) {
+                best = Some((cell, v));
+            }
+        }
+        best.map(|(cell, _)| cell)
     }
 
     fn noise_order(&mut self, i: usize, t: u64) {
@@ -1319,17 +1346,21 @@ impl Stage {
 
     /// A simulated insider after its choice: builds toward its target at its style's rate,
     /// then holds to the reveal.
-    fn insider_order(&mut self, n: usize, i: usize, company: usize, event: usize, p: f64, t: u64) {
+    fn insider_order(&mut self, n: usize, i: usize, company: usize, event: usize, t: u64) {
         let slot = &self.round.slots[n];
         if !slot.working || slot.bust.is_some() {
             return;
         }
         let style = slot.style.unwrap_or(Style::Careful);
-        let rate = match style {
-            Style::Careful => backfill::CAREFUL_RATE,
-            Style::Obvious => backfill::OBVIOUS_RATE,
+        let gap = match style {
+            Style::Careful => backfill::CAREFUL_GAP_S,
+            Style::Obvious => backfill::OBVIOUS_GAP_S,
         };
-        if !self.round.bf.chance(p * rate) {
+        if !self
+            .round
+            .bf
+            .chance(backfill::per_step(self.rules.step_ms, gap))
+        {
             return;
         }
         if style == Style::Careful && self.round.bf.chance(backfill::CAREFUL_COVER) {
@@ -1549,10 +1580,7 @@ impl Stage {
             }
             let pooled = self.pooled[cell];
             let line = self.round.holds[cell].tick(t, pooled, threshold);
-            let label = format!(
-                "{} · {}",
-                COMPANY_LIST[c].ticker, OUTCOME_LIST[o].short
-            );
+            let label = format!("{} · {}", COMPANY_LIST[c].ticker, OUTCOME_LIST[o].short);
             match line {
                 Line::Crossed => {
                     if !truth.contains(&cell) {
@@ -1602,7 +1630,12 @@ impl Stage {
         let (company, event, opening, slot_no) = {
             let slot = &self.round.slots[s];
             let choice = slot.choice.as_ref().expect("a busted slot has chosen");
-            (choice.company, choice.event, choice.opening.clone(), slot.slot)
+            (
+                choice.company,
+                choice.event,
+                choice.opening.clone(),
+                slot.slot,
+            )
         };
         let cell = OUTCOMES * company + event;
         let ticks = self.round.holds[cell].ticks.clone();
@@ -1663,9 +1696,9 @@ impl Stage {
         let round = self.round.round;
         let rules = self.rules.clone();
         let mut fair_end = [0.0; COMPANIES];
-        for c in 0..COMPANIES {
+        for (c, fair) in fair_end.iter_mut().enumerate() {
             let market = self.round.markets[c];
-            fair_end[c] = self.ex.fair_value(market).unwrap_or(self.round.opens[c]);
+            *fair = self.ex.fair_value(market).unwrap_or(self.round.opens[c]);
             let _ = self.ex.halt(market);
         }
         let mut outcomes = [0usize; COMPANIES];
@@ -1683,8 +1716,8 @@ impl Stage {
         let closes: [f64; COMPANIES] =
             std::array::from_fn(|c| to_tick(fair_end[c] * (1.0 + applied[c])));
         let mut settlements = Vec::new();
-        for c in 0..COMPANIES {
-            if let Ok(settlement) = self.ex.settle(self.round.markets[c], closes[c]) {
+        for (c, &close) in closes.iter().enumerate() {
+            if let Ok(settlement) = self.ex.settle(self.round.markets[c], close) {
                 settlements.push(json!({
                     "company": c, "value": settlement.value,
                     "payouts": settlement.payouts.len(),
@@ -1790,8 +1823,7 @@ impl Stage {
         // Profits, forfeits and the pot.
         let mut forfeits = Vec::new();
         let mut forfeited_total = 0.0;
-        let insider_traders: BTreeSet<usize> =
-            self.round.slots.iter().map(|s| s.trader).collect();
+        let insider_traders: BTreeSet<usize> = self.round.slots.iter().map(|s| s.trader).collect();
         for s in 0..self.round.slots.len() {
             let trader = self.round.slots[s].trader;
             let tr = &self.traders[trader];
@@ -1905,7 +1937,13 @@ impl Stage {
                     .unwrap_or(&0.0)
                     .total_cmp(b.round_scores.last().unwrap_or(&0.0))
             })
-            .map(|s| (s.id.clone(), s.name.clone(), *s.round_scores.last().unwrap_or(&0.0)));
+            .map(|s| {
+                (
+                    s.id.clone(),
+                    s.name.clone(),
+                    *s.round_scores.last().unwrap_or(&0.0),
+                )
+            });
         if let Some((best_id, best_name, best_score)) = best {
             ctx.doc().event(
                 DocEventDraft::new(
@@ -1930,7 +1968,9 @@ impl Stage {
                         money(each)
                     ),
                 )
-                .data(json!({"round": round, "pot": round2(forfeited_total), "each": each, "to": to})),
+                .data(
+                    json!({"round": round, "pot": round2(forfeited_total), "each": each, "to": to}),
+                ),
             );
         }
         let mut point = vec![json!(t), json!(round)];
@@ -2032,7 +2072,11 @@ pub(crate) fn round3(x: f64) -> f64 {
 /// `2,948.36`.
 pub(crate) fn money(x: f64) -> String {
     let cents = (x * 100.0).round() as i64;
-    let (sign, cents) = if cents < 0 { ("−", -cents) } else { ("", cents) };
+    let (sign, cents) = if cents < 0 {
+        ("−", -cents)
+    } else {
+        ("", cents)
+    };
     let whole = (cents / 100).to_string();
     let mut grouped = String::new();
     for (i, ch) in whole.chars().enumerate() {
@@ -2063,4 +2107,3 @@ pub(crate) fn parse_code(value: &Value) -> Option<u32> {
         _ => None,
     }
 }
-

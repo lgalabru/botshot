@@ -8,7 +8,9 @@ use botshot_kit::{Actor, DocEventDraft, ErrorCode, Incoming, StageCtx, Visibilit
 use serde_json::{Value, json};
 
 use super::stage::{By, CROWD_REACH, PhaseKind, Stage, parse_code, round2};
-use super::{COMPANIES, COMPANY_LIST, OUTCOME_LIST, code_text, company_index, jump_pct, outcome_index};
+use super::{
+    COMPANIES, COMPANY_LIST, OUTCOME_LIST, code_text, company_index, jump_pct, outcome_index,
+};
 
 /// Lot sizes a spectator may trade.
 pub(crate) const SIZES: [f64; 3] = [5.0, 20.0, 50.0];
@@ -41,7 +43,10 @@ fn refusal(name: &'static str, message: impl Into<String>) -> Refusal {
 }
 
 fn refuse(action: Incoming, refusal: Refusal) {
-    action.refuse(refusal.code, format!("{}: {}", refusal.name, refusal.message));
+    action.refuse(
+        refusal.code,
+        format!("{}: {}", refusal.name, refusal.message),
+    );
 }
 
 impl Stage {
@@ -108,7 +113,12 @@ impl Stage {
     fn company_of(value: &Value) -> Result<usize, Refusal> {
         let text = value["company"].as_str().unwrap_or("");
         company_index(&text.to_uppercase())
-            .or_else(|| value["company"].as_u64().map(|c| c as usize).filter(|&c| c < COMPANIES))
+            .or_else(|| {
+                value["company"]
+                    .as_u64()
+                    .map(|c| c as usize)
+                    .filter(|&c| c < COMPANIES)
+            })
             .ok_or_else(|| refusal("unknown_company", format!("There is no company {text:?}")))
     }
 
@@ -125,7 +135,10 @@ impl Stage {
                 data: Some(json!({"reason": "rate_limited", "retry_in_ms": retry})),
                 ..refusal(
                     "rate_limited",
-                    format!("{limit} orders per 10 s: try again in {:.1} s", retry as f64 / 1000.0),
+                    format!(
+                        "{limit} orders per 10 s: try again in {:.1} s",
+                        retry as f64 / 1000.0
+                    ),
                 )
             });
         }
@@ -144,7 +157,10 @@ impl Stage {
 
     fn trade(&mut self, ctx: &mut StageCtx, i: usize, value: &Value) -> Result<Value, Refusal> {
         if !self.trading_open() {
-            return Err(refusal("market_closed", "The markets are closed until the next round"));
+            return Err(refusal(
+                "market_closed",
+                "The markets are closed until the next round",
+            ));
         }
         let company = Self::company_of(value)?;
         let side = match value["side"].as_str() {
@@ -163,7 +179,10 @@ impl Stage {
             let ticker = COMPANY_LIST[company].ticker;
             return Err(Refusal {
                 data: Some(json!({"reason": "over_cap", "max_lots": max_lots})),
-                ..refusal("over_cap", format!("Over your cap in {ticker}: at most {max_lots} lots."))
+                ..refusal(
+                    "over_cap",
+                    format!("Over your cap in {ticker}: at most {max_lots} lots."),
+                )
             });
         }
         self.send(ctx, i, company, side, size, true)
@@ -171,7 +190,10 @@ impl Stage {
 
     fn close(&mut self, ctx: &mut StageCtx, i: usize, value: &Value) -> Result<Value, Refusal> {
         if !self.trading_open() {
-            return Err(refusal("market_closed", "The markets are closed until the next round"));
+            return Err(refusal(
+                "market_closed",
+                "The markets are closed until the next round",
+            ));
         }
         let company = Self::company_of(value)?;
         let held = self.position(i, company);
@@ -196,11 +218,9 @@ impl Stage {
         trade: bool,
     ) -> Result<Value, Refusal> {
         let now = ctx.clock_ms();
-        let no_liquidity = || {
-            Refusal {
-                data: Some(json!({"reason": "no_liquidity"})),
-                ..refusal("no_liquidity", "Nothing on the book to trade against")
-            }
+        let no_liquidity = || Refusal {
+            data: Some(json!({"reason": "no_liquidity"})),
+            ..refusal("no_liquidity", "Nothing on the book to trade against")
         };
         let Some(price) = self.limit(company, side, CROWD_REACH) else {
             return Err(no_liquidity());
@@ -337,7 +357,10 @@ impl Stage {
             return Err(refusal("unknown_trader", "trader is a code such as #0412"));
         };
         let Some(&i) = self.by_code.get(&code) else {
-            return Err(refusal("unknown_trader", format!("No trader {}", code_text(code))));
+            return Err(refusal(
+                "unknown_trader",
+                format!("No trader {}", code_text(code)),
+            ));
         };
         if self.phase.kind != PhaseKind::Trading {
             return Err(refusal("not_trading", "No round is trading"));
@@ -355,7 +378,10 @@ impl Stage {
     fn disqualify(&mut self, ctx: &mut StageCtx, value: &Value) -> Result<Value, Refusal> {
         let id = value["seat_id"].as_str().unwrap_or("").to_string();
         let Some(seat) = self.seats.iter_mut().find(|s| s.id == id) else {
-            return Err(refusal("unknown_seat", format!("No seat {id:?} is playing")));
+            return Err(refusal(
+                "unknown_seat",
+                format!("No seat {id:?} is playing"),
+            ));
         };
         if seat.out {
             return Err(refusal("seat_out", format!("{} is already out", seat.name)));

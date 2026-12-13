@@ -15,7 +15,13 @@ use super::{CELLS, COMPANIES, COMPANY_LIST, OUTCOME_LIST, OUTCOMES, code_text, j
 fn heat(q: &[f64; CELLS]) -> Value {
     Value::Array(
         (0..COMPANIES)
-            .map(|c| json!((0..OUTCOMES).map(|o| round3(q[OUTCOMES * c + o])).collect::<Vec<_>>()))
+            .map(|c| {
+                json!(
+                    (0..OUTCOMES)
+                        .map(|o| round3(q[OUTCOMES * c + o]))
+                        .collect::<Vec<_>>()
+                )
+            })
             .collect(),
     )
 }
@@ -32,11 +38,7 @@ impl Stage {
             }
         }
         for seat in &self.seats {
-            let mean = if seat.calls == 0 {
-                0
-            } else {
-                seat.total_micros / seat.calls
-            };
+            let mean = seat.total_micros.checked_div(seat.calls).unwrap_or(0);
             ctx.doc().set_seat(
                 &seat.id,
                 json!({
@@ -243,7 +245,12 @@ impl Stage {
                 let scores: serde_json::Map<String, Value> = self
                     .seats
                     .iter()
-                    .map(|s| (s.id.clone(), json!(round2(*s.round_scores.last().unwrap_or(&0.0)))))
+                    .map(|s| {
+                        (
+                            s.id.clone(),
+                            json!(round2(*s.round_scores.last().unwrap_or(&0.0))),
+                        )
+                    })
                     .collect();
                 json!({
                     "round": self.round.round,
@@ -410,7 +417,11 @@ impl Stage {
             })
             .collect();
         let mut per_origin: BTreeMap<&str, usize> = BTreeMap::new();
-        for tr in self.traders.iter().filter(|t| t.person() && !t.origin.is_empty()) {
+        for tr in self
+            .traders
+            .iter()
+            .filter(|t| t.person() && !t.origin.is_empty())
+        {
             *per_origin.entry(tr.origin.as_str()).or_default() += 1;
         }
         let distinct: BTreeSet<&str> = per_origin.keys().copied().collect();

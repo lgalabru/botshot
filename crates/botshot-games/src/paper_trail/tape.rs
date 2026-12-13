@@ -153,9 +153,9 @@ pub fn chunks(frame: &Frame, tick: &Tick) -> Vec<Chunk> {
     let kept = &tick.rows[dropped..];
     let length = frame.length_ms.max(1) as f64;
     let time_left = (frame.start_ms + frame.length_ms).saturating_sub(tick.at_ms) as f64 / length;
-    let since_last = tick
-        .previous_ms
-        .map_or(0.0, |previous| tick.at_ms.saturating_sub(previous) as f64 / 1000.0);
+    let since_last = tick.previous_ms.map_or(0.0, |previous| {
+        tick.at_ms.saturating_sub(previous) as f64 / 1000.0
+    });
     (0..count)
         .map(|index| {
             let rows = kept
@@ -265,7 +265,7 @@ pub fn base64(bytes: &[u8]) -> String {
 pub fn unbase64(text: &str) -> Option<Vec<u8>> {
     let mut out = Vec::with_capacity(text.len() / 4 * 3);
     let bytes = text.as_bytes();
-    if bytes.len() % 4 != 0 {
+    if !bytes.len().is_multiple_of(4) {
         return None;
     }
     for group in bytes.chunks(4) {

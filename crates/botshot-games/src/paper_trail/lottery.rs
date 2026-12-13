@@ -152,7 +152,12 @@ pub fn redraw_matches(opened: &Value, insiders: usize, real_first: bool) -> bool
         })
         .unwrap_or_default();
     let round = opened["round"].as_u64().unwrap_or(0) as u32;
-    let again = commit_value(round, seed, &eligible, &draw(seed, &eligible, insiders, real_first));
+    let again = commit_value(
+        round,
+        seed,
+        &eligible,
+        &draw(seed, &eligible, insiders, real_first),
+    );
     again["insiders"] == opened["insiders"]
 }
 

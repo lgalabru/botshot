@@ -8,10 +8,10 @@ use botshot_kit::{
 };
 use serde_json::{Value, json};
 
+use super::code_text;
 use super::lottery::{self, Candidate};
 use super::stage::{By, Stage, money, round2};
 use super::tape::{Row, RowKind};
-use super::code_text;
 
 /// A lead this long, for two person insiders of different codes, makes a seat a suspect.
 const SUSPECT_LEAD_S: f64 = 60.0;
@@ -70,9 +70,13 @@ impl Stage {
                 self.tiebreak.shuffle(&mut group);
                 let names: Vec<&str> = group.iter().map(|&s| self.seats[s].name.as_str()).collect();
                 let text = format!("Tie on score: {} wins the draw.", names[0]);
-                let data = json!({"seat_id": self.seats[group[0]].id, "text": text, "order": names});
-                ctx.doc()
-                    .event(DocEventDraft::new("ruling", text).seat(&self.seats[group[0]].id).data(data));
+                let data =
+                    json!({"seat_id": self.seats[group[0]].id, "text": text, "order": names});
+                ctx.doc().event(
+                    DocEventDraft::new("ruling", text)
+                        .seat(&self.seats[group[0]].id)
+                        .data(data),
+                );
             }
             out.extend(group);
             i = j;
@@ -111,8 +115,7 @@ impl Stage {
                 let opted_out = self
                     .opts
                     .iter()
-                    .filter(|(code, _, at)| *code == tr.code && *at <= log.start_ms)
-                    .last()
+                    .rfind(|(code, _, at)| *code == tr.code && *at <= log.start_ms)
                     .is_some_and(|(_, out, _)| *out);
                 lottery::Record {
                     code: tr.code,
@@ -133,11 +136,17 @@ impl Stage {
         for r in 1..self.logs.len() {
             let log = &self.logs[r];
             let opened = &log.commit_value;
-            let redraw = lottery::redraw_matches(opened, self.rules.insiders, self.rules.real_first);
+            let redraw =
+                lottery::redraw_matches(opened, self.rules.insiders, self.rules.real_first);
             let again: Vec<u32> = self.eligible_again(r).iter().map(|c| c.code).collect();
             let listed: Vec<u32> = opened["eligible"]
                 .as_array()
-                .map(|a| a.iter().filter_map(Value::as_u64).map(|c| c as u32).collect())
+                .map(|a| {
+                    a.iter()
+                        .filter_map(Value::as_u64)
+                        .map(|c| c as u32)
+                        .collect()
+                })
                 .unwrap_or_default();
             lotteries.push(json!({
                 "round": log.round, "eligible": listed.len(), "insiders": log.k,
@@ -191,7 +200,9 @@ impl Stage {
             for slot in log.slots.iter().filter(|s| s.person) {
                 if let Some(&i) = self.by_code.get(&slot.code) {
                     let origin = self.traders[i].origin.as_str();
-                    *wins.entry(if origin.is_empty() { "unknown" } else { origin }).or_default() += 1;
+                    *wins
+                        .entry(if origin.is_empty() { "unknown" } else { origin })
+                        .or_default() += 1;
                 }
             }
         }
@@ -231,7 +242,11 @@ pub(crate) fn finish(stage: &mut Stage, ctx: &mut StageCtx) -> StageEnd {
                    "insider_rounds": tr.insider_rounds})
         })
         .collect();
-    ctx.record("pt.people", json!({ "people": people_frame }), Visibility::Public);
+    ctx.record(
+        "pt.people",
+        json!({ "people": people_frame }),
+        Visibility::Public,
+    );
 
     let (audit, admin_audit) = stage.audit();
     ctx.record("pt.audit", audit.clone(), Visibility::Public);
@@ -304,9 +319,13 @@ pub(crate) fn finish(stage: &mut Stage, ctx: &mut StageCtx) -> StageEnd {
             ),
             None => format!("{} wins with {}.", winner.name, whole(winner.score)),
         };
-        let data = json!({"winner": winner.id, "score": round2(winner.score), "people_winner": top});
-        ctx.doc()
-            .event(DocEventDraft::new("stage_ended", text).seat(&winner.id).data(data));
+        let data =
+            json!({"winner": winner.id, "score": round2(winner.score), "people_winner": top});
+        ctx.doc().event(
+            DocEventDraft::new("stage_ended", text)
+                .seat(&winner.id)
+                .data(data),
+        );
     }
     stage.show(ctx);
     ctx.publish();
@@ -322,7 +341,11 @@ pub(crate) fn finish(stage: &mut Stage, ctx: &mut StageCtx) -> StageEnd {
 }
 
 /// The match's standings: the stage's rows in order; unranked if it never finished.
-pub(crate) fn standings(_rounds: i64, seats: &[SeatBrief], results: &[StageResult]) -> Vec<Standing> {
+pub(crate) fn standings(
+    _rounds: i64,
+    seats: &[SeatBrief],
+    results: &[StageResult],
+) -> Vec<Standing> {
     let Some(result) = results.iter().rev().find(|result| !result.voided) else {
         return seats
             .iter()
@@ -350,4 +373,3 @@ pub(crate) fn standings(_rounds: i64, seats: &[SeatBrief], results: &[StageResul
         })
         .collect()
 }
-

@@ -68,8 +68,7 @@ impl Rules {
 
     /// The show's length with no `end_round`: the warm-up, then each round's three phases.
     pub fn show_ms(&self) -> u64 {
-        self.warmup_ms
-            + u64::from(self.rounds) * (self.trading_ms + self.reveal_ms + self.break_ms)
+        self.warmup_ms + u64::from(self.rounds) * (self.trading_ms + self.reveal_ms + self.break_ms)
     }
 
     /// Simulated traders active in a round with `real_active` people trading.
@@ -87,7 +86,7 @@ pub fn fields() -> Vec<SettingField> {
         "Crowd",
         "Seconds between a simulated trader's orders, on average.",
     )
-    .float(2.0, 120.0, 0.5, 20.0, Some("s"));
+    .float(2.0, 120.0, 0.5, 60.0, Some("s"));
     gap.step = Some(0.5);
     vec![
         field("rounds", "Rounds", "Match", "Rounds after the warm-up.").int(1, 12, 6, None),
@@ -126,12 +125,13 @@ pub fn fields() -> Vec<SettingField> {
             "Trading halted while the truth is shown.",
         )
         .int(2, 60, 20, Some("s")),
-        field("break_s", "Break", "Clock", "The pause before the next round.").int(
-            0,
-            300,
-            40,
-            Some("s"),
-        ),
+        field(
+            "break_s",
+            "Break",
+            "Clock",
+            "The pause before the next round.",
+        )
+        .int(0, 300, 40, Some("s")),
         field(
             "step_ms",
             "Market step",
@@ -159,7 +159,12 @@ pub fn fields() -> Vec<SettingField> {
             "Readers",
             "The largest reader file, in bytes: the weight class.",
         )
-        .int(16_384, 4_194_304, DEFAULT_MAX_MODEL_BYTES as i64, Some("bytes")),
+        .int(
+            16_384,
+            4_194_304,
+            DEFAULT_MAX_MODEL_BYTES as i64,
+            Some("bytes"),
+        ),
         field(
             "insiders",
             "Insiders",
@@ -180,7 +185,7 @@ pub fn fields() -> Vec<SettingField> {
             "Readers",
             "The pooled belief in an insider's event that, held, busts it.",
         )
-        .float(0.2, 0.95, 0.01, 0.5, None),
+        .float(0.1, 0.95, 0.01, 0.14, None),
         field(
             "floor_mix",
             "Floor",
@@ -259,13 +264,16 @@ pub fn check(raw: &Settings) -> Result<Settings, String> {
             rules.trading_ms / 1000
         ));
     }
-    if rules.call_ms % rules.step_ms != 0 {
+    if !rules.call_ms.is_multiple_of(rules.step_ms) {
         return Err(format!(
             "The reader tick ({} ms) must be a multiple of the market step ({} ms)",
             rules.call_ms, rules.step_ms
         ));
     }
-    for (key, value) in [("warmup_s", rules.warmup_ms), ("trading_s", rules.trading_ms)] {
+    for (key, value) in [
+        ("warmup_s", rules.warmup_ms),
+        ("trading_s", rules.trading_ms),
+    ] {
         if value < rules.call_ms {
             return Err(format!(
                 "{key} ({} s) is shorter than one reader tick",
@@ -294,9 +302,9 @@ pub fn presets() -> Vec<Preset> {
             json!({"rounds": 6, "taker_fee_bps": 10, "warmup_s": 60, "trading_s": 540,
                    "choose_s": 45, "reveal_s": 20, "break_s": 40, "step_ms": 500, "call_ms": 3000,
                    "deadline_ms": 100, "max_model_bytes": 262_144, "insiders": 3,
-                   "real_first": true, "bust_threshold": 0.5, "floor_mix": 0.02,
+                   "real_first": true, "bust_threshold": 0.14, "floor_mix": 0.02,
                    "crowd_target": 100, "backfill_min": 10, "bust_hold_s": 5,
-                   "backfill_gap_s": 20.0, "start_balance": 10_000, "max_notional": 20_000,
+                   "backfill_gap_s": 60.0, "start_balance": 10_000, "max_notional": 20_000,
                    "taps_per_10s": 6, "eligible_trades": 3}),
         ),
         preset(
@@ -306,9 +314,9 @@ pub fn presets() -> Vec<Preset> {
             json!({"rounds": 3, "taker_fee_bps": 10, "warmup_s": 30, "trading_s": 120,
                    "choose_s": 20, "reveal_s": 10, "break_s": 10, "step_ms": 500, "call_ms": 2000,
                    "deadline_ms": 100, "max_model_bytes": 262_144, "insiders": 2,
-                   "real_first": true, "bust_threshold": 0.5, "floor_mix": 0.02,
+                   "real_first": true, "bust_threshold": 0.14, "floor_mix": 0.02,
                    "crowd_target": 100, "backfill_min": 10, "bust_hold_s": 4,
-                   "backfill_gap_s": 12.0, "start_balance": 10_000, "max_notional": 20_000,
+                   "backfill_gap_s": 60.0, "start_balance": 10_000, "max_notional": 20_000,
                    "taps_per_10s": 6, "eligible_trades": 2}),
         ),
         preset(
@@ -318,7 +326,7 @@ pub fn presets() -> Vec<Preset> {
             json!({"rounds": 2, "taker_fee_bps": 10, "warmup_s": 5, "trading_s": 20,
                    "choose_s": 4, "reveal_s": 3, "break_s": 2, "step_ms": 250, "call_ms": 1000,
                    "deadline_ms": 100, "max_model_bytes": 262_144, "insiders": 1,
-                   "real_first": true, "bust_threshold": 0.5, "floor_mix": 0.02,
+                   "real_first": true, "bust_threshold": 0.14, "floor_mix": 0.02,
                    "crowd_target": 30, "backfill_min": 10, "bust_hold_s": 1,
                    "backfill_gap_s": 4.0, "start_balance": 10_000, "max_notional": 20_000,
                    "taps_per_10s": 10, "eligible_trades": 0}),

@@ -16,10 +16,15 @@ pub fn prior(k: usize) -> [f64; OUTCOMES] {
 
 /// A seat's belief `q'` per cell, read from its file. A company whose answer sums to zero reads
 /// as the prior exactly, so the prior's points are exactly zero.
-pub fn read(file: &[f32; READER_FILE_LEN], prior: &[f64; OUTCOMES], floor_mix: f64) -> [f64; CELLS] {
+pub fn read(
+    file: &[f32; READER_FILE_LEN],
+    prior: &[f64; OUTCOMES],
+    floor_mix: f64,
+) -> [f64; CELLS] {
     let mut q = [0.0; CELLS];
     for c in 0..COMPANIES {
-        let raw: [f64; OUTCOMES] = std::array::from_fn(|o| f64::from(file[OUTCOMES * c + o]).max(0.0));
+        let raw: [f64; OUTCOMES] =
+            std::array::from_fn(|o| f64::from(file[OUTCOMES * c + o]).max(0.0));
         let sum: f64 = raw.iter().sum();
         for o in 0..OUTCOMES {
             q[OUTCOMES * c + o] = if sum > 0.0 && sum.is_finite() {
@@ -38,7 +43,12 @@ pub fn prior_cells(prior: &[f64; OUTCOMES]) -> [f64; CELLS] {
 }
 
 /// One company's points in one sample: `ln q'(o) − ln prior(o)`.
-pub fn company_points(q: &[f64; CELLS], company: usize, outcome: usize, prior: &[f64; OUTCOMES]) -> f64 {
+pub fn company_points(
+    q: &[f64; CELLS],
+    company: usize,
+    outcome: usize,
+    prior: &[f64; OUTCOMES],
+) -> f64 {
     let p = q[OUTCOMES * company + outcome];
     if p == prior[outcome] {
         return 0.0;

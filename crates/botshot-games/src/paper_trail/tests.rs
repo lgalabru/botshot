@@ -38,11 +38,13 @@ impl Reader for RunnerReader {
         context: &[f32; READER_CONTEXT_LEN],
         file: &[f32; READER_FILE_LEN],
     ) -> Result<[f32; READER_FILE_LEN], PolicyError> {
-        self.0.read(tape, context, file).map_err(|error| match error {
-            RunnerError::Late { limit_ms } => PolicyError::Late { limit_ms },
-            RunnerError::Invalid(detail) => PolicyError::Invalid(detail),
-            RunnerError::Failed(detail) => PolicyError::Failed(detail),
-        })
+        self.0
+            .read(tape, context, file)
+            .map_err(|error| match error {
+                RunnerError::Late { limit_ms } => PolicyError::Late { limit_ms },
+                RunnerError::Invalid(detail) => PolicyError::Invalid(detail),
+                RunnerError::Failed(detail) => PolicyError::Failed(detail),
+            })
     }
 }
 
@@ -101,7 +103,11 @@ fn run(m: TestMatch) -> MatchRun {
 fn quick_test_plays_to_the_end() {
     let out = run(game("quick_test", 7));
     let stage = &out.stages[0];
-    assert_eq!(stage.records_of("pt.round").len(), 3, "warm-up and two rounds");
+    assert_eq!(
+        stage.records_of("pt.round").len(),
+        3,
+        "warm-up and two rounds"
+    );
     assert!(!stage.records_of("pt.tape").is_empty());
     assert_eq!(out.results[0].rows.len(), 5);
     for check in stage.records_of("pt.checks") {
