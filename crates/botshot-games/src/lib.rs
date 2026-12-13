@@ -12,6 +12,7 @@ pub mod burn_rate;
 pub mod earnings_call;
 #[cfg(feature = "sandbox")]
 pub mod sandbox;
+pub mod stop_hunt_full;
 pub mod table_stakes;
 pub mod the_pit;
 
@@ -23,6 +24,7 @@ pub fn games() -> Vec<Arc<dyn Game>> {
     let mut games: Vec<Arc<dyn Game>> = Vec::new();
     games.push(Arc::new(burn_rate::BurnRate));
     games.push(Arc::new(earnings_call::EarningsCall));
+    games.push(Arc::new(stop_hunt_full::StopHuntFull));
     games.push(Arc::new(table_stakes::TableStakes));
     games.push(Arc::new(the_pit::ThePit));
     #[cfg(feature = "sandbox")]
