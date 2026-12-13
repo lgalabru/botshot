@@ -7,12 +7,12 @@
   "makers": {
     "tight_quoter": {
       "bytes": 794,
-      "sha256": "f53ff59950c6a801795c1c9c62827e81d5bee1d6823c7cbd6c8c0c2611f500ee",
+      "sha256": "11301a49742f5fdb391b267f211a9c9aadb0720519fdf34065c7eed889039b12",
       "kind": "fixed"
     },
     "wide_quoter": {
       "bytes": 793,
-      "sha256": "18dac6a59a0640885f37d90299ac47f8be2f5b818d4f3257e424959d945b3fc4",
+      "sha256": "15bdf34ce6d56f0398df6a17649196b24f64f1bd93cbe28d305bd2bcebeb79c8",
       "kind": "fixed"
     },
     "skewer": {
@@ -22,7 +22,7 @@
     },
     "momentum_leaner": {
       "bytes": 9743,
-      "sha256": "1b3725d26b3c980fbf1fe37f982ae5db24531dffd16057571983a584e0469dd4",
+      "sha256": "881626c04a1fecf0ca657a9a5e10012e03d41a8b205b51c169a1fbcf833e4d06",
       "kind": "fitted",
       "inputs": [
         19,
@@ -36,7 +36,7 @@
     },
     "flow_reader": {
       "bytes": 9739,
-      "sha256": "2411a48319648be7569df0b148fe6f62fd4689dfa683c3d9949a9ff67bde6f39",
+      "sha256": "032c35795cd5ad0e3f03ea2828c37db3539a0ddc87d26541c0957ba2c582e938",
       "kind": "fitted",
       "inputs": [
         19,

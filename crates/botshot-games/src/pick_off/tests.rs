@@ -1220,16 +1220,32 @@ fn twenty_demo_matches() {
     let mut jumps = 0usize;
     let mut tipped_before = 0usize;
     let mut loss_seen = 0usize;
+    // For tuning: `PICK_OFF_MAKERS=<dir>` seats the makers from `<dir>/<id>.onnx` as uploads,
+    // and `PICK_OFF_SET=key=value,...` changes settings from the preset's.
+    let makers = std::env::var("PICK_OFF_MAKERS").ok();
+    let changes: Vec<(String, Value)> = std::env::var("PICK_OFF_SET")
+        .unwrap_or_default()
+        .split(',')
+        .filter_map(|kv| kv.split_once('='))
+        .map(|(k, v)| (k.to_string(), serde_json::from_str(v).unwrap_or(json!(v))))
+        .collect();
     for seed in 1..=20u64 {
+        let start = TestMatch::new(PickOff)
+            .preset("demo")
+            .seed(seed)
+            .loader(Arc::new(Runner));
+        let start = changes
+            .iter()
+            .fold(start, |g, (k, v)| g.setting(k, v.clone()));
         let run = HOUSE_SEATS
             .iter()
-            .fold(
-                TestMatch::new(PickOff)
-                    .preset("demo")
-                    .seed(seed)
-                    .loader(Arc::new(Runner)),
-                |g, (name, id)| g.house(name, id),
-            )
+            .fold(start, |g, (name, id)| match &makers {
+                Some(dir) => {
+                    let bytes = std::fs::read(format!("{dir}/{id}.onnx")).expect("a maker file");
+                    g.seat(name, uploaded(&format!("{id}.onnx"), &bytes))
+                }
+                None => g.house(name, id),
+            })
             .spectators(30)
             .crowd(30, seed)
             .run();

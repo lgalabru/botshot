@@ -162,6 +162,8 @@ pub struct Posted {
     pub d_ask: i64,
     pub clamped: bool,
     pub full: Option<Side>,
+    /// Equity under the floor: only the side that reduces the position is quoted.
+    pub low_cash: bool,
 }
 
 pub struct Maker {
@@ -590,6 +592,16 @@ impl Engine {
 
     pub fn profit(&self, i: usize) -> i128 {
         self.pnl(self.makers[i].account, self.rules.maker_cash)
+    }
+
+    /// A maker's cash plus its position at `ref`, in units.
+    pub fn maker_equity(&self, i: usize) -> i128 {
+        self.profit(i) + i128::from(self.rules.maker_cash) * UNITS
+    }
+
+    /// The equity under which an account may only reduce: `FUNDS_FLOOR` of what it started with.
+    pub fn floor(&self, start: i64) -> i128 {
+        (FUNDS_FLOOR * start as f64 * UNITS as f64) as i128
     }
 
     pub fn score(&self, i: usize) -> i128 {
@@ -1176,8 +1188,19 @@ impl Engine {
         let pos = self.position(account);
         let intent = self.makers[i].intent;
         let max_inv = self.rules.max_inventory;
-        let bid_size = intent.bid_size.min(max_inv - pos).max(0);
-        let ask_size = intent.ask_size.min(max_inv + pos).max(0);
+        let mut bid_size = intent.bid_size.min(max_inv - pos).max(0);
+        let mut ask_size = intent.ask_size.min(max_inv + pos).max(0);
+        // A maker whose equity is under the floor may only work its position down, as a person
+        // may only reduce under `funds`; flat, it quotes nothing.
+        let low_cash = self.maker_equity(i) < self.floor(self.rules.maker_cash);
+        if low_cash {
+            if pos >= 0 {
+                bid_size = 0;
+            }
+            if pos <= 0 {
+                ask_size = 0;
+            }
+        }
         let _ = self.ex.cancel_market(account, self.market);
         let (other_bid, other_ask) = self.touch();
         let (bid, ask, clamped) = clamp_quote(
@@ -1213,6 +1236,7 @@ impl Engine {
             d_ask: ask.map_or(intent.d_ask, |p| p - r),
             clamped,
             full,
+            low_cash,
         };
         let status = if maker.dark { "dark" } else { maker.status };
         self.rows_quotes.push(json!([

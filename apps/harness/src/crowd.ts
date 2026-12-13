@@ -20,6 +20,8 @@ export interface CrowdStats {
 	/** Refused actions by error code: a game refusing a bad stake is expected, a 500 is not. */
 	actions_refused: Record<string, number>;
 	feeds: number;
+	/** How long the server took to answer each action, from sending it to the reply. */
+	latency_ms: { count: number; p50: number; p99: number; max: number } | null;
 }
 
 interface Member {
@@ -35,6 +37,7 @@ export class Crowd {
 	readonly members: Member[] = [];
 	readonly stats: CrowdStats;
 	private stopped = false;
+	private latencies: number[] = [];
 
 	constructor(
 		readonly api: Api,
@@ -45,7 +48,7 @@ export class Crowd {
 		readonly rng: Rng,
 		readonly log: Log
 	) {
-		this.stats = { size, joined: 0, join_failures: 0, actions_sent: 0, actions_ok: 0, actions_refused: {}, feeds: 0 };
+		this.stats = { size, joined: 0, join_failures: 0, actions_sent: 0, actions_ok: 0, actions_refused: {}, feeds: 0, latency_ms: null };
 	}
 
 	async start(): Promise<void> {
@@ -110,6 +113,7 @@ export class Crowd {
 		});
 		for (const action of actions) {
 			this.stats.actions_sent++;
+			const started = performance.now();
 			try {
 				await this.api.act(this.matchId, m.token, action);
 				this.stats.actions_ok++;
@@ -117,6 +121,8 @@ export class Crowd {
 				const code = error instanceof ApiFailure ? error.code : 'network';
 				this.stats.actions_refused[code] = (this.stats.actions_refused[code] ?? 0) + 1;
 			}
+			// A refusal is an answer too: what the crowd waits for is the reply, whatever it says.
+			this.latencies.push(performance.now() - started);
 		}
 	}
 
@@ -126,9 +132,18 @@ export class Crowd {
 
 	stop(): void {
 		this.stopped = true;
+		this.stats.latency_ms = latencySummary(this.latencies);
 		for (const m of this.members) {
 			if (m.timer) clearTimeout(m.timer);
 			m.feed.close();
 		}
 	}
+}
+
+/** Count, median, 99th percentile and maximum, in whole milliseconds. */
+export function latencySummary(values: number[]): CrowdStats['latency_ms'] {
+	if (values.length === 0) return null;
+	const sorted = [...values].sort((a, b) => a - b);
+	const at = (q: number) => Math.round(sorted[Math.min(sorted.length - 1, Math.ceil(q * sorted.length) - 1)]!);
+	return { count: sorted.length, p50: at(0.5), p99: at(0.99), max: Math.round(sorted.at(-1)!) };
 }

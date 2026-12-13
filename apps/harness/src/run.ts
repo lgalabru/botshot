@@ -182,7 +182,11 @@ export async function runScenario(scenario: Scenario, opts: RunOptions, flags: R
 				while (Date.now() < until && !stopping) await Bun.sleep(Math.min(250, until - Date.now()));
 			},
 			untilPhase,
-			done: () => stopping || current.phase === 'finished' || current.phase === 'cancelled'
+			done: () => stopping || current.phase === 'finished' || current.phase === 'cancelled',
+			crowd: () => crowd?.stats ?? null,
+			phoneShot: async (name, spectator) => {
+				if (recorder?.active) await recorder.phone(name, api.base, matchId, spectator);
+			}
 		};
 		if (!llm.configured) log.line('no BOTSHOT_LLM_URL: entries use canned texts');
 

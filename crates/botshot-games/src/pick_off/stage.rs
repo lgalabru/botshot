@@ -244,9 +244,12 @@ impl Stage {
             let id = self.e.makers[i].seat_id.clone();
             ctx.doc().set_seat(&id, mine);
         }
+        let people = results::people(&self.e);
+        let places: std::collections::BTreeMap<usize, usize> =
+            people.iter().enumerate().map(|(n, p)| (p.0, n)).collect();
         for t in 0..self.e.takers.len() {
             if self.e.takers[t].kind == TakerKind::Spectator {
-                let mine = self.spectator_mine(t);
+                let mine = self.spectator_mine(t, &places, people.len());
                 let id = self.e.takers[t].id.clone();
                 ctx.doc().set_spectator(&id, mine);
             }

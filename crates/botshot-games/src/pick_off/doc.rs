@@ -155,7 +155,7 @@ impl Stage {
                     "score": credits(e.score(i)), "profit": credits(e.profit(i)),
                     "bonus": credits(m.bonus), "inventory": e.position(m.account),
                     "bid": side(Side::Buy), "ask": side(Side::Sell), "width_ticks": width,
-                    "clamped": m.posted.clamped, "full": full,
+                    "clamped": m.posted.clamped, "full": full, "low_cash": m.posted.low_cash,
                     "flow_20": {"signed": signed, "gross": gross, "onesided": round2(onesided),
                                 "conc": round2(conc)},
                     "share_20": round2(share),
@@ -278,7 +278,10 @@ impl Stage {
         })
     }
 
-    pub(super) fn spectator_mine(&self, t: usize) -> Value {
+    /// One spectator's part. `places` is each ranked taker's place on the people's board, and
+    /// `of` how many are on it: worked out once for every spectator in a publish, since a big
+    /// crowd would otherwise rank the whole crowd once per person.
+    pub(super) fn spectator_mine(&self, t: usize, places: &BTreeMap<usize, usize>, of: usize) -> Value {
         let e = &self.e;
         let rules = &e.rules;
         let taker = &e.takers[t];
@@ -298,8 +301,7 @@ impl Stage {
             }
             None => (rules.crowd_start as f64, 0, None),
         };
-        let people = results::people(e);
-        let place = people.iter().position(|p| p.0 == t);
+        let place = places.get(&t).copied();
         let (bid, ask) = e.touch();
         let open = self.phase() == Phase::Trading && !taker.kicked;
         let cap = rules.crowd_max_position;
@@ -325,7 +327,7 @@ impl Stage {
         json!({
             "spectator_id": taker.id, "name": taker.name, "cash": cash, "position": position,
             "avg_price": avg, "extracted": credits(e.extracted(t)),
-            "rank": place.map(|p| p + 1), "of": people.len(), "trades": taker.trades,
+            "rank": place.map(|p| p + 1), "of": of, "trades": taker.trades,
             "cooldown_ms": taker.ready_ms.saturating_sub(self.now_ms),
             "max_buy": max_buy, "max_sell": max_sell,
             "buy_at": ask.map(price), "sell_at": bid.map(price),
