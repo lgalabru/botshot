@@ -2,13 +2,17 @@
 //! organizers moderate and rule. An error's message starts with the page's error name and a
 //! colon (`stale_line: …`), since the HTTP error body carries only a generic code.
 
+use std::collections::BTreeSet;
+
 use botshot_kit::chat::clean;
 use botshot_kit::{Actor, DocEventDraft, ErrorCode, Incoming, StageCtx, Visibility};
 use serde_json::json;
 
 use super::crowd::{self, LineError};
 use super::entry::{self, PromptError};
-use super::stage::{POSTS_PER_WINDOW, Phase, Post, RESTART_MS, SeatKind, Stage, display_name};
+use super::stage::{
+    POSTS_PER_WINDOW, Phase, Post, RESTART_MS, SeatKind, Stage, display_name, quotes_any,
+};
 
 fn refuse(action: Incoming, code: ErrorCode, name: &str, message: impl AsRef<str>) {
     action.refuse(code, format!("{name}: {}", message.as_ref()));
@@ -311,7 +315,8 @@ impl Stage {
             return no(action, "no_text", "That line is empty");
         };
         let version = c.lines[line].version;
-        self.after_blank(ctx, number as usize, version, gone, live_before);
+        self.after_blank(ctx, number as usize, version, gone.clone(), live_before);
+        self.after_blanks(ctx, live_before, &gone);
         ctx.record(
             "fp.moderation",
             json!({"op": "blank", "line": number, "spectator_id": null, "reason": reason}),
@@ -320,8 +325,8 @@ impl Stage {
         action.ok(json!({"line": number, "version": version}));
     }
 
-    /// A line is gone: its texts are taken back from the replay, and the crowd seat gets a new
-    /// version when live text changed.
+    /// A line is gone: its texts are taken back from the replay, and so is every say that
+    /// quoted it.
     fn after_blank(
         &mut self,
         ctx: &mut StageCtx,
@@ -336,7 +341,7 @@ impl Stage {
         ctx.record(
             "fp.crowd_line",
             json!({"line": number, "version": version, "op": "blanked", "text": null,
-                   "spectator_id": null}),
+                   "spectator_id": null, "live_cleared": live_changed}),
             Visibility::Admin,
         );
         ctx.doc().event(
@@ -348,8 +353,72 @@ impl Stage {
         {
             self.last_line = None;
         }
+        // Says already shown that quote the line leave the replay, and the one on screen goes.
+        let quoted: Vec<String> = self
+            .said
+            .iter()
+            .filter(|said| quotes_any(said, &gone))
+            .cloned()
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        for said in &quoted {
+            ctx.redact(said);
+        }
+        for seat in &mut self.seats {
+            if seat
+                .say
+                .as_ref()
+                .is_some_and(|(_, text, _)| quotes_any(text, &gone))
+            {
+                seat.say = None;
+            }
+        }
+        self.blanked_text.extend(gone.iter().cloned());
+    }
+
+    /// After every line of one moderation action is blanked: one new crowd version when live
+    /// text changed (two lines struck at once make one version, recorded after both frames),
+    /// then every copy of the crowd's text loses the lines.
+    fn after_blanks(&mut self, ctx: &mut StageCtx, live_changed: bool, gone: &[String]) {
         if live_changed {
             self.crowd_version_changed(ctx);
+        }
+        self.strip_blanked_copies(ctx, gone);
+    }
+
+    /// Every other seat playing the crowd's text (the Copycat, or a team that copied it) loses
+    /// the blanked line from the next turn: a new version without it, recorded before it plays.
+    fn strip_blanked_copies(&mut self, ctx: &mut StageCtx, gone: &[String]) {
+        let plays_from = if self.phase == Phase::Heat {
+            self.heat_no
+        } else {
+            self.next_heat()
+        };
+        for seat in 0..self.seats.len() {
+            if Some(seat) == self.crowd_seat || !self.seats[seat].live() {
+                continue;
+            }
+            let latest = self.seats[seat].latest();
+            let lines: Vec<&str> = latest.text.split('\n').collect();
+            if !lines.iter().any(|line| gone.iter().any(|g| g == line)) {
+                continue;
+            }
+            let text = lines
+                .into_iter()
+                .filter(|line| !gone.iter().any(|g| g == line))
+                .collect::<Vec<_>>()
+                .join("\n");
+            let copied_from = latest.copied_from.clone().or_else(|| {
+                self.crowd_seat.map(|c| self.seats[c].id.clone())
+            });
+            let post = Post {
+                copied_from,
+                plays_from: Some(plays_from),
+                note: Some("A crowd line the organizer removed is taken out.".into()),
+                ..Post::by("organizer")
+            };
+            let _ = self.post_version(ctx, seat, text, post);
         }
     }
 
@@ -389,9 +458,12 @@ impl Stage {
             }
         }
         let lines: Vec<usize> = blanked.iter().map(|b| b.0).collect();
+        let any_live = blanked.iter().any(|b| b.3);
+        let all_gone: Vec<String> = blanked.iter().flat_map(|b| b.2.clone()).collect();
         for (number, version, gone, live) in blanked {
             self.after_blank(ctx, number, version, gone, live);
         }
+        self.after_blanks(ctx, any_live, &all_gone);
         ctx.record(
             "fp.moderation",
             json!({"op": "block", "line": null, "spectator_id": id, "reason": reason}),
