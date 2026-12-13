@@ -1,6 +1,7 @@
 # Paper Trail
 
-**Status: design.** [Games.md](../../Games.md#6-paper-trail) format 6, a module game on [the platform
+**Status: rules built** (`crates/botshot-games/src/paper_trail/`, house readers trained and tuned; no screen
+yet). [Games.md](../../Games.md#6-paper-trail) format 6, a module game on [the platform
 contract](../platform.md); its model files follow The Squeeze's page (`docs/games/the-squeeze.md`). Numbers are
 starting values for rehearsal; keys, fields, kinds and event names are fixed.
 
@@ -115,9 +116,9 @@ of the pool, ranked last. *An insider who leaves:* its choice stands or is made 
 | `step_ms` / `call_ms` | int, ms | 500 / 3000 | 100–2000 / 500–10000, a multiple of `step_ms` | 500 / 3000 | 500 / 2000 | 250 / 1000 |
 | `deadline_ms` / `max_model_bytes` | int, ms per call / bytes | 100 / 262144 | 10–1000 / 16384–4194304 | 100 / 262144 | 100 / 262144 | 100 / 262144 |
 | `insiders` / `real_first` | int / bool | 3 / true | 1–3 | 3 / true | 2 / true | 1 / true |
-| `bust_threshold` / `floor_mix` | float | 0.5 / 0.02 | 0.2–0.95 / 0.001–0.2 | 0.5 / 0.02 | 0.5 / 0.02 | 0.5 / 0.02 |
+| `bust_threshold` / `floor_mix` | float | 0.14 / 0.02 | 0.1–0.95 / 0.001–0.2 | 0.14 / 0.02 | 0.14 / 0.02 | 0.14 / 0.02 |
 | `crowd_target` / `backfill_min` | int | 100 / 10 | 0–300 | 100 / 10 | 100 / 10 | 30 / 10 |
-| `bust_hold_s` / `backfill_gap_s` | int / float, s | 5 / 20 | 0–60 / 2–120 | 5 / 20 | 4 / 12 | 1 / 4 |
+| `bust_hold_s` / `backfill_gap_s` | int / float, s | 5 / 60 | 0–60 / 2–120 | 5 / 60 | 4 / 60 | 1 / 4 |
 | `start_balance` / `max_notional` | int, credits | 10000 / 20000 | 1000–1000000 | 10000 / 20000 | 10000 / 20000 | 10000 / 20000 |
 | `taps_per_10s` / `eligible_trades` | int | 6 / 3 | 1–50 / 0–50 | 6 / 3 | 6 / 2 | 10 / 0 |
 | `seed` | text | empty | any | | | |
@@ -151,19 +152,40 @@ under `deadline_ms / 5` (`slow`); the same input twice gives the same bytes (`no
 `onnx` only, pinned in a `requirements.txt` beside it, run from a virtual environment outside the repository
 with `OPENBLAS_NUM_THREADS=1`; run twice it writes the same bytes, checked against `manifest.json`. With no
 human data before the first event, it trains on the game's own backfill.
-- **In:** `rounds.bin` from `paper_trail_sim dump --seeds 1-200 --out <dir>`, an example the rules builder adds
-  to `botshot-games`: stages with no seats, all traders backfill, demo timings; per tick the exact `tape` and
-  `context` of every chunk, the outcomes and any bust.
-- **Features**, the same arithmetic in numpy and the graph, kept in the notes: `flow_c ← 0.99^since_last ·
-  flow_c + Σ_rows side · notional · [company = c]`; `move` from `context`; for slotted readers, slot `trader
-  mod 16` sums net notional per company, `conc_c = max_slot |net| / (Σ_slot |net| + 1)`. `new_round` zeroes.
+- **In:** `calls.bin` and `rounds.json` from `paper_trail_sim dump --seeds 1-200 --crowd 30 --out <dir>`, an
+  example in `botshot-games`: stages with no seats, demo timings, every trader backfill on odd seeds and 30
+  reacting spectators on even ones (a reader that never saw a crowd reads it as insiders); per call the exact
+  `tape` and `context` of every chunk, and per round the outcomes and any bust.
+- **Features**, the same arithmetic in numpy and the graph, kept in the notes. Per company: `flow_c ←
+  0.99^since_last · flow_c + Σ_rows side · notional · [company = c]` (notes 48–53) and the same for gross
+  notional (54–59), from which `lean = flow / (gross + 1)` and `|lean|`; `move` and `|move|` from `context`.
+  Whale watcher and Hothead add slot `trader mod 16` net notional per company (notes 60–155), not decayed, so a
+  bet keeps its size until the round ends; from it `conc_c = max_slot |net| / (Σ_slot |net| + 1)`, the largest
+  long and short and their squares. `new_round` zeroes everything.
 - **Readout:** logits `[6, 7] = F [6, f] · W [f, 7] + b`, one `W` for all companies; multinomial logistic
-  regression in float64, L2 10⁻², 200 full-batch gradient steps of 0.5 from zeros, cast to float32; softmax at
-  the character's temperature into 0–41. **Graph:** opset 13, IR 7, standard operators only.
+  regression in float64 on standardized features, L2 10⁻², 200 full-batch gradient steps of 0.5 from zeros,
+  folded back to raw weights and cast to float32. The character's temperature `T` scales the departure from
+  the prior, not the logits alone: `softmax(logits / T + (1 − 1/T) · ln prior)`, so a cooled reader is never
+  worse than the prior by being flatter than it; Skeptic then mixes half and half with the prior. Into 0–41.
+  **Graph:** opset 13, IR 7, standard operators only. Sizes: Prior 1,247 bytes, Flow reader 3,602, Whale
+  watcher 5,247, Hothead 5,707, Skeptic 4,196.
 - **Sweep:** `paper_trail_sim sweep --readers <dir> --seeds 1-50` seats the five on backfill rounds and prints
-  mean round score, bust rate and false alarms per reader. It must show `prior` at exactly 0, `flow_reader`
-  above 0, `whale_watcher` above it, and 20–60 % of insiders busted at the default threshold; if not, backfill
-  styles or `bust_threshold` are retuned, never the contract. The builders paste the table here.
+  mean round score, bust rate and false alarms per reader (`--crowd 30` adds reacting spectators). It must show
+  `prior` at exactly 0, `flow_reader` above 0, `whale_watcher` above it, and 20–60 % of insiders busted at the
+  default threshold; if not, backfill styles or `bust_threshold` are retuned, never the contract.
+
+  The sweep as built: demo preset, seeds 1–50, three rounds each, no crowd, threshold 0.14, hold 4 s.
+
+  | Reader | Mean round score | Sd | False alarms per round | Busts joined | Wins |
+  | --- | ---: | ---: | ---: | ---: | ---: |
+  | Prior | 0.0 | 0.0 | 0.00 | 0 | 2 |
+  | Flow reader | 48.8 | 61.6 | 2.29 | 29 | 3 |
+  | Whale watcher | 82.0 | 85.8 | 3.43 | 80 | 19 |
+  | Hothead | 84.3 | 144.0 | 11.30 | 80 | 25 |
+  | Skeptic | 17.9 | 17.5 | 0.03 | 0 | 1 |
+
+  300 insiders drawn, 80 busted (27 %): careful 3 of 132 (2 %), obvious 77 of 168 (46 %). A false alarm is a
+  reader's `q'` on an event that is not happening rising through the threshold.
 
 ## 5. The model loop
 
@@ -209,12 +231,14 @@ same way; `taps_per_10s` counts both (`rate_limited` with `retry_in_ms`). Seats 
 host's general codes and a message that starts with the error name. **Backfill.** Each step each active account
 orders with probability `step_ms / (1000 × backfill_gap_s)`, size 5, 20 or 50 (weights .6, .3, .1), 0.5 %
 through the touch, by a character fixed at stage start by `ctx.rng("backfill")`: `noise` .55, random company and
-side; `momentum` .20, the largest 30 s move, with it; `follower` .20, the pooled cell above 0.3 with the highest
-belief, in its event's direction (else noise): how the readers' boards move prices; `trail` .05, a decoy company
-and side each round, traded like a careful insider: false trails. A backfill **insider** trades its company in
-its event's direction until the mark has moved half the jump: `careful` at twice the rate, sizes 5 and 20, 40 %
-of orders noise elsewhere, to 60 % of its cap; `obvious` at six times, size 50, to its cap. All hold to the
-reveal. Draws: `ctx.rng("bf/<r>")`.
+side; `momentum` .20, the largest 30 s move, with it; `follower` .20, the pooled cell above 0.15 with the highest
+belief, in its event's direction, once every 20 s on average (else noise): how the readers' boards move prices;
+`trail` .05, a decoy company and side each round, traded like a careful insider on a decoy event of that side:
+false trails. A backfill **insider** trades its company in its event's direction until the mark has moved half
+the jump, sized to the news: its bet is `min(|jump| / 0.20, 1)` of its cap. `careful` orders once every 10 s on
+average, sizes 5 and 20, 40 % of orders noise elsewhere, to 60 % of that bet; `obvious` once every 3 s, size
+50, to all of it. The insiders' pace is fixed in seconds, not tied to `backfill_gap_s`, so a quieter crowd makes
+them stand out. All hold to the reveal. Draws: `ctx.rng("bf/<r>")`.
 
 ## 7. The live document
 
