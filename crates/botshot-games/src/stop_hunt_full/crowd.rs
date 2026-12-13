@@ -235,7 +235,11 @@ impl Crowd {
 
     /// Enters or replaces a spectator's bracket. The first entry pays the fee; a resend is
     /// free. Returns the entry and what was paid now.
-    pub fn enter(&mut self, spectator: &str, picks: Vec<String>) -> Result<(Entry, i64), CrowdError> {
+    pub fn enter(
+        &mut self,
+        spectator: &str,
+        picks: Vec<String>,
+    ) -> Result<(Entry, i64), CrowdError> {
         if let Some(entry) = self.entries.get_mut(spectator) {
             entry.picks = picks;
             return Ok((entry.clone(), 0));

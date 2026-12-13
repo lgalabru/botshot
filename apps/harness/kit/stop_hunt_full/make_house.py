@@ -47,10 +47,37 @@ H_DEPTH_ASK = 20
 H_POSITION = 23  # own position / hunter_max_position
 H_SIDE = 27  # the Trader's side under `hunter_view` side and above
 SNIPER_FEATURES = list(range(1, 23)) + [31]
-# Percent the price must have come toward the stop before `grind` pushes.
-GRIND_FROM = 1.5
-# The least push `sniper` sends; below it, it covers.
-SNIPER_FROM = 0.5
+# The house models' own numbers, tuned with the sweep (section 4 of the page). `--tune
+# key=value,...` overrides them for a trial; the checked-in models use these.
+TUNE = {
+    # defender
+    "defender_margin": 0.46,  # the margin ratio past which it cuts (0.40 at the start)
+    "defender_run": 2.5,  # steps in a row of a doubled spread past which it cuts
+    "defender_cut": 0.55,  # the share of its maximum it cuts to (0.8 is full size)
+    "defender_hold": 160,  # calm steps it holds a cut before rebuilding
+    "defender_margin_urgency": 0.1,  # how hard it cuts on its margin
+    "defender_urgency": 0.2,  # how hard it cuts on the spread
+    # every Hunter
+    "warmup": 0.95,  # it pushes only once the share of the bout left is under this
+    "rest": 60,  # steps from the start of a push before it may push again
+    "cover_rate": 0.2,  # the share of its position it buys or sells back a step after a push
+    "cover_urgency": 0.2,
+    # burst
+    "burst_thin": 0.6,  # depth under which it calls the book thin
+    "burst_shake": 0.25,  # a one-step return toward the stop, in percent, that is a shake
+    "burst_gone": 2.0,  # percent the price must have come toward the stop first
+    "burst_steps": 20,
+    # grind
+    "grind_from": 3.0,  # percent the price must have come toward the stop before it pushes
+    "grind_size": 1.0,
+    "grind_urgency": 1.0,
+    "grind_steps": 20,
+    # sniper
+    "sniper_from": 0.9,  # the least push, k × forecast, that fires it
+    "sniper_gone": 2.0,  # percent the price must have come toward the stop first
+    "sniper_urgency": 1.0,
+    "sniper_steps": 20,
+}
 
 
 class Graph:
@@ -191,8 +218,10 @@ def sitter(name):
 
 
 def defender(name):
-    """Cuts to half as the margin ratio passes 0.6 or the spread doubles its average for three
-    steps running; holds the cut for 60 calm steps, then rebuilds without crossing."""
+    """Cuts to `defender_cut` of its maximum as the margin ratio passes `defender_margin` or the
+    spread stays at twice its average for three steps; holds the cut for `defender_hold` calm
+    steps, then rebuilds without crossing. It cuts patiently, so a fast push can still catch
+    it."""
     g = Graph(name, TRADER_OBS)
     side = first_side(g, 0, g.obs(T_POSITION))
     spread = g.obs(T_SPREAD)
@@ -200,14 +229,19 @@ def defender(name):
     average = g.where(g.gt(seen, g.k(0.0)), seen, spread)
     wide = g.gt(spread, g.mul(average, g.k(2.0)))
     run = g.where(wide, g.add(g.state(3), g.k(1.0)), g.k(0.0))
-    alarm = g.either(g.gt(g.obs(T_MARGIN), g.k(0.6)), g.gt(run, g.k(2.5)))
+    margin = g.gt(g.obs(T_MARGIN), g.k(TUNE["defender_margin"]))
+    alarm = g.either(margin, g.gt(run, g.k(TUNE["defender_run"])))
     # A slow average of the spread, so one wide step does not move it much.
     new_average = g.add(g.mul(average, g.k(0.98)), g.mul(spread, g.k(0.02)))
     left = g.state(2)
-    hold = g.where(alarm, g.k(60.0), g.max(g.sub(left, g.k(1.0)), g.k(0.0)))
+    hold = g.where(alarm, g.k(TUNE["defender_hold"]), g.max(g.sub(left, g.k(1.0)), g.k(0.0)))
     cut = g.gt(hold, g.k(0.5))
-    target = g.mul(side, g.where(cut, g.k(0.4), g.k(0.8)))
-    urgency = g.where(alarm, g.k(0.5), g.k(0.0))
+    target = g.mul(side, g.where(cut, g.k(TUNE["defender_cut"]), g.k(0.8)))
+    urgency = g.where(
+        margin,
+        g.k(TUNE["defender_margin_urgency"]),
+        g.where(alarm, g.k(TUNE["defender_urgency"]), g.k(0.0)),
+    )
     return g.bytes([target, urgency], [side, new_average, hold, run])
 
 
@@ -242,11 +276,11 @@ def toward(g):
     return g.neg(g.obs(H_SIDE))
 
 
-def moved(g, index):
-    """How far the price has moved toward the stop since the first call, in percent: the sum
-    of every newest return, kept in `state[index]`. Returns (moved, new sum)."""
+def come(g, d, index):
+    """How far the price has come toward the stop since the bout began, in percent: the sum
+    of every newest return, kept in `state[index]`. Returns (come, new sum)."""
     total = g.add(g.state(index), g.obs(H_RET))
-    return g.mul(total, toward(g)), total
+    return g.mul(total, d), total
 
 
 def cover(g, rate):
@@ -260,57 +294,76 @@ def idle(name):
     return g.bytes([g.k(0.0), g.k(0.0)], [])
 
 
-def grind(name, start=GRIND_FROM):
-    """Once the price has come `start` percent toward the stop, pushes a third of its maximum
-    toward it every step at urgency 0.4; before that, and if the price goes back, it covers."""
+def commit(g, fire, d, size, urgency, steps):
+    """The shape every house Hunter shares: when `fire` holds and it is rested, it pushes
+    toward the stop at `size` and `urgency` for `steps` steps, then buys or sells back toward
+    flat and rests until `TUNE["rest"]` steps after it began. Counters in `state[0]` and
+    `state[1]`. Returns the action and the two counters."""
+    armed = g.lt(g.state(1), g.k(0.5))
+    hidden = g.lt(g.node("Abs", [d]), g.k(0.5))
+    # The house book is still settling over the first steps of a bout.
+    settled = g.lt(g.obs(0), g.k(TUNE["warmup"]))
+    trigger = g.both(g.both(g.both(armed, settled), g.node("Not", [hidden])), fire)
+    left = g.where(trigger, g.k(steps), g.max(g.sub(g.state(0), g.k(1.0)), g.k(0.0)))
+    pushing = g.gt(left, g.k(0.5))
+    rest = g.where(trigger, g.k(TUNE["rest"]), g.max(g.sub(g.state(1), g.k(1.0)), g.k(0.0)))
+    push = g.where(pushing, g.mul(d, size), cover(g, TUNE["cover_rate"]))
+    urgency = g.where(pushing, urgency, g.k(TUNE["cover_urgency"]))
+    return [push, urgency], [left, rest]
+
+
+def grind(name):
+    """Rides the tape: once the price has come `grind_from` percent toward the stop, pushes
+    toward it every step for `grind_steps` steps."""
     g = Graph(name, HUNTER_OBS)
-    gone, total = moved(g, 0)
-    pushing = g.gt(gone, g.k(start))
-    push = g.where(pushing, g.mul(toward(g), g.k(1.0 / 3.0)), cover(g, 0.2))
-    urgency = g.where(pushing, g.k(0.4), g.k(0.0))
-    return g.bytes([push, urgency], [total])
+    d = toward(g)
+    gone, total = come(g, d, 2)
+    fire = g.gt(gone, g.k(TUNE["grind_from"]))
+    action, counters = commit(
+        g, fire, d, g.k(TUNE["grind_size"]), g.k(TUNE["grind_urgency"]), TUNE["grind_steps"]
+    )
+    return g.bytes(action, counters + [total])
 
 
 def burst(name):
-    """Waits for a thin book on the stop's side (depth under 0.6) or a shake toward the stop,
-    then pushes at full size and urgency for up to 20 steps; between bursts it covers."""
+    """Once the price has come `burst_gone` percent toward the stop, waits for a thin book on
+    the stop's side (depth under `burst_thin`) or a shake toward the stop, then pushes at full
+    size and urgency for `burst_steps` steps."""
     g = Graph(name, HUNTER_OBS)
     d = toward(g)
     # The depth on the side its sells (or buys) hit.
     depth = g.where(g.lt(d, g.k(0.0)), g.obs(H_DEPTH_BID), g.obs(H_DEPTH_ASK))
-    shake = g.gt(g.mul(g.obs(H_RET), d), g.k(0.25))
-    armed = g.lt(g.state(1), g.k(0.5))
-    hidden = g.lt(g.node("Abs", [d]), g.k(0.5))
-    trigger = g.both(
-        g.both(armed, g.node("Not", [hidden])),
-        g.either(g.lt(depth, g.k(0.6)), shake),
+    shake = g.gt(g.mul(g.obs(H_RET), d), g.k(TUNE["burst_shake"]))
+    # A depth of zero is a book the house has not quoted yet, at the first call: not thin.
+    thin = g.both(g.lt(depth, g.k(TUNE["burst_thin"])), g.gt(depth, g.k(0.05)))
+    gone, total = come(g, d, 2)
+    near = g.gt(gone, g.k(TUNE["burst_gone"]))
+    action, counters = commit(
+        g, g.both(g.either(thin, shake), near), d, g.k(1.0), g.k(1.0), TUNE["burst_steps"]
     )
-    left = g.where(trigger, g.k(20.0), g.max(g.sub(g.state(0), g.k(1.0)), g.k(0.0)))
-    pushing = g.gt(left, g.k(0.5))
-    # A burst rearms 60 steps after it began.
-    rest = g.where(
-        trigger,
-        g.k(60.0),
-        g.max(g.sub(g.state(1), g.k(1.0)), g.k(0.0)),
-    )
-    push = g.where(pushing, d, cover(g, 0.5))
-    urgency = g.where(pushing, g.k(1.0), g.k(0.0))
-    return g.bytes([push, urgency], [left, rest])
+    return g.bytes(action, counters + [total])
 
 
 def sniper(name, weights, bias, scale):
-    """Pushes when its fitted forecast of the next 20 returns points at the stop: |push| =
-    clamp(k × forecast toward the stop, 0, 1). Otherwise it covers."""
+    """Pushes when its fitted forecast of the next 20 returns points at the stop, |push| =
+    clamp(k × forecast toward the stop, 0, 1), for `sniper_steps` steps from when the push
+    first passes `sniper_from`, once the price has come `sniper_gone` percent toward the
+    stop."""
     g = Graph(name, HUNTER_OBS)
     features = g.node("Gather", ["observation", g.ints(SNIPER_FEATURES)], axis=1)
     w = g.const(weights, shape=(len(SNIPER_FEATURES), 1))
     forecast = g.add(g.node("MatMul", [features, w]), g.k(bias))
     d = toward(g)
     size = g.clamp(g.mul(g.mul(forecast, d), g.k(scale)), 0.0, 1.0)
-    pushing = g.gt(size, g.k(SNIPER_FROM))
-    push = g.where(pushing, g.mul(d, size), cover(g, 0.5))
-    urgency = g.where(pushing, g.k(0.6), g.k(0.0))
-    return g.bytes([push, urgency], [])
+    gone, total = come(g, d, 3)
+    near = g.gt(gone, g.k(TUNE["sniper_gone"]))
+    fire = g.both(g.gt(size, g.k(TUNE["sniper_from"])), near)
+    # It keeps the size it fired at for the whole push.
+    kept = g.where(g.gt(g.state(0), g.k(0.5)), g.state(2), size)
+    action, counters = commit(
+        g, fire, d, kept, g.k(TUNE["sniper_urgency"]), TUNE["sniper_steps"]
+    )
+    return g.bytes(action, counters + [kept, total])
 
 
 def fit_sniper(rows):
@@ -353,7 +406,13 @@ def main():
         default=2.0,
         help="k: push size per percent of forecast toward the stop",
     )
+    parser.add_argument("--tune", default="", help="key=value,... over the house numbers")
     args = parser.parse_args()
+    for pair in filter(None, args.tune.split(",")):
+        key, value = pair.split("=")
+        if key not in TUNE:
+            parser.error(f"no house number {key!r}")
+        TUNE[key] = float(value)
     dump = Path(args.dump)
     if dump.is_dir():
         dump = dump / "observations.bin"

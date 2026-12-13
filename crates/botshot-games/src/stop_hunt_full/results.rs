@@ -81,7 +81,8 @@ pub(super) fn end(stage: &mut Stage) -> StageEnd {
             let knockout = mt.knockouts.iter().find(|(k, _, _)| *k == x).map(|(_, l, _)| {
                 json!({"step": l.step, "equity": l.equity, "maintenance": l.maintenance})
             });
-            let faults = json!({"trader": s.trader.faults.json(), "hunter": s.hunter.faults.json()});
+            let faults =
+                json!({"trader": s.trader.faults.json(), "hunter": s.hunter.faults.json()});
             let detail = json!({
                 "match": mt.number,
                 "opponent": opponent.map(|o| stage.seats[o].id.clone()),
@@ -173,7 +174,8 @@ pub(crate) fn standings(seats: &[SeatBrief], results: &[StageResult]) -> Vec<Sta
     let mut last = None;
     for (i, seat) in order.iter().enumerate() {
         let k = key(&seat.id);
-        let played_any = won.contains_key(seat.id.as_str()) || out_in.contains_key(seat.id.as_str());
+        let played_any =
+            won.contains_key(seat.id.as_str()) || out_in.contains_key(seat.id.as_str());
         if last != Some(k) {
             rank = i as u32 + 1;
             last = Some(k);

@@ -86,7 +86,9 @@ impl Game for StopHuntFull {
             ));
         }
         if live > 16 {
-            out.push(format!("Stop Hunt takes at most 16 teams; {live} are seated"));
+            out.push(format!(
+                "Stop Hunt takes at most 16 teams; {live} are seated"
+            ));
         }
         let missing: Vec<&str> = seats
             .iter()

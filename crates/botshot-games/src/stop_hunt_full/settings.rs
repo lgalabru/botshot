@@ -175,28 +175,28 @@ pub(crate) fn fields() -> Vec<SettingField> {
             "Money",
             "Paid each step by a flat Trader, in basis points of starting equity; less in proportion when only reduced.",
         )
-        .float(0.0, 20.0, 0.5, 1.5, Some("bps")),
+        .float(0.0, 20.0, 0.5, 6.0, Some("bps")),
         field(
             "depth",
             "Book depth",
             "Market",
             "Notional the house rests at the nearest level; deeper levels rest more.",
         )
-        .float(200.0, 20_000.0, 50.0, 1500.0, Some("credits")),
+        .float(200.0, 20_000.0, 50.0, 600.0, Some("credits")),
         field(
             "refill_rate",
             "Refill rate",
             "Market",
             "Share of a taken level the house puts back each step.",
         )
-        .float(0.01, 1.0, 0.01, 0.08, None),
+        .float(0.01, 1.0, 0.01, 0.05, None),
         field(
             "path_strength",
             "Path strength",
             "Market",
             "Scales the path's volatility, drifts and shakes. The house models were trained at the default.",
         )
-        .float(0.0, 3.0, 0.05, 1.0, None),
+        .float(0.0, 3.0, 0.05, 0.6, None),
         field(
             "hunter_notional",
             "Hunter budget",

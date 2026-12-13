@@ -121,7 +121,10 @@ impl Stage {
                 "The stake is a whole number of chips, at least 1",
             );
         };
-        match self.crowd.pick(spectator, self.round, number, &seat_id, stake) {
+        match self
+            .crowd
+            .pick(spectator, self.round, number, &seat_id, stake)
+        {
             Ok(pick) => {
                 let pool = self.crowd.pool(self.round, number);
                 let balance = self.crowd.balance(spectator);
@@ -134,8 +137,10 @@ impl Stage {
                 );
                 ctx.doc().append("pool", json!([self.now_ms, number, pool]));
                 self.refresh_spectator(ctx, spectator);
-                action.ok(json!({"pick_id": pick.id, "round": self.round, "match": number,
-                                 "balance": balance, "pool": pool}));
+                action.ok(
+                    json!({"pick_id": pick.id, "round": self.round, "match": number,
+                                 "balance": balance, "pool": pool}),
+                );
             }
             Err(CrowdError::BadStake) => refuse(
                 action,
@@ -195,8 +200,10 @@ impl Stage {
                     Visibility::Public,
                 );
                 self.refresh_spectator(ctx, spectator);
-                action.ok(json!({"entry_id": entry.id, "paid": paid, "balance": balance,
-                                 "pool": pool}));
+                action.ok(
+                    json!({"entry_id": entry.id, "paid": paid, "balance": balance,
+                                 "pool": pool}),
+                );
             }
             Err(_) => {
                 let balance = self.crowd.balance(spectator);
@@ -234,7 +241,11 @@ impl Stage {
     }
 
     fn ruling(&mut self, ctx: &mut StageCtx, action: Incoming) {
-        let text = action.action["text"].as_str().unwrap_or("").trim().to_string();
+        let text = action.action["text"]
+            .as_str()
+            .unwrap_or("")
+            .trim()
+            .to_string();
         if text.is_empty() || text.chars().count() > RULING_CHARS {
             return refuse(
                 action,

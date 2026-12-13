@@ -1,8 +1,8 @@
 {
-  "rows": 21107,
+  "rows": 22787,
   "sniper": {
-    "r2": 0.4416,
-    "forecast_std": 0.5706,
+    "r2": 0.2127,
+    "forecast_std": 0.2857,
     "scale": 2.0
   },
   "traders": {
@@ -11,8 +11,8 @@
       "sha256": "435b9c735253503b8f89ef83767d19b85f65c4365a347a69c6ab7f98999f201d"
     },
     "defender": {
-      "bytes": 2318,
-      "sha256": "adca7d14588c3482907d9c6abcd2941848e90cd1cb62e240c1bde9cceb20769c"
+      "bytes": 2385,
+      "sha256": "82a05d78ebc0924cb60895cbb7aa7ec4906e83d6b261c172b07d49a3694c8e1f"
     },
     "flipper": {
       "bytes": 1420,
@@ -29,16 +29,16 @@
   },
   "hunters": {
     "burst": {
-      "bytes": 2350,
-      "sha256": "97a644f0769ceba1e6d772990d909fc19afe452e712f9dfee35dbf4265e394a7"
+      "bytes": 3079,
+      "sha256": "bd2f8ae41e641c2ac1603ef7ca53a7e7ebf9257a35366f9b81e456d5d468acd7"
     },
     "grind": {
-      "bytes": 1337,
-      "sha256": "ec99b13b7116ffc8feee4ec93ba36a9b6dd750898424bd12d7994aa93461d825"
+      "bytes": 2333,
+      "sha256": "7e55ff80c949bb7a583a739e0402daade6c2987dd76dbd6caa10f0dfa952fb76"
     },
     "sniper": {
-      "bytes": 1515,
-      "sha256": "3caa80ac831e1e87b15391f069142b3edf1fd11bb1c5bd1aa30943975bfd9868"
+      "bytes": 3373,
+      "sha256": "b86c2e72677fa91edc6a278305602ea12f9111b1c53892a791bf7cf232afee0c"
     },
     "idle": {
       "bytes": 363,
@@ -48,12 +48,12 @@
   "fixtures": {
     "upload_defender": {
       "trader": {
-        "bytes": 2332,
-        "sha256": "39d90ab452d4457ef9ba498f0c471d1d8ba0e1fbe1e65d30c08e7f2aba6e7bcd"
+        "bytes": 2399,
+        "sha256": "a00b3d602f81395f71f3047dd703354d86ffe2045d441a9a328f0d40410ec232"
       },
       "hunter": {
-        "bytes": 1354,
-        "sha256": "3d850bc2ec8841684418ac94c6bf9237be35a82eb48d13bbdf2a915ba7332c63"
+        "bytes": 2350,
+        "sha256": "eaf6cdddc0481127b52af971b5537b15ecbf478bde9495cd84dbef0cd67aa957"
       }
     },
     "upload_rider": {
@@ -62,13 +62,13 @@
         "sha256": "aef25009d1c7e80ff44bae26722211bd05009eed256833cab23ec4724ad819f2"
       },
       "hunter": {
-        "bytes": 2364,
-        "sha256": "25d4d1f8cf6f483f996999a130d5b9b539a7d343c7bd46c7d355a00dfe0cf21d"
+        "bytes": 3093,
+        "sha256": "7849257582942aa65211646e8d7d3d19de25cb887be8378afe505e7e187a839c"
       }
     }
   },
   "qualify_hunter": {
     "bytes": 38400,
-    "sha256": "94f9d408e3e7d6f93668220dbb821cb4170984f83b3dcd2ae1185f88022f61fd"
+    "sha256": "7b5d91e7732c8976fd4643f49dc3a277232e3bf3474f6ede28cc162aa62fa167"
   }
 }

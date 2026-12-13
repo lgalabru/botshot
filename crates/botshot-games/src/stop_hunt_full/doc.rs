@@ -104,8 +104,10 @@ impl Stage {
                 1 => "1 round won".to_string(),
                 n => format!("{n} rounds won"),
             };
-            out.push(json!({"seat_id": id, "name": self.names.get(id), "rank": rank,
-                            "value": won, "label": label, "status": status}));
+            out.push(
+                json!({"seat_id": id, "name": self.names.get(id), "rank": rank,
+                            "value": won, "label": label, "status": status}),
+            );
         }
         out
     }

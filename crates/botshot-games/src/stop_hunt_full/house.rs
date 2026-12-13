@@ -79,9 +79,15 @@ pub static HUNTERS: [(&str, &[u8]); 4] = [
 ];
 
 pub fn trader(id: &str) -> Option<&'static [u8]> {
-    TRADERS.iter().find(|(name, _)| *name == id).map(|(_, b)| *b)
+    TRADERS
+        .iter()
+        .find(|(name, _)| *name == id)
+        .map(|(_, b)| *b)
 }
 
 pub fn hunter(id: &str) -> Option<&'static [u8]> {
-    HUNTERS.iter().find(|(name, _)| *name == id).map(|(_, b)| *b)
+    HUNTERS
+        .iter()
+        .find(|(name, _)| *name == id)
+        .map(|(_, b)| *b)
 }

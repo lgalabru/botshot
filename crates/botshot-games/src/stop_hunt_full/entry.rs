@@ -384,4 +384,3 @@ pub(crate) fn check(rules: &Rules, entry: &EntryDraft, env: &Env) -> EntryCheck 
         EntryCheck::failed(summary, detail)
     }
 }
-

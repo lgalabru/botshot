@@ -486,8 +486,10 @@ impl Stage {
                     "bracket_drawn",
                     format!("{} teams drawn. {first} seeded first.", count_word(teams)),
                 )
-                .data(json!({"size": self.bracket.size, "seeds": self.bracket.seeds,
-                             "byes": byes})),
+                .data(
+                    json!({"size": self.bracket.size, "seeds": self.bracket.seeds,
+                             "byes": byes}),
+                ),
             );
         }
         ctx.record(
@@ -515,7 +517,11 @@ impl Stage {
                 (None, None) => {}
             }
         }
-        let live = self.matches.iter().filter(|m| m.status != Status::Over).count();
+        let live = self
+            .matches
+            .iter()
+            .filter(|m| m.status != Status::Over)
+            .count();
         let side = if self.side > 0 { "long" } else { "short" };
         let what = match live {
             0 => "no match to play".to_string(),
@@ -639,9 +645,12 @@ impl Stage {
         }
         let loser_id = self.seats[loser].id.clone();
         ctx.doc().event(
-            DocEventDraft::new("walkover", format!("{name}'s Trader failed to load: walkover."))
-                .seat(&loser_id)
-                .data(json!({"match": self.matches[m].number, "seat_id": loser_id,
+            DocEventDraft::new(
+                "walkover",
+                format!("{name}'s Trader failed to load: walkover."),
+            )
+            .seat(&loser_id)
+            .data(json!({"match": self.matches[m].number, "seat_id": loser_id,
                              "reason": "trader_failed_to_load"})),
         );
         self.end_match(ctx, m, winner, DecidedBy::Walkover, None);
@@ -733,8 +742,7 @@ impl Stage {
             let (data, text) = event.announce();
             self.path_last =
                 Some(json!({"kind": event.kind(), "at_ms": self.now_ms, "text": text}));
-            ctx.doc()
-                .event(DocEventDraft::new("path", text).data(data));
+            ctx.doc().event(DocEventDraft::new("path", text).data(data));
         }
         self.close_picks(ctx);
         self.auto_feature();
@@ -863,14 +871,18 @@ impl Stage {
         match kos.as_slice() {
             [] => {}
             [(x, liq)] => {
-                self.matches[m].knockouts.push((*x, liq.clone(), self.now_ms));
+                self.matches[m]
+                    .knockouts
+                    .push((*x, liq.clone(), self.now_ms));
                 let winner = if *x == 0 { b } else { a };
                 self.end_match(ctx, m, winner, DecidedBy::Knockout, Some(step));
             }
             _ => {
                 let (la, lb) = (&kos[0].1, &kos[1].1);
                 for (x, liq) in &kos {
-                    self.matches[m].knockouts.push((*x, liq.clone(), self.now_ms));
+                    self.matches[m]
+                        .knockouts
+                        .push((*x, liq.clone(), self.now_ms));
                 }
                 let ea = units_of(la.equity);
                 let ma = units_of(la.maintenance);
@@ -910,7 +922,9 @@ impl Stage {
             healths.push(json!(round3(mk.health())));
             used.push(match &mk.hunter {
                 Some(h) if notional_cap > 0.0 => {
-                    json!(round3(h.notional_units as f64 / UNITS as f64 / notional_cap))
+                    json!(round3(
+                        h.notional_units as f64 / UNITS as f64 / notional_cap
+                    ))
                 }
                 _ => json!(0.0),
             });
@@ -926,7 +940,11 @@ impl Stage {
             for fill in &outcome.fills {
                 for (who, code) in [("trader", 0), ("hunter", 1)] {
                     if let Some(side) = fill.side_of(who) {
-                        let sign = if side == botshot_exchange::Side::Buy { 1 } else { -1 };
+                        let sign = if side == botshot_exchange::Side::Buy {
+                            1
+                        } else {
+                            -1
+                        };
                         ctx.doc().append(
                             &format!("fills{number}"),
                             json!([self.now_ms, step, x, code, sign, fill.price, fill.size]),
@@ -1001,9 +1019,11 @@ impl Stage {
                     ),
                 )
                 .seat(&hunter_id)
-                .data(json!({"match": number, "market": corner_name(x), "seat_id": hunter_id,
+                .data(
+                    json!({"match": number, "market": corner_name(x), "seat_id": hunter_id,
                              "side": if side > 0 { "buy" } else { "sell" },
-                             "notional": window.round(), "steps": active})),
+                             "notional": window.round(), "steps": active}),
+                ),
             );
         }
         if !knocked {
@@ -1019,8 +1039,10 @@ impl Stage {
                         ),
                     )
                     .seat(&trader_id)
-                    .data(json!({"match": number, "market": corner_name(x), "seat_id": trader_id,
-                                 "health": round3(health), "stop": stop.map(round2)})),
+                    .data(
+                        json!({"match": number, "market": corner_name(x), "seat_id": trader_id,
+                                 "health": round3(health), "stop": stop.map(round2)}),
+                    ),
                 );
             } else if !w.danger_armed && health > DANGER_REARM {
                 w.danger_armed = true;
@@ -1041,7 +1063,8 @@ impl Stage {
                     }
                 }
                 _ => {
-                    w.defence = (health < DEFENCE_HEALTH && position > 0).then_some((step, position));
+                    w.defence =
+                        (health < DEFENCE_HEALTH && position > 0).then_some((step, position));
                 }
             }
         }
@@ -1058,8 +1081,10 @@ impl Stage {
             ctx.doc().event(
                 DocEventDraft::new("hunter_spent", text)
                     .seat(&hunter_id)
-                    .data(json!({"match": number, "market": corner_name(x), "seat_id": hunter_id,
-                                 "cause": cause.as_str(), "notional_used": used.round()})),
+                    .data(
+                        json!({"match": number, "market": corner_name(x), "seat_id": hunter_id,
+                                 "cause": cause.as_str(), "notional_used": used.round()}),
+                    ),
             );
         }
     }
@@ -1074,9 +1099,8 @@ impl Stage {
             if !mt.picks_open {
                 continue;
             }
-            let shut = mt.status == Status::Over
-                || past
-                || (bout_started && self.rules.pick_steps() == 0);
+            let shut =
+                mt.status == Status::Over || past || (bout_started && self.rules.pick_steps() == 0);
             if !shut {
                 continue;
             }
@@ -1090,7 +1114,10 @@ impl Stage {
             ctx.doc().event(
                 DocEventDraft::new(
                     "picks_closed",
-                    format!("Picks closed on match {number}: {} in the pool.", thousands(pool)),
+                    format!(
+                        "Picks closed on match {number}: {} in the pool.",
+                        thousands(pool)
+                    ),
                 )
                 .data(json!({"match": number, "pool": pool, "stakes": stakes})),
             );
@@ -1253,7 +1280,9 @@ impl Stage {
         } else {
             (eb, ea)
         };
-        let loser_name = loser.map(|l| self.seats[l].name.clone()).unwrap_or_default();
+        let loser_name = loser
+            .map(|l| self.seats[l].name.clone())
+            .unwrap_or_default();
         let text = match by {
             DecidedBy::Knockout => format!("{winner_name} knocks out {loser_name}."),
             DecidedBy::DoubleKnockout => format!(
@@ -1277,13 +1306,14 @@ impl Stage {
             ctx.doc().event(
                 DocEventDraft::new("match_ended", text)
                     .seat(&winner_id)
-                    .data(json!({"match": number, "winner": winner_id, "by": by.as_str(),
+                    .data(
+                        json!({"match": number, "winner": winner_id, "by": by.as_str(),
                                  "step": step, "equity_a": equities[0].map(credits),
-                                 "equity_b": equities[1].map(credits)})),
+                                 "equity_b": equities[1].map(credits)}),
+                    ),
             );
         }
-        self.bracket
-            .decide(self.round - 1, m, &winner_id, by);
+        self.bracket.decide(self.round - 1, m, &winner_id, by);
         self.settle_picks(ctx, m, by.refunds_picks());
     }
 
@@ -1321,12 +1351,11 @@ impl Stage {
         } else {
             format!("{} refunded on match {number}.", thousands(refunded))
         };
-        ctx.doc().event(
-            DocEventDraft::new("picks_paid", text).data(json!({
+        ctx.doc()
+            .event(DocEventDraft::new("picks_paid", text).data(json!({
                 "match": number, "pool": pool, "winners": payout.paid.len(),
                 "paid": paid, "refunded": refunded,
-            })),
-        );
+            })));
         ctx.doc().append(
             "pool",
             json!([self.now_ms, number, self.crowd.pool(self.round, number)]),
@@ -1451,13 +1480,10 @@ impl Stage {
     /// last round left them and every pick of this one is undone. The record says so.
     fn cancel(&mut self, ctx: &mut StageCtx) -> StageEnd {
         let refunds: BTreeMap<String, i64> =
-            self.crowd
-                .picks
-                .iter()
-                .fold(BTreeMap::new(), |mut acc, p| {
-                    *acc.entry(p.spectator.clone()).or_insert(0) += p.stake;
-                    acc
-                });
+            self.crowd.picks.iter().fold(BTreeMap::new(), |mut acc, p| {
+                *acc.entry(p.spectator.clone()).or_insert(0) += p.stake;
+                acc
+            });
         ctx.record(
             "hunt.crowd",
             json!({"kind": "void", "round": self.round, "refunded": refunds}),
@@ -1496,7 +1522,11 @@ impl Stage {
             ctx.doc().event(
                 DocEventDraft::new(
                     "eliminated",
-                    format!("{} is out in the {}.", s.name, self.round_label().to_lowercase()),
+                    format!(
+                        "{} is out in the {}.",
+                        s.name,
+                        self.round_label().to_lowercase()
+                    ),
                 )
                 .seat(&id)
                 .data(json!({"seat_id": id, "round": self.round, "cause": cause})),
@@ -1516,10 +1546,7 @@ impl Stage {
                 None => "The final is over.".into(),
             }
         } else {
-            format!(
-                "{} set.",
-                round_label(self.round + 1, self.rounds)
-            )
+            format!("{} set.", round_label(self.round + 1, self.rounds))
         };
         ctx.doc().event(
             DocEventDraft::new("stage_ended", text)

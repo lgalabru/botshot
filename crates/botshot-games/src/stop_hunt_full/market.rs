@@ -287,9 +287,8 @@ pub fn draw_path(seed: u64, steps: u64, strength: f64) -> Vec<PathEvent> {
 
 /// The steps a thin window covers, for the document.
 pub fn thin_at(path: &[PathEvent], step: u64) -> bool {
-    path.iter().any(|e| {
-        matches!(e, PathEvent::Thin { step: at } if *at <= step && step < at + THIN_STEPS)
-    })
+    path.iter()
+        .any(|e| matches!(e, PathEvent::Thin { step: at } if *at <= step && step < at + THIN_STEPS))
 }
 
 /// The touch: best prices and the size resting at each.
@@ -372,9 +371,20 @@ pub struct Fill {
 
 impl Fill {
     pub fn to_json(&self) -> Value {
-        json!([self.step, self.seq, self.taker, self.maker,
-               if self.taker_side == Side::Buy { "buy" } else { "sell" },
-               self.price, self.size, self.liquidation])
+        json!([
+            self.step,
+            self.seq,
+            self.taker,
+            self.maker,
+            if self.taker_side == Side::Buy {
+                "buy"
+            } else {
+                "sell"
+            },
+            self.price,
+            self.size,
+            self.liquidation
+        ])
     }
 
     /// The side `who` traded on, if it was in the fill.
@@ -459,7 +469,9 @@ impl Market {
             ..NoiseConfig::default()
         };
         cfg.mark_weight = MARK_WEIGHT;
-        let market = ex.add_market(cfg).expect("the market configuration is valid");
+        let market = ex
+            .add_market(cfg)
+            .expect("the market configuration is valid");
         let trader = ex
             .open_account(AccountConfig::new(rules.start_equity as f64))
             .expect("the Trader's account opens");
@@ -1251,7 +1263,11 @@ pub fn trader_order_for(
     let bid = bid.unwrap_or(mark);
     let ask = ask.unwrap_or(mark);
     if gap > 0 {
-        Some((Side::Buy, buy_price(bid + urgency * (ask * 1.003 - bid)), gap))
+        Some((
+            Side::Buy,
+            buy_price(bid + urgency * (ask * 1.003 - bid)),
+            gap,
+        ))
     } else {
         Some((
             Side::Sell,

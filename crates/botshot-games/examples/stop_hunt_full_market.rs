@@ -8,12 +8,13 @@
 //!
 //! Both play one market of a match on the `show` settings, exactly as a round does: the path,
 //! the opening, both order rules, the bleed and the keeper. Overrides for tuning:
-//! `--depth`, `--refill`, `--notional`, `--strength`.
+//! `--depth`, `--refill`, `--notional`, `--strength`, `--bleed`.
 //!
 //! `dump` writes `observations.bin`: little-endian float32 rows of the Trader's 24 observation
 //! values, the Hunter's 32, then the next 20 one-step returns of the mark in percent, per step of
-//! `holder` (it keeps its opening position) against `idle` (it never trades). `sweep` plays every house Trader in `<dir>/traders`
-//! against every house Hunter in `<dir>/hunters` for one bout per seed and prints, per pair,
+//! `holder` (it keeps its opening position) against `idle` (it never trades). `sweep` plays
+//! every house Trader in `<dir>/traders` against every house Hunter in `<dir>/hunters` for one
+//! bout per seed and prints, per pair,
 //! the share of bouts that end in a knockout, the mean knockout step and the mean final equity,
 //! then the checks the page asks of the table.
 //!
@@ -63,6 +64,9 @@ fn main() {
     if let Some(v) = number("--strength") {
         rules.world.path_strength = v;
     }
+    if let Some(v) = number("--bleed") {
+        rules.world.bleed_bps = v;
+    }
     match mode.as_str() {
         "dump" => {
             let out = PathBuf::from(flag("--out").unwrap_or_else(|| usage()));
@@ -72,34 +76,9 @@ fn main() {
             let dir = PathBuf::from(flag("--house").unwrap_or_else(|| usage()));
             sweep(&rules, &dir, &seeds);
         }
-        "probe" => probe(&rules, &seeds),
         _ => usage(),
     }
 }
-
-// PROBE-START
-fn probe(rules: &Rules, seeds: &[u64]) {
-    let push_from: u64 = std::env::var("FROM").ok().and_then(|v| v.parse().ok()).unwrap_or(100);
-    let n: u64 = std::env::var("N").ok().and_then(|v| v.parse().ok()).unwrap_or(5);
-    let push: f64 = std::env::var("PUSH").ok().and_then(|v| v.parse().ok()).unwrap_or(1.0);
-    let urg: f64 = std::env::var("URG").ok().and_then(|v| v.parse().ok()).unwrap_or(1.0);
-    for &seed in seeds {
-        let (mut m, _) = market_for(rules, seed, "sweep", true);
-        let d = -(m.side as f64);
-        for step in 1..=push_from + n + 30 {
-            let on = step >= push_from && step < push_from + n;
-            m.set_hunter_action(Some((if on { d * push } else { 0.0 }, urg)), step);
-            m.play(step);
-            if step + 3 >= push_from {
-                let t = m.touch();
-                let h = m.hunter.as_ref().unwrap();
-                println!("seed {seed} step {step} fair {:.2} mark {:.2} mid {:?} bid {:?} ask {:?} bsz {} asz {} hpos {} used {:.0} stop {:?}",
-                    m.fair(), m.mark(), m.mid().map(|x| (x*100.0).round()/100.0), t.bid, t.ask, t.bid_size, t.ask_size, m.position(h.account), h.notional_units as f64/1e8, m.stop().map(|x| (x*100.0).round()/100.0));
-            }
-        }
-    }
-}
-// PROBE-END
 
 fn usage() -> ! {
     eprintln!(
@@ -150,11 +129,7 @@ fn market_for(rules: &Rules, seed: u64, purpose: &str, with_hunter: bool) -> (Ma
         -1
     };
     let steps = rules.bout_steps();
-    let path = market::draw_path(
-        path_seed,
-        steps + AHEAD as u64,
-        rules.world.path_strength,
-    );
+    let path = market::draw_path(path_seed, steps + AHEAD as u64, rules.world.path_strength);
     (
         Market::new(path_seed, &rules.world, side, &path, with_hunter),
         steps,
@@ -186,7 +161,11 @@ fn dump(rules: &Rules, seeds: &[u64], out: &Path) {
         }
         for t in 0..observed.len().saturating_sub(AHEAD) {
             let (trader, hunter) = &observed[t];
-            for v in trader.iter().chain(hunter.iter()).chain(&returns[t..t + AHEAD]) {
+            for v in trader
+                .iter()
+                .chain(hunter.iter())
+                .chain(&returns[t..t + AHEAD])
+            {
                 file.write_all(&v.to_le_bytes()).expect("write");
             }
             rows += 1;
@@ -302,7 +281,10 @@ fn sweep(rules: &Rules, dir: &Path, seeds: &[u64]) {
             let mean_step = if steps.is_empty() {
                 "–".to_string()
             } else {
-                format!("{:.0}", steps.iter().sum::<u64>() as f64 / steps.len() as f64)
+                format!(
+                    "{:.0}",
+                    steps.iter().sum::<u64>() as f64 / steps.len() as f64
+                )
             };
             let equity = b.iter().map(|x| x.equity).sum::<f64>() / b.len() as f64;
             print!(" {:.2} · {mean_step} · {equity:.0} |", ko(trader, hunter));
@@ -348,8 +330,14 @@ fn sweep(rules: &Rules, dir: &Path, seeds: &[u64]) {
     );
     for hunter in ["burst", "grind", "sniper"] {
         let (h, d) = (ko("holder", hunter), ko("defender", hunter));
-        check(h >= 0.3, format!("(3) {hunter} knocks out holder in {h:.2}, at least 0.3"));
-        check(d <= 0.5, format!("(3) {hunter} knocks out defender in {d:.2}, at most 0.5"));
+        check(
+            h >= 0.3,
+            format!("(3) {hunter} knocks out holder in {h:.2}, at least 0.3"),
+        );
+        check(
+            d <= 0.5,
+            format!("(3) {hunter} knocks out defender in {d:.2}, at most 0.5"),
+        );
         check(
             h - d >= 0.25,
             format!(
@@ -366,7 +354,6 @@ fn sweep(rules: &Rules, dir: &Path, seeds: &[u64]) {
         .filter(|(s, d)| s.ko_step.is_none() && d.ko_step.is_none())
         .map(|(s, d)| (s.equity, d.equity))
         .collect();
-    if std::env::var("SHOW4").is_ok() { for (x, y) in &calm { println!("  sitter {x:.0} defender {y:.0}"); } }
     let below = calm.iter().filter(|(s, d)| s < d).count() as f64 / calm.len().max(1) as f64;
     check(
         below >= 0.75,
@@ -375,5 +362,12 @@ fn sweep(rules: &Rules, dir: &Path, seeds: &[u64]) {
             calm.len()
         ),
     );
-    println!("\n{}", if all_ok { "ALL CHECKS PASS" } else { "SOME CHECKS FAIL" });
+    println!(
+        "\n{}",
+        if all_ok {
+            "ALL CHECKS PASS"
+        } else {
+            "SOME CHECKS FAIL"
+        }
+    );
 }
