@@ -158,6 +158,11 @@ fn solve(mut a: Vec<f64>, b: &[f64], d: usize, lambda: f64) -> Option<Vec<f64>> 
 /// A weighted ridge readout on features `h` (one row each), intercept unpenalised:
 /// `(coefficients, intercept)`. λ = 10⁻³ × rows.
 pub fn ridge(h: &[Vec<f64>], y: &[f64], w: &[f64]) -> (Vec<f64>, f64) {
+    ridge_with(h, y, w, 1e-3)
+}
+
+/// [`ridge`] with λ = `per_row` × rows.
+pub fn ridge_with(h: &[Vec<f64>], y: &[f64], w: &[f64], per_row: f64) -> (Vec<f64>, f64) {
     let d = h.first().map_or(0, Vec::len);
     let total: f64 = w.iter().sum::<f64>().max(1e-12);
     let mut hm = vec![0.0; d];
@@ -194,7 +199,7 @@ pub fn ridge(h: &[Vec<f64>], y: &[f64], w: &[f64]) -> (Vec<f64>, f64) {
             a[j * d + i] = a[i * d + j];
         }
     }
-    let lambda = 1e-3 * h.len() as f64;
+    let lambda = per_row * h.len() as f64;
     let beta = solve(a, &b, d, lambda).unwrap_or_else(|| vec![0.0; d]);
     let intercept = ym - beta.iter().zip(&hm).map(|(b, m)| b * m).sum::<f64>();
     (beta, intercept)
@@ -343,7 +348,7 @@ pub fn adapt(data: &Table, tape: &Table, width: usize, seed: u64) -> Vec<Dense> 
     };
     let h: Vec<Vec<f64>> = data.x.iter().map(features).collect();
     let (beta, intercept) = ridge(&h, &data.y, &data.w);
-    let linear = linear_units(width).len();
+    let linear = std::env::var("SI_ADAPT_UNITS").ok().and_then(|v| v.parse::<usize>().ok()).unwrap_or(22).min(linear_units(width).len());
     let mut lin_h = Vec::with_capacity(tape.x.len());
     let mut residual = Vec::with_capacity(tape.x.len());
     for (x, y) in tape.x.iter().zip(&tape.y) {
@@ -352,7 +357,8 @@ pub fn adapt(data: &Table, tape: &Table, width: usize, seed: u64) -> Vec<Dense> 
         residual.push(y - p);
         lin_h.push(f[..linear].to_vec());
     }
-    let (delta, shift) = ridge(&lin_h, &residual, &tape.w);
+    let per_row: f64 = std::env::var("SI_ADAPT_LAMBDA").ok().and_then(|v| v.parse().ok()).unwrap_or(1e-3);
+    let (delta, shift) = ridge_with(&lin_h, &residual, &tape.w, per_row);
     let mut beta = beta;
     for (b, d) in beta.iter_mut().zip(&delta) {
         *b += d;

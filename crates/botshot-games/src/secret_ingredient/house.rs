@@ -29,8 +29,9 @@ pub const RETRAIN_WEIGHT: f64 = 5.0;
 /// the tape so far, its last quarter weighted five times.
 pub fn retrain(data: &Table, tape: &[Row], width: usize) -> Vec<Dense> {
     let rows: Vec<Row> = tape.iter().map(|r| Row { episode: 0, ..*r }).collect();
-    let tail = (rows.len() as f64 * RETRAIN_TAIL) as usize;
-    let tape_table = learn::table(&rows, Some((tail, RETRAIN_WEIGHT)));
+    let env = |k: &str| std::env::var(k).ok().and_then(|v| v.parse::<f64>().ok());
+    let tail = env("SI_TAIL_ROWS").map_or((rows.len() as f64 * RETRAIN_TAIL) as usize, |r| r as usize);
+    let tape_table = learn::table(&rows, Some((tail, env("SI_TAIL_W").unwrap_or(RETRAIN_WEIGHT))));
     learn::adapt(data, &tape_table, width, FORAGER_SEED)
 }
 

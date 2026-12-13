@@ -247,7 +247,7 @@ impl Ingredient {
                 },
                 _ => Structure::Storm {
                     feed: take(&mut free),
-                    m: rng.range(STORM_M.0, STORM_M.1),
+                    m: rng.range(STORM_M.0, std::env::var("SI_STORM").ok().and_then(|v| v.parse::<f64>().ok()).unwrap_or(STORM_M.1)),
                 },
             });
         }
@@ -259,8 +259,9 @@ impl Ingredient {
             })
             .collect();
         let twist = twist.then(|| {
+            let env = |k: &str, d: f64| std::env::var(k).ok().and_then(|v| v.parse::<f64>().ok()).unwrap_or(d);
             let step =
-                ((rng.range(TWIST_AT.0, TWIST_AT.1) * service_steps as f64).round() as u64).max(1);
+                ((rng.range(env("SI_TW_LO", TWIST_AT.0), env("SI_TW_HI", TWIST_AT.1)) * service_steps as f64).round() as u64).max(1);
             let strongest = structures
                 .iter()
                 .enumerate()
@@ -453,8 +454,9 @@ impl<'a> Path<'a> {
         if let (true, Some(twist)) = (self.twisted(), &self.ingredient.twist) {
             match twist.kind {
                 TwistKind::Flip => {
-                    if let Structure::Lead { sign, .. } = &mut out[0].1 {
+                    if let Structure::Lead { sign, a, .. } = &mut out[0].1 {
                         *sign = -*sign;
+                        *a *= std::env::var("SI_FLIP").ok().and_then(|v| v.parse::<f64>().ok()).unwrap_or(1.0);
                     }
                 }
                 TwistKind::Move => {

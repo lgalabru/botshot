@@ -1254,10 +1254,12 @@ fn twenty_demo_matches() {
     let mut rhos = Vec::new();
     let (mut after_stops, mut after_paid, mut before_stops, mut before_cost) = (0, 0, 0, 0);
     let (mut idle_wins, mut dark_ok, mut dark_cases) = (0, 0, 0);
+    let (mut winner_up, mut lead_moved, mut old_last) = (0, 0, 0);
+    let mut spreads = Vec::new();
     println!(
-        "| seed | drawn | twist | val at the buzzer | profit at the twist | profit at the end | sous-chef stop | winner |"
+        "| seed | drawn | twist | val at the buzzer | profit at the twist | profit at the end | sous-chef stop | winner | lead changes in training |"
     );
-    println!("| --- | --- | --- | --- | --- | --- | --- | --- |");
+    println!("| --- | --- | --- | --- | --- | --- | --- | --- | --- |");
     for seed in 1..=20u64 {
         let run = with_houses(game("demo", seed))
             .seat("Empty kitchen", EntryDraft::text("nothing to serve"))
@@ -1343,6 +1345,32 @@ fn twenty_demo_matches() {
         };
         let winner = run.standings.iter().find(|st| st.rank == Some(1)).unwrap();
         let wrow = row(s, &winner.seat_id);
+        if wrow.score > 0.0 {
+            winner_up += 1;
+        }
+        let trading: Vec<f64> = final_profit[..5].to_vec();
+        spreads.push(
+            trading.iter().cloned().fold(f64::MIN, f64::max)
+                - trading.iter().cloned().fold(f64::MAX, f64::min),
+        );
+        // The board in training: who led after each tasting, and last year's recipe at the buzzer.
+        let leaders: Vec<String> = s
+            .events(&Viewer::Public)
+            .into_iter()
+            .filter(|e| e.kind == "tasting")
+            .map(|e| e.data["leader"].as_str().unwrap_or("").to_string())
+            .collect();
+        let changes = leaders.windows(2).filter(|w| w[0] != w[1]).count();
+        if changes > 0 {
+            lead_moved += 1;
+        }
+        let old = val("s4");
+        if ["s1", "s2", "s3", "s5"]
+            .iter()
+            .all(|id| matches!((val(id), old), (Some(v), Some(o)) if v > o))
+        {
+            old_last += 1;
+        }
         if wrow.detail["volume"].as_i64().unwrap_or(0) == 0 {
             idle_wins += 1;
         }
@@ -1378,12 +1406,13 @@ fn twenty_demo_matches() {
             .map(|id| val(id).map_or("—".into(), |v| format!("{v:+.0}")))
             .collect();
         println!(
-            "| {seed} | {} | {twist_kind}@{twist} | {} | {} | {} | {stop_text} | {} |",
+            "| {seed} | {} | {twist_kind}@{twist} | {} | {} | {} | {stop_text} | {} {:+.0} | {changes} |",
             kinds.join("+"),
             vals.join(" "),
             fmt(&at_twist),
             fmt(&final_profit),
             winner.seat_id,
+            wrow.score,
         );
         let _ = rho;
     }
@@ -1401,6 +1430,15 @@ fn twenty_demo_matches() {
     );
     println!(
         "winners that never traded: {idle_wins}; trading seats in profit ranked above the dark seat: {dark_ok} of {dark_cases}"
+    );
+    spreads.sort_by(f64::total_cmp);
+    println!(
+        "winners in profit: {winner_up} of 20; spread between the first and last kitchen: median {:.0}, least {:.0}",
+        spreads[spreads.len() / 2],
+        spreads[0]
+    );
+    println!(
+        "the lead changed hands in training in {lead_moved} of 20; last year's recipe below every trained seat at the buzzer in {old_last} of 20"
     );
     assert!(winners.len() > 1, "the winner varies");
     // Sitting out can win only a match every kitchen lost money in; the

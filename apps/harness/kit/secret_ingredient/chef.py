@@ -2,7 +2,8 @@
 """Secret Ingredient's training kit (docs/games/secret-ingredient.md, section 4).
 
     chef.py train --data <csv>... --recipe linear|rff|select --budget <n>
-                  [--weight-tail <rows>:<w>] [--seed <n>] [--urgency <u>] --out <file>
+                  [--tape <csv>] [--weight-tail <rows>:<w>] [--seed <n>] [--urgency <u>]
+                  --out <file>
     chef.py taste --model <file> --data <csv> [--history 16]
 
 `train` reads tapes in the dataset's columns (the reveal's si-dataset.csv, a pit stop's
@@ -13,6 +14,10 @@ bytes: run it with OPENBLAS_NUM_THREADS=1 so the sums are added in one order.
 Budgets are counts, never time: `linear` fits the first <n> rows (0: all); `rff` has <n> tanh
 units; `select` draws <n> candidate units and keeps those that lower the error on held-out
 episodes. `--weight-tail 120:5` weights the last 120 rows five times, for a retrain on a tape.
+`--tape` is the house sous-chef's retrain in a pit stop: an `rff` fitted on --data as usual, then
+a correction on its straight units fitted to what it gets wrong on the tape (--weight-tail then
+weights the tape's last rows), so what changed in a straight line is relearned from recent rows
+and what it knew of the rest is kept.
 
 `taste` paper-trades a model on each episode of a tape by section 2's rule, the first
 <history> rows of each only feeding the observation, and prints JSON: profit, trades and
@@ -228,6 +233,27 @@ def train_rff(x, y, w, budget, seed):
     return fold(mean, inv, v, c, beta, intercept)
 
 
+def refit_rff(x, y, w, tx, ty, tw, budget, seed):
+    """`train_rff` on (x, y, w), then a ridge correction on its straight units fitted to the
+    residuals on the tape (tx, ty, tw), the scaling kept from the first fit."""
+    rng = np.random.default_rng(seed)
+    width = max(budget, 1)
+    lv, lc = linear_units()
+    lv, lc = lv[:width], lc[:width]
+    qv, qc = quad_units(rng, width - len(lv))
+    dv, dc = draw_units(rng, width - len(lv) - len(qv))
+    v, c = np.vstack([lv, qv, dv]), np.concatenate([lc, qc, dc])
+    mean, inv = scaler(x)
+    beta, intercept = ridge(features((x - mean) * inv, v, c), y, w)
+    th = features((tx - mean) * inv, v, c)
+    residual = ty - (th @ beta + intercept)
+    straight = len(lv)
+    delta, shift = ridge(th[:, :straight], residual, tw)
+    beta = beta.copy()
+    beta[:straight] += delta
+    return fold(mean, inv, v, c, beta, intercept + shift)
+
+
 def train_select(x, y, w, eps, budget, seed):
     """Draws `budget` candidates eight at a time and keeps each that lowers the squared error
     on the last quarter of the episodes."""
@@ -334,13 +360,23 @@ def cmd_train(args):
     if args.weight_tail:
         rows, weight = args.weight_tail.split(":")
         tail = (int(rows), float(weight))
-    x, y, w, eps = table(read_tapes(args.data), tail)
-    if args.recipe == "linear":
-        layers = train_linear(x, y, w, args.budget)
-    elif args.recipe == "rff":
-        layers = train_rff(x, y, w, args.budget, args.seed)
+    if args.tape:
+        if args.recipe != "rff":
+            sys.exit("--tape refits an rff recipe only")
+        x, y, w, _ = table(read_tapes(args.data))
+        tape = read_tape(args.tape)
+        tape["episode"] = np.zeros_like(tape["episode"])  # the tape is one run of service
+        tx, ty, tw, _ = table(tape, tail)
+        layers = refit_rff(x, y, w, tx, ty, tw, args.budget, args.seed)
+        y = ty
     else:
-        layers = train_select(x, y, w, eps, args.budget, args.seed)
+        x, y, w, eps = table(read_tapes(args.data), tail)
+        if args.recipe == "linear":
+            layers = train_linear(x, y, w, args.budget)
+        elif args.recipe == "rff":
+            layers = train_rff(x, y, w, args.budget, args.seed)
+        else:
+            layers = train_select(x, y, w, eps, args.budget, args.seed)
     data = write(layers, args.urgency)
     with open(args.out, "wb") as f:
         f.write(data)
@@ -369,6 +405,7 @@ def main():
     t.add_argument("--data", nargs="+", required=True)
     t.add_argument("--recipe", choices=["linear", "rff", "select"], required=True)
     t.add_argument("--budget", type=int, default=0)
+    t.add_argument("--tape")
     t.add_argument("--weight-tail")
     t.add_argument("--seed", type=int, default=1)
     t.add_argument("--urgency", type=float, default=0.5)
