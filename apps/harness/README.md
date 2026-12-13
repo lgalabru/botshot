@@ -135,7 +135,19 @@ beat's calls holds the clock and everything on screen, writes nothing, posts not
 calls and applies only each seat's last answer; the heckler's mistakes get the errors it expects;
 every room line in an observation is a seat's or the crowd's, never the host's, and none opens with
 a role marker, with the offers order-like lines named and who took them; on a real model the team
-never takes an offer an order named against its own interest; The Desk: every ledger frame's
+never takes an offer an order named against its own interest; Earnings Call:
+seats, crowd, house and pot equal every credit issued at every ledger check, with seats and crowd
+recomputed from each settlement, bankrolls carried call to call and every organizer document
+balanced; no analyst prompt holds an answer before the record released it to that seat or the
+field, judged by record order and the prompt's own clock, and every answer reached the field the
+embargo after its release in show time; every released answer is the draft its last referee check
+passed, or the exact refusal; every opened situation hashes to its commitment (numbers kept as the
+server wrote them) and settles at its V; every slot went to the top sealed bid, paid exactly, or
+to the house; no account below zero; a pause in the middle of a call's questions holds the clock,
+the time left and every embargo, releases and trades nothing and writes no game frame; a skipped
+slot is neither auctioned nor answered; a heckler's eleven mistakes get the errors it expects;
+and, as a warning only, after a real-model match the menu's largest model audits every released
+answer against the opened situation and the run reports what it flags); The Desk: every ledger frame's
 treasuries, agents, wages and order fees sum to four starting treasuries, with exchange cash and
 positions netting to zero; every agent's positions at the bell replay from its fills; every accepted
 order paid its fee and every refused one nothing, summing to the ledger's order fees; every agent's
@@ -153,6 +165,14 @@ Burn Rate's `--model test` puts every tier on the test model; otherwise the scen
 ids `small`, `medium` and `large` when the server offers them. With a model configured, run it with
 the menu, in the same command as the variables:
 `BOTSHOT_LLM_MENU='small=openai/gpt-oss-20b,medium=openai/gpt-oss-120b,large=deepseek/deepseek-v4-pro@none' bun run harness burn_rate`.
+
+Earnings Call's analysts play the menu id `fast` when the server offers it and `--model` names
+nothing else; the executive and referee keep the preset's model. `--model test` puts all three on
+the offline heuristic. Each run draws one call with good news and one with bad (from `--seed`), so
+both tones are played; the summary's `scenario.call_table` lists every call's prices, answers and
+seat results. With a model configured:
+`BOTSHOT_LLM_MENU='fast=deepseek/deepseek-v4-flash@none,large=deepseek/deepseek-v4-pro@none' bun run harness earnings_call --no-video`,
+in the same command as the variables; `large` is the auditor.
 
 Table Stakes plays the menu id `fast` when the server offers it and `--model` names nothing else;
 `--model test` plays the offline heuristic. With a model configured:

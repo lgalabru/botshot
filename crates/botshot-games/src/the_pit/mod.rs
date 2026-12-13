@@ -62,6 +62,7 @@ impl Game for ThePit {
                 start_balance: Some(500.0),
             }),
             house: entry::house_options(),
+            retired: false,
         }
     }
 

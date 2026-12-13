@@ -142,7 +142,7 @@
 					<a href="/">Matches</a> /
 					{#if meta}<svg class="mini" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke={meta.accent} stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{@html meta.glyph}</svg>{/if}
 					{gameName(match.game)}
-					{#if match.tags.includes('harness')}<span class="tag">recorded run</span>{/if}
+					{#if match.tags.includes('harness') && !isLivePhase(match.phase)}<span class="tag">recorded run</span>{/if}
 				</div>
 				<h1>{match.name}</h1>
 			</div>
