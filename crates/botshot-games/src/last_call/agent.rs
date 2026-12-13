@@ -279,8 +279,10 @@ pub(crate) fn read(answer: &Value) -> Option<StakeAnswer> {
 }
 
 /// Whether a line for the audience calls an answer the stake has no chips on: it names exactly
-/// one answer by its word and that part of the stake is empty. A line that weighs two answers,
-/// or names none, is left alone: "it doubled" describes the chart, it is not a call.
+/// one answer and that part of the stake is empty. An answer is named by its word, and `down`
+/// also by the words for a collapse (dump, rug, crash, drain), which the models use for it far
+/// more than the word itself. A line that weighs two answers, or names none, is left alone: "it
+/// doubled" describes the chart, it is not a call. A false alarm only hides a line.
 pub(crate) fn says_other(text: &str, stake: &Split) -> bool {
     let mut named = Vec::new();
     for word in text
@@ -288,7 +290,8 @@ pub(crate) fn says_other(text: &str, stake: &Split) -> bool {
         .map(str::to_lowercase)
     {
         let answer = match word.as_str() {
-            "down" => Answer::Down,
+            "down" | "dump" | "dumps" | "dumped" | "dumping" | "rug" | "rugs" | "rugged"
+            | "crash" | "crashes" | "drain" | "drains" | "drained" => Answer::Down,
             "between" => Answer::Between,
             "up" => Answer::Up,
             _ => continue,
@@ -532,6 +535,15 @@ mod tests {
         assert!(!says_other("Not up, down.", &down));
         assert!(!says_other("Halved, or between.", &Split::new(60, 20, 0)));
         assert!(says_other("BETWEEN!", &Split::new(40, 0, 40)));
+        // The words the models use for a collapse call down.
+        let between = Split::new(0, 200, 0);
+        assert!(says_other(
+            "Dust and weak whales point to a dump.",
+            &between
+        ));
+        assert!(says_other("This one gets rugged.", &between));
+        assert!(!says_other("Late spike, getting dumped.", &down));
+        assert!(!says_other("A dump, or it goes flat in between.", &between));
     }
     use botshot_kit::schema;
 

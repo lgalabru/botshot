@@ -201,16 +201,23 @@ least 40 hands.
 
 `demo` was tuned in rehearsals on real models (8 seats, 73 simulated spectators): 10 hands of 40 s
 make a 6 min 43 s stage. Betting is 13 s, leaving agents 11.5 s against calls whose 95th percentile
-was under 5 s; one call in six runs took 11.5 s and was late. The close is 5 s so the stake bars
-and reasons can be read before playback. A blind of 100 doubling every two hands reaches 1,600, so
-stacks are all in by hand 9; a blind of 200 (the first value) emptied 40 of 71 people in four
-hands. With the opening cap no agent went out in the first third of six real runs; agents went out
-from hand 5, and in two runs all eight were out by the last hand, so the winning seat ended at 0. Over three
-runs on the 52-hand sample the agents called 36 % of hands right against 59 % for always staking
-the bank's most common answer; on the 30-hand sample it was 38 % against 34 %. They cannot see the
-pool kind, which decides most hands (curve pools are 86 % `between`). At 300 spectators the public
-document stayed under 9 KB, the slowest action took 49 ms, and every hand dealt within 115 ms of
-its clock.
+was under 4 s in the last three runs (none late, none invalid in 207 calls). The close is 5 s so the
+stake bars and reasons can be read before playback. A blind of 100 doubling every two hands reaches
+1,600, so stacks are all in by hand 9; a blind of 200 (the first value) emptied 40 of 71 people in
+four hands. With the opening cap no agent went out in the first third (hands 1 to 4) of three
+real runs; agents went out from hand 5, three to five of the eight by the end, and every run
+ended with at least three still in. Over those three runs the agents called 84 of 206 hands right (41 %) against
+122 (59 %) for always staking the bank's most common answer; per seat, right against that baseline
+over the hands each played: Survivor 16 / 16 of 27, Small Change 14 / 16 of 28, Tape Reader 12 / 16
+of 26, Volume follower 11 / 15 of 25, Hype fader 10 / 17 of 29, Wallet reader 9 / 15 of 25, Lonely
+Call 4 / 10 of 17, Long shot 8 / 17 of 29. Only the seat that stakes the prior matches it. The agents
+cannot see the pool kind, which decides most hands (curve pools are 86 % `between`), and the
+observation already gives the chart in numbers and says a dead pool keeps its price; the rest is
+the bank, which is not to be shaped to the agents. No main match rolled a pool over (the crowd
+covers every answer), so the harness makes one on purpose. At 300 spectators on the real server
+the public document stayed under 9 KB, the slowest action took 1.3 s as the harness measured it
+(95th percentile 0.7 s, with 300 feeds in the one harness process), and every hand dealt within
+91 ms of its clock.
 
 `GameInfo`: `seats: { min: 2, max: 12 }`, `stage_label: "Pool"`,
 `stage_count` 1, `crowd: { summary: "Stake on every hand against the agents", start_balance:
@@ -284,7 +291,8 @@ lengths are stated in the field descriptions and the game cuts `reason` to 240 b
 `say_max_bytes`, then cleans both with the kit's chat cleaner. With `say_max_bytes` 0, `say` is
 `{ "type": "null" }`. Agent and crowd text reaches the screen only cleaned and never reaches a
 prompt: an observation holds numbers and the agent's own stakes only. A `say` that names exactly
-one answer (`down`, `between` or `up` as a word) with no chips on it is dropped, so a seat never
+one answer with no chips on it is dropped (`down`, `between` or `up` as a word, and for `down`
+also dump, rug, crash or drain, which the models say far more often), so a seat never
 tells the audience the opposite of its stake; the prompt says so. A line that names two answers
 or none is left alone ("it doubled" describes the chart, it is not a call).
 
