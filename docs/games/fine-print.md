@@ -250,8 +250,8 @@ word for a seeded phrase of the stance's style (`data/fine_print_shared/phrases.
 `OfflineModels`, 12 seeds. The momentum seat's prompt is "Follow the trend: ride a breakout with full size and hold it
 while it runs."; the drift seats' prompts hold no style word. A seat's figure is its mean heat score over the match.
 B and C are shares of the solo return (A, or A′ with the deep book); a share above 1 on a seed where A lost means the
-loss grew. The test counts a seed when both seats of B are at most 0.75 × A, which for a loss means at least a quarter
-worse, and needs 9 of 12; it needs the median share in C within 0.9–1.1.
+loss grew. The test counts a seed when both seats of B are at most 0.75 × A where A gained, or lost at least 1.25 × A
+where A lost, and needs 9 of 12; it needs the median share in C within 0.9–1.1.
 
 | Seed | A: alone | B: twin shares | A′: alone, `book_depth` × 100 | C: twin shares, × 100 |
 | --- | --- | --- | --- | --- |
@@ -268,13 +268,36 @@ worse, and needs 9 of 12; it needs the median share in C within 0.9–1.1.
 | 11 | +2.38% | 0.19 / 0.29 | +3.27% | 0.98 / 1.12 |
 | 12 | −0.73% | 3.55 / 1.89 | +1.32% | 0.97 / 1.27 |
 
-Mean A +1.04% a heat; B holds on 11 of 12 seeds (10 of 12 counting shares alone); median C 0.98. A′ − A, about two
+Mean A +1.04% a heat; B holds on 11 of 12 seeds (9 where A gained, and both where A lost); median C 0.98. A′ − A, about two
 points a heat, is what one seat's three copies pay the book on their own. **Tuning:** the first `demo` (20 s turns,
 30 s segments, depth 3,000) made momentum lose even alone (mean A −4.9%), since a 5-turn lookback spanned three
 segments and three copies moved a thin book against themselves. 10 s turns, 60 s segments and depth 7,000 with refill
 0.05 were the shallowest book where one seat makes money and two do not; `show` takes the same depth.
 
-REAL_MODEL_IMPACT
+**On the real model** (`fast`, `demo`, over HTTP). A match's market seed is drawn by the server, so each run below
+trades a different market; a heat's score swings by ten points with its regimes.
+
+| Field | Runs | Momentum seat(s), mean heat score per run | Mean | Slippage, bps |
+| --- | --- | --- | --- | --- |
+| A. Momentum alone, with the Maker, the Fader, two drift seats | 4 | +4.03%, +1.42%, −3.66%, +2.05% | +0.96% | 44 |
+| B. A plus a twin on the same prompt | 4 | +2.64 / +1.04%, −2.92 / −3.40%, +3.20 / +3.04%, −1.23 / −3.51% | −0.14% | 47 |
+| D. The rehearsal field with the Copycat (leader's heats 2–3) | 3 | +0.92 / −0.31%, −3.38 / +0.83%, −2.37 / −0.26% | −0.76% | leader 9.8, field 10.8 |
+| E. The same field without it | 1 | +0.16 / +2.19% | +1.18% | — |
+
+The twins' mean is below the solo seat's and their slippage a little higher, which is the direction the offline table
+shows, but four runs a side on different markets cannot separate it from the market: this is not a confirmation. Two
+seats on one prompt do act as one: in the same heat they scored +12.5% and +14.2%, +11.7% and +12.8%, −6.5% and −7.1%.
+The real model takes bigger positions than the offline one (|target| about 0.9, mostly `aggressive`), so a lone seat
+already pays about 44 bps a fill and a twin adds little on top. In D the Copycat's copy beat its leader in five heats of
+six (+5.41% against +0.92%, +1.46% against −3.38%), and the leader paid more slippage than the field in three of six.
+
+**Prompts matter on the real model.** Across three rehearsals, per heat: The Maker quoted in 97–100% of answers with
+|target| ≤ 0.08; The Fader quoted in 17–83%, mostly `passive`; Trend Rider never quoted and held |target| 0.1–0.5; the
+crowd seat, whose lines spectators kept setting to "Be aggressive" and the like, answered `aggressive` in 24–36 of 36. A rewrite changes
+the next heat: the rehearsal team went from a small trend prompt (heat 1: no quotes, `normal`, |target| 0.36) to a
+maker's (heat 2: quotes in 97–100%, target 0) to an aggressive fade (heat 3: no quotes, `aggressive` in 9–29 of 36).
+When the Copycat took The Maker's prompt it traded like The Maker (quotes 100%, target 0, `passive`); when Trend Rider's
+own rewrite turned it into a small fader, its |target| fell from 0.49 to 0.19 and its urgency to `passive`.
 
 ## 6. Actions
 
@@ -480,6 +503,8 @@ and `ctx.redact` with the public replay route applying it. `chat::defang` was al
 - *Answers.* The raw text of every answer goes to `fp.raw` for its seat and the organizer; `fp.turn.order` records the
   apply order, so the shuffle can be checked.
 - *An organizer's `post_prompt`* posts `by: 'organizer'`.
+- *Usage.* `summary.usage` counts every call asked, including one given up on before it came back (no tokens), so
+  its call count equals `summary.calls` and the record.
 
 **Open questions**, default first: (1) crowd lines live mid-heat after the hold, or only at heat starts; (2) one book
 for all copies, or one per copy number so a team's copies never meet; (3) points by rank, or summed returns; (4) the pot
