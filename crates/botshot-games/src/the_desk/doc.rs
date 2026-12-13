@@ -8,7 +8,7 @@ use super::bots::Role;
 use super::desk::{GoneWhy, LETTERS, Status};
 use super::money::{credits, round_to};
 use super::settings::Rules;
-use super::stage::Table;
+use super::stage::{Head, LastCall, Table, Usage};
 use super::world::{SPECS, World, pair_legs, pair_of};
 
 /// The one-second deviation above which a market looks volatile, before × √tempo: between a
@@ -234,9 +234,21 @@ pub(crate) fn mine(t: &Table, d: usize, now: u64) -> Value {
         "control": h.control.as_str(),
         "free": free,
         "scout_reports": reports,
-        "last_call": h.last_call.as_ref().map(|c| json!({"call_id": c.call_id, "status": c.status,
-            "latency_ms": c.latency_ms, "answer": c.answer})),
+        "last_call": h.last_call.as_ref().map(last_call),
     })
+}
+
+fn last_call(c: &LastCall) -> Value {
+    json!({"call_id": c.call_id, "status": c.status, "latency_ms": c.latency_ms,
+           "answer": c.answer, "at_ms": c.at_ms})
+}
+
+/// A desk's house calls this stage: how many, how they ended, tokens and cost.
+fn usage(u: &Usage) -> Value {
+    json!({"calls": u.calls, "ok": u.ok, "late": u.late, "invalid": u.invalid, "failed": u.failed,
+           "superseded": u.superseded, "discarded": u.discarded,
+           "prompt_tokens": u.prompt_tokens, "completion_tokens": u.completion_tokens,
+           "cost_usd": round_to(u.cost_usd, 6)})
 }
 
 pub(crate) fn admin(t: &Table) -> Value {
@@ -276,8 +288,17 @@ pub(crate) fn admin(t: &Table) -> Value {
         .enumerate()
         .map(|(d, h)| (LETTERS[d].to_string(), json!(h.last_prompt)))
         .collect();
+    let by_desk = |f: &dyn Fn(&Head) -> Value| -> serde_json::Map<String, Value> {
+        t.heads
+            .iter()
+            .enumerate()
+            .map(|(d, h)| (LETTERS[d].to_string(), f(h)))
+            .collect()
+    };
     json!({
         "characters": characters, "fair": fair, "gaps": gaps, "schedule": schedule,
         "ledger": t.office.check(), "last_prompts": prompts,
+        "usage": by_desk(&|h| usage(&h.usage)),
+        "last_calls": by_desk(&|h| h.last_call.as_ref().map_or(Value::Null, last_call)),
     })
 }

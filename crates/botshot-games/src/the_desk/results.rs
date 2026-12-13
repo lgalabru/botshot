@@ -95,11 +95,14 @@ pub(crate) fn layout(ctx: &StageCtx) -> Layout {
 
 /// The stage's end: ranks, rows, summary, the record's last frames.
 pub(crate) fn end(t: &mut Table, ctx: &mut StageCtx) -> StageEnd {
-    let o = &t.office;
     let n = t.heads.len();
     let mut tiebreak = ctx.rng("tiebreak");
     let draw: Vec<u64> = (0..n).map(|_| tiebreak.next_u64()).collect();
     let order = t.ranking(&draw);
+    // The document's leader and ranks are the order of finish from here on.
+    t.final_order = Some(order.clone());
+    t.lead(ctx);
+    let o = &t.office;
     let worths: Vec<Cents> = (0..n).map(|d| o.worth(d)).collect();
 
     // Ties to the hundredth are settled in the open.

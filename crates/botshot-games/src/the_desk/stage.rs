@@ -65,6 +65,8 @@ pub(crate) struct LastCall {
     pub status: &'static str,
     pub latency_ms: u64,
     pub answer: Option<Value>,
+    /// Show clock when the call ended.
+    pub at_ms: u64,
 }
 
 /// One of the desk head's answers and what became of its orders, for the next prompt.
@@ -140,6 +142,10 @@ pub(crate) struct Table {
     pub radio: VecDeque<Value>,
     /// The desk ahead, since when, and why.
     pub leader: Option<(usize, u64, String)>,
+    /// The order of finish, once the bell has rung.
+    pub final_order: Option<Vec<usize>>,
+    /// Which desks had an agent at the last step, so a desk left with none is told once.
+    pub staffed: Vec<bool>,
     pub last_change: Vec<Option<(String, Value, u64)>>,
     pub phase: &'static str,
     pub setup_ms: u64,
@@ -275,6 +281,7 @@ impl Table {
             ));
         }
         let n = changes.len();
+        let desks = heads.len();
         let model = rules.model.clone();
         let setup_ms = rules.setup_ms;
         Self {
@@ -289,6 +296,8 @@ impl Table {
             queue: Vec::new(),
             radio: VecDeque::new(),
             leader: None,
+            final_order: None,
+            staffed: vec![false; desks],
             last_change: vec![None; SPECS.len()],
             phase: "setup",
             setup_ms,
@@ -340,12 +349,31 @@ impl Table {
         order
     }
 
-    /// Rank by worth alone, for the live board.
+    /// Rank by worth for the live board, level desks sharing a rank and a disqualified desk
+    /// last; once the bell has rung, the order of finish.
     pub fn live_rank(&self, desk: usize) -> usize {
-        let w = self.office.worth(desk);
-        1 + (0..self.heads.len())
-            .filter(|&d| self.office.worth(d) > w)
-            .count()
+        if let Some(order) = &self.final_order {
+            return 1 + order.iter().position(|d| *d == desk).unwrap_or(desk);
+        }
+        let key = |d: usize| (!self.office.desks[d].disqualified, self.office.worth(d));
+        let k = key(desk);
+        1 + (0..self.heads.len()).filter(|&d| key(d) > k).count()
+    }
+
+    /// The desk ranked first right now: the order of finish once the bell has rung.
+    pub fn first(&self) -> usize {
+        if let Some(order) = &self.final_order {
+            return order[0];
+        }
+        (0..self.heads.len())
+            .max_by_key(|&d| {
+                (
+                    !self.office.desks[d].disqualified,
+                    self.office.worth(d),
+                    std::cmp::Reverse(d),
+                )
+            })
+            .unwrap_or(0)
     }
 
     fn start(&mut self, ctx: &mut StageCtx) {
@@ -585,12 +613,14 @@ impl Table {
     }
 
     fn supersede(&mut self, desk: usize, call: Call) {
+        let at_ms = self.now();
         let h = &mut self.heads[desk];
         h.usage.superseded += 1;
         h.last_call = Some(LastCall {
             call_id: call.id,
             status: "superseded",
             latency_ms: 0,
+            at_ms,
             answer: None,
         });
     }
@@ -701,6 +731,9 @@ impl Table {
             // (8) worth and series.
             self.track(ctx);
         }
+        // The leader and the empty desks every step, setup included: a hire's fee moves worth.
+        self.lead(ctx);
+        self.staffing(ctx);
         self.start_calls(ctx);
         self.publish(ctx);
     }
@@ -721,6 +754,7 @@ impl Table {
                     call_id: call.id,
                     status: "late",
                     latency_ms: 0,
+                    at_ms: ctx.clock_ms(),
                     answer: None,
                 });
                 continue;
@@ -743,6 +777,7 @@ impl Table {
                 call_id: call.id.clone(),
                 status,
                 latency_ms: result.latency_ms,
+                at_ms: ctx.clock_ms(),
                 answer: result.json.clone(),
             });
             match result.status {
@@ -1275,7 +1310,6 @@ impl Table {
                     ctx.doc().append(&format!("mark:{sym}"), json!([now, mark]));
                 }
             }
-            self.lead(ctx, &worths);
         }
         if now >= self.next_agent_series_ms {
             self.next_agent_series_ms = now + 5_000;
@@ -1321,38 +1355,121 @@ impl Table {
     }
 
     /// The best agent of a desk, as the leader banner shows it: `trend NET +4,100`.
-    pub fn why(&self, desk: usize) -> String {
+    fn best_agent(&self, desk: usize) -> Option<(Cents, String)> {
         self.office
             .desk_agents(desk)
             .filter(|(_, a)| a.role != Role::Scout)
             .map(|(i, a)| (self.office.pnl(i), a))
             .max_by_key(|(p, a)| (*p, std::cmp::Reverse(a.id.clone())))
-            .map_or_else(
-                || "cash in the treasury".into(),
-                |(p, a)| format!("{} {} {}", a.role.as_str(), a.target, signed(p)),
-            )
+            .map(|(p, a)| (p, format!("{} {} {}", a.role.as_str(), a.target, signed(p))))
     }
 
-    fn lead(&mut self, ctx: &mut StageCtx, worths: &[Cents]) {
-        let best = (0..worths.len())
-            .max_by_key(|&d| (worths[d], std::cmp::Reverse(d)))
-            .unwrap_or(0);
+    /// Why a desk leads, in a few words: whichever of trading, wages and fees puts it furthest
+    /// ahead of the next desk. Early in a stage that is usually what it has not spent.
+    pub fn why(&self, desk: usize) -> String {
+        let o = &self.office;
+        let trading = |d: usize| -> Cents { o.desk_agents(d).map(|(i, _)| o.pnl(i)).sum() };
+        let next = (0..self.heads.len())
+            .filter(|&d| d != desk && !o.desks[d].disqualified)
+            .max_by_key(|&d| (o.worth(d), std::cmp::Reverse(d)));
+        let best = self.best_agent(desk);
+        let Some(next) = next else {
+            return best.map_or_else(|| "cash in the treasury".into(), |(_, w)| w);
+        };
+        let them = desk_name(LETTERS[next]);
+        let by_trading = trading(desk) - trading(next);
+        let by_fees = o.desks[next].fees_paid - o.desks[desk].fees_paid;
+        let by_wages = o.desks[next].wages_paid - o.desks[desk].wages_paid;
+        if by_trading >= by_fees.max(by_wages) && by_trading > 0 {
+            // One agent is the reason only when it made at least half the margin.
+            return match best {
+                Some((p, w)) if p > 0 && 2 * p >= by_trading => w,
+                _ => format!(
+                    "trading {} to {them}'s {}",
+                    signed(trading(desk)),
+                    signed(trading(next))
+                ),
+            };
+        }
+        if by_fees >= by_wages && by_fees > 0 {
+            return format!("{} less in fees than {them}", whole(by_fees));
+        }
+        if by_wages > 0 {
+            return format!("{} less in wages than {them}", whole(by_wages));
+        }
+        if o.worth(desk) == o.worth(next) {
+            return format!("level with {them}, first by desk order");
+        }
+        best.map_or_else(|| "cash in the treasury".into(), |(_, w)| w)
+    }
+
+    /// Keeps `leader` on the desk ranked first, at every step and at the bell.
+    pub(crate) fn lead(&mut self, ctx: &mut StageCtx) {
+        let best = self.first();
         let now = ctx.clock_ms();
-        let why = self.why(best);
-        match &mut self.leader {
-            Some((d, _, w)) if *d == best => *w = why,
+        match &self.leader {
+            Some((d, _, _)) if *d == best => {
+                let why = self.why(best);
+                if let Some(l) = self.leader.as_mut() {
+                    l.2 = why;
+                }
+            }
             _ => {
                 // Everyone is level at the start: the first leader is the first to pull ahead.
-                if self.leader.is_none() && worths.iter().all(|w| *w == worths[0]) {
+                let worths: Vec<Cents> = (0..self.heads.len())
+                    .filter(|&d| !self.office.desks[d].disqualified)
+                    .map(|d| self.office.worth(d))
+                    .collect();
+                if self.leader.is_none()
+                    && self.final_order.is_none()
+                    && worths.iter().all(|w| *w == worths[0])
+                {
                     return;
                 }
+                let why = self.why(best);
                 let letter = LETTERS[best];
                 let text = format!("{} leads: {}.", desk_name(letter), why);
                 ctx.doc()
                     .event(DocEventDraft::new("lead_change", text).data(json!({
-                    "desk": letter, "worth": credits(worths[best]), "why": why})));
+                    "desk": letter, "worth": credits(self.office.worth(best)), "why": why})));
                 self.leader = Some((best, now, why));
             }
+        }
+    }
+
+    /// A desk whose last agent has left gets one `desk_empty` event: on screen it is a desk
+    /// standing in cash, out of the race unless it hires again.
+    fn staffing(&mut self, ctx: &mut StageCtx) {
+        for (d, letter) in LETTERS.iter().copied().enumerate().take(self.heads.len()) {
+            let mut last: Option<(u64, GoneWhy)> = None;
+            let mut working = false;
+            for (_, a) in self.office.desk_agents(d) {
+                if a.active() {
+                    working = true;
+                } else if let (Some(at), Some(why)) = (a.gone_ms, a.gone_why)
+                    && last.is_none_or(|(t, _)| at >= t)
+                {
+                    last = Some((at, why));
+                }
+            }
+            let was = std::mem::replace(&mut self.staffed[d], working);
+            if !was || working || self.office.desks[d].disqualified {
+                continue;
+            }
+            let how = match last.map(|(_, w)| w) {
+                Some(GoneWhy::BlownOut) => "its last agent blew out",
+                Some(GoneWhy::Walkout) => "its last agent walked out over unpaid wages",
+                _ => "its last agent was recalled",
+            };
+            let treasury = self.office.treasury(d);
+            let text = format!(
+                "{} has no agents left: {how}. It sits on {} in cash.",
+                desk_name(letter),
+                whole(treasury)
+            );
+            let data = json!({"desk": letter, "why": last.map(|(_, w)| w.as_str()),
+                              "treasury": credits(treasury), "worth": credits(self.office.worth(d))});
+            self.desk_event(ctx, d, "desk_empty", text, data);
         }
     }
 

@@ -101,13 +101,15 @@ when it is the only maker there: makers crowding one book share its flow and ear
 trends, at halt gaps and in volatility shifts. \
 A trend agent (one market) follows moving averages; it is the desk's biggest earner on a market whose look is \
 trending and on a new listing, and loses heavily on a ranging or volatile one and when a trend turns. \
-An arb (a pair, OIL/GAS or CUP/TIN) trades the follower against its leader; it earns a little on OIL/GAS while \
-the pair stays linked, cannot beat the spreads of the thin CUP/TIN, and loses when a pair comes apart (decouple) \
-or a leg halts. \
+An arb (a pair, OIL/GAS or CUP/TIN) trades the follower against its leader; alone on a quiet OIL/GAS it earns a \
+little, but it cannot beat the spreads of the thin CUP/TIN, it loses heavily when a pair comes apart (decouple) or \
+a leg halts, and with trend agents pushing OIL around it often loses even while linked: at most one arb, pulled at \
+every warning on its pair. \
 A scout (a sector: energy, metals, farm or tech) trades nothing and holds no capital; it tells you about changes in \
 its sector {scout}s ahead, with details, where everyone else gets {public}s of warning without details. It pays \
-for itself only if you act on its reports: recall or move the agents a halt, a volatility shift or a turn will \
-hit, and hire onto a coming listing's sector early. A scout you do not act on is a wage for nothing.
+for itself only if you act on its reports and keep your agents in its sector: a halt reopens with a gap of 5% to \
+12%, and the report says which way, so pull an agent the gap will hurt and keep one it will pay; move a maker \
+off a market about to turn or get volatile. A scout you do not act on is a wage for nothing.
 
 Money, in credits. Every agent draws a wage per minute while it works: maker {wm}, trend {wt}, arb {wa}, scout {ws} \
 (times the match's speed, {tempo}). Orders cost a fee: hire {fh}, fund {ff}, withdraw {fw}, move {fm}, recall {fr}. \

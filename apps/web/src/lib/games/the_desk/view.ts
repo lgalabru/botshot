@@ -19,9 +19,11 @@ import type {
 	DeskMine,
 	DeskPublic,
 	DeskSettings,
+	DeskUsage,
 	DeskView,
 	Fees,
 	GoneWhy,
+	LastCall,
 	LastChange,
 	LedgerCheck,
 	Look,
@@ -136,8 +138,8 @@ function readClock(v: unknown): DeskClock {
 	};
 }
 
-const DEFAULT_FEES: Fees = { hire: 100, fund: 50, withdraw: 50, move: 100, recall: 50 };
-const DEFAULT_WAGES: Wages = { maker: 30, trend: 30, arb: 50, scout: 100 };
+const DEFAULT_FEES: Fees = { hire: 50, fund: 25, withdraw: 25, move: 50, recall: 25 };
+const DEFAULT_WAGES: Wages = { maker: 20, trend: 20, arb: 30, scout: 10 };
 
 export function readPublic(pub: Json): DeskPublic {
 	const p = obj(pub);
@@ -186,7 +188,6 @@ export function readMine(mine: Json | null): DeskMine | null {
 	if (mine == null) return null;
 	const m = obj(mine);
 	if (!('scout_reports' in m) && !('free' in m)) return null;
-	const call = obj(m.last_call);
 	const free: Record<string, number> = {};
 	for (const [k, v] of Object.entries(obj(m.free))) free[k] = num(v);
 	return {
@@ -200,8 +201,28 @@ export function readMine(mine: Json | null): DeskMine | null {
 				return { id: num(r.id), kind: str(r.kind), target: r.target, lands_at_ms: num(r.lands_at_ms), detail: detailOf(r.detail) };
 			})
 			.filter((x) => x != null),
-		last_call: typeof call.call_id === 'string' ? { call_id: call.call_id, status: oneOf(call.status, CALLS, 'ok'), latency_ms: num(call.latency_ms), answer: (call.answer ?? null) as Json } : null
+		last_call: readCall(m.last_call)
 	};
+}
+
+function readCall(v: unknown): LastCall | null {
+	const call = obj(v);
+	if (typeof call.call_id !== 'string') return null;
+	return { call_id: call.call_id, status: oneOf(call.status, CALLS, 'ok'), latency_ms: num(call.latency_ms), answer: (call.answer ?? null) as Json, at_ms: num(call.at_ms) };
+}
+
+const USAGE_KEYS = ['calls', 'ok', 'late', 'invalid', 'failed', 'superseded', 'discarded', 'prompt_tokens', 'completion_tokens', 'cost_usd'] as const;
+
+function readUsage(v: unknown): DeskUsage {
+	const u = obj(v);
+	return Object.fromEntries(USAGE_KEYS.map((k) => [k, num(u[k])])) as unknown as DeskUsage;
+}
+
+/** Per desk, from an object keyed by desk letter; other keys are dropped. */
+function byDesk<T>(v: unknown, read: (x: unknown) => T): Partial<Record<Desk, T>> {
+	const out: Partial<Record<Desk, T>> = {};
+	for (const [k, x] of Object.entries(obj(v))) if ((DESKS as readonly string[]).includes(k)) out[k as Desk] = read(x);
+	return out;
 }
 
 export function readLedger(v: unknown): LedgerCheck {
@@ -234,7 +255,9 @@ export function readAdmin(admin: Json | null): DeskAdmin | null {
 			.filter((x) => typeof x.target === 'string')
 			.map((x) => ({ id: num(x.id), kind: str(x.kind), target: x.target as string, at_ms: num(x.at_ms), detail: detailOf(x.detail), landed: x.landed === true })),
 		ledger: readLedger(a.ledger),
-		last_prompts: strings(a.last_prompts)
+		last_prompts: strings(a.last_prompts),
+		usage: byDesk(a.usage, readUsage),
+		last_calls: byDesk(a.last_calls, readCall)
 	};
 }
 
@@ -253,7 +276,7 @@ export function readSettings(s: Settings | null | undefined): DeskSettings {
 		max_capital: num(o.max_capital, 40000),
 		leverage: num(o.leverage, 3),
 		blowout_frac: num(o.blowout_frac, 0.4),
-		public_lead_s: num(o.public_lead_s, 15),
+		public_lead_s: num(o.public_lead_s, 5),
 		scout_lead_s: num(o.scout_lead_s, 60),
 		listing_notice_s: num(o.listing_notice_s, 90),
 		halt_s: num(o.halt_s, 45),
@@ -760,6 +783,13 @@ export function shownLeads(events: DocEvent[], quietUntil = 0): Set<number> {
 	return out;
 }
 
+/** How a desk lost its last agent, in a few words. */
+function emptyWhy(why: unknown): string {
+	if (why === 'blown_out') return 'its last agent blew out';
+	if (why === 'walkout') return 'its last agent walked out';
+	return 'its last agent was recalled';
+}
+
 /** One event as a banner, or null. */
 export function deskMoment(e: DocEvent, ctx: MomentContext, leads: Set<number>): Moment | null {
 	const d = obj(e.data);
@@ -775,6 +805,8 @@ export function deskMoment(e: DocEvent, ctx: MomentContext, leads: Set<number>):
 			return { id, kind: 'eliminated', title: 'Blown out', subtitle: `${deskLabel(ctx, d.desk)}: ${str(d.agent_id)} falls to ${credits(num(d.equity))} of ${credits(num(d.capital))}`, seatId: seat(d.desk), ms: 2800 };
 		case 'walkout':
 			return { id, kind: 'eliminated', title: 'Walkout', subtitle: e.text, seatId: seat(d.desk), ms: 2800 };
+		case 'desk_empty':
+			return { id, kind: 'info', title: 'Empty desk', subtitle: `${deskLabel(ctx, d.desk)} has no agents left: ${emptyWhy(d.why)}, ${credits(num(d.treasury))} in cash`, seatId: seat(d.desk), ms: 2600 };
 		case 'arrears':
 			return { id, kind: 'ruling', title: 'In arrears', subtitle: `${deskLabel(ctx, d.desk)} can't make payroll: treasury ${signedCredits(num(d.treasury))}`, seatId: seat(d.desk), ms: 2400 };
 		case 'control':

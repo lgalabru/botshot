@@ -27,10 +27,8 @@
 	} = $props();
 
 	const phase = $derived(pub.clock.phase);
-	// At the bell the ranks are final; the document's leader can lag behind the closing sweep.
-	const leaderDesk = $derived(
-		phase === 'over' ? ([...pub.desks].sort((a, b) => a.rank - b.rank)[0] ?? null) : pub.leader ? (pub.desks.find((d) => d.desk === pub.leader!.desk) ?? null) : null
-	);
+	// The game keeps its leader on the desk ranked first, the bell included.
+	const leaderDesk = $derived(pub.leader ? (pub.desks.find((d) => d.desk === pub.leader!.desk) ?? null) : null);
 	const leadTime = $derived(leadFor(pub.leader, now));
 </script>
 
@@ -72,11 +70,11 @@
 	</div>
 
 	<div class="lead" aria-live="polite">
-		{#if leaderDesk && (pub.leader || phase === 'over')}
+		{#if leaderDesk && pub.leader}
 			<span class="badge" style:--c={deskColor(leaderDesk.desk)}>{leaderDesk.desk}</span>
 			<div class="words">
 				<div class="who"><b>{leaderDesk.name}</b> {phase === 'over' ? 'first at the bell' : 'leads'}{#if leadTime && phase !== 'over'}{' '}<span class="for num">for {leadTime}</span>{/if}</div>
-				{#if phase === 'over'}<div class="why num">worth {credits(leaderDesk.worth)}</div>{:else if pub.leader}<div class="why">best agent: {pub.leader.why}</div>{/if}
+				{#if phase === 'over'}<div class="why num">worth {credits(leaderDesk.worth)}</div>{:else}<div class="why">{pub.leader.why}</div>{/if}
 			</div>
 		{:else}
 			<div class="words">

@@ -165,6 +165,22 @@ export interface LastCall {
 	status: CallStatus;
 	latency_ms: number;
 	answer: Json;
+	/** Show clock when the call ended. */
+	at_ms: number;
+}
+
+/** A desk's house calls this stage (the organizer's document). */
+export interface DeskUsage {
+	calls: number;
+	ok: number;
+	late: number;
+	invalid: number;
+	failed: number;
+	superseded: number;
+	discarded: number;
+	prompt_tokens: number;
+	completion_tokens: number;
+	cost_usd: number;
 }
 
 export interface DeskMine {
@@ -206,6 +222,8 @@ export interface DeskAdmin {
 	schedule: ScheduleItem[];
 	ledger: LedgerCheck;
 	last_prompts: Record<string, string>;
+	usage: Partial<Record<Desk, DeskUsage>>;
+	last_calls: Partial<Record<Desk, LastCall | null>>;
 }
 
 /** The match settings the screens use. */

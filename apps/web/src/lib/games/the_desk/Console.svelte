@@ -274,12 +274,13 @@
 					<h4>Rivals</h4>
 					<ul class="rivals">
 						{#each rivals as r (r.desk)}
+							{@const working = r.agents.filter((a) => a.status !== 'gone').length}
 							<li style:--c={deskColor(r.desk)}>
 								<span class="dot">{r.desk}</span>
 								<span class="rname">{r.name}</span>
 								{#if r.control === 'console'}<span class="on">LIVE</span>{/if}
 								<span class="num">{credits(r.worth)}</span>
-								<span class="num cnt" title="Agents at work">{r.agents.filter((a) => a.status !== 'gone').length} ag</span>
+								<span class="num cnt" title="Agents at work">{working} {working === 1 ? 'agent' : 'agents'}</span>
 							</li>
 						{/each}
 					</ul>

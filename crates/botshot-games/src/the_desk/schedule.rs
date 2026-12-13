@@ -81,7 +81,7 @@ pub(crate) fn deal(rng: &mut Rng) -> BTreeMap<&'static str, CharState> {
         Character::Range,
         Character::Range,
         Character::Range,
-        Character::Volatile,
+        Character::Trend,
         Character::Volatile,
     ];
     rng.shuffle(&mut kinds);
@@ -158,9 +158,9 @@ pub(crate) fn draw(
             (Kind::Listing, sym.to_string())
         } else {
             let weights = [
-                (Kind::Halt, 25.0),
-                (Kind::VolShift, 25.0),
-                (Kind::TrendTurn, 30.0),
+                (Kind::Halt, 35.0),
+                (Kind::VolShift, 20.0),
+                (Kind::TrendTurn, 25.0),
                 (Kind::Decouple, 20.0),
             ];
             let mut roll = rng.uniform() * 100.0;
@@ -218,7 +218,7 @@ pub(crate) fn draw(
                 state.insert(SPECS[spec_of(&target)].sym, after);
             }
             Kind::Halt => {
-                let gap = rng.range(0.03, 0.08) * if rng.chance(0.5) { 1.0 } else { -1.0 };
+                let gap = rng.range(0.05, 0.12) * if rng.chance(0.5) { 1.0 } else { -1.0 };
                 change.size = gap;
                 change.end_tick = Some(tick + halt_ticks);
                 change.detail = json!({"halt_s": rules.scaled(rules.halt_ms) / 1000,

@@ -398,6 +398,7 @@ export const scenario: Scenario = {
 		const has = (kind: string, pred: (e: { data?: Record<string, any> }) => boolean = () => true) => msg.events!.some((e) => e.kind === kind && pred(e));
 		if (has('stage_ended')) return 'results';
 		if (has('blown_out')) return 'blow-out';
+		if (has('desk_empty')) return 'empty-desk';
 		if (has('control', (e) => e.data?.control === 'console')) return 'takeover';
 		if (has('resumed')) return 'gap';
 		if (has('announced', (e) => e.data?.kind === 'halt')) return 'halt-announced';

@@ -42,6 +42,18 @@
 		['Exchange cash sums to zero', admin.ledger.exchange_cash_zero],
 		['Positions net to zero', admin.ledger.positions_net_zero]
 	] as const);
+	const liveUsage = $derived(
+		pub.desks.map((d) => {
+			const u = admin.usage[d.desk];
+			const call = admin.last_calls[d.desk] ?? null;
+			const answer = call?.answer && typeof call.answer === 'object' && !Array.isArray(call.answer) ? (call.answer as Record<string, Json>) : null;
+			const orders = Array.isArray(answer?.orders) ? answer.orders.filter((o) => o && typeof o === 'object' && (o as Record<string, Json>).op != null).length : 0;
+			return { d, u, call, radio: typeof answer?.radio === 'string' ? answer.radio : '', orders };
+		})
+	);
+	const totals = $derived(
+		liveUsage.reduce((t, x) => ({ calls: t.calls + (x.u?.calls ?? 0), tokens: t.tokens + (x.u ? x.u.prompt_tokens + x.u.completion_tokens : 0), cost: t.cost + (x.u?.cost_usd ?? 0) }), { calls: 0, tokens: 0, cost: 0 })
+	);
 	const usage = $derived(
 		results
 			.filter((r) => !r.voided)
@@ -149,6 +161,38 @@
 					<li class="muted">No scout has reported yet.</li>
 				{/each}
 			</ul>
+		</div>
+
+		<div class="block wide">
+			<span class="lbl">House calls this stage <small>{totals.calls} calls · {credits(totals.tokens)} tokens · ${totals.cost.toFixed(4)}</small></span>
+			<div class="scroll">
+				<table class="calls">
+					<thead><tr><th>Desk</th><th class="r">Calls</th><th class="r">Late</th><th class="r">Invalid</th><th class="r">Failed</th><th class="r">Set aside</th><th class="r">Tokens</th><th class="r">Cost</th><th>Last call</th></tr></thead>
+					<tbody>
+						{#each liveUsage as x (x.d.desk)}
+							<tr style:--c={deskColor(x.d.desk)}>
+								<td class="desk"><span class="letter">{x.d.desk}</span><span class="name">{x.d.name}</span></td>
+								<td class="r num">{x.u?.calls ?? 0}</td>
+								<td class="r num">{x.u?.late ?? 0}</td>
+								<td class="r num">{x.u?.invalid ?? 0}</td>
+								<td class="r num">{x.u?.failed ?? 0}</td>
+								<td class="r num">{(x.u?.superseded ?? 0) + (x.u?.discarded ?? 0)}</td>
+								<td class="r num">{credits(x.u ? x.u.prompt_tokens + x.u.completion_tokens : 0)}</td>
+								<td class="r num">${(x.u?.cost_usd ?? 0).toFixed(4)}</td>
+								<td class="last">
+									{#if x.call}
+										<span class={['st', x.call.status]}>{x.call.status}</span>
+										<span class="muted num">answered in {(x.call.latency_ms / 1000).toFixed(1)} s · {secs(Math.max(0, now - x.call.at_ms))} ago</span>
+										<span class="said">{x.orders} order{x.orders === 1 ? '' : 's'}{x.radio ? ` · “${x.radio}”` : ''}</span>
+									{:else}
+										<span class="muted">{x.d.control === 'console' ? 'A person has the desk' : 'No call yet'}</span>
+									{/if}
+								</td>
+							</tr>
+						{/each}
+					</tbody>
+				</table>
+			</div>
 		</div>
 
 		<div class="block wide">
@@ -339,6 +383,42 @@
 		background: var(--desk-accent);
 		color: #0b0e13;
 		border-color: var(--desk-accent);
+	}
+	.scroll {
+		overflow-x: auto;
+	}
+	.calls td {
+		vertical-align: top;
+	}
+	.calls .desk {
+		white-space: nowrap;
+	}
+	.calls .last {
+		display: grid;
+		gap: 0.1rem;
+		min-width: 14rem;
+	}
+	.calls .said {
+		font-size: 0.76rem;
+		color: var(--text-2);
+		overflow-wrap: anywhere;
+	}
+	.st {
+		font-size: 0.66rem;
+		font-weight: 800;
+		text-transform: uppercase;
+		color: var(--up);
+	}
+	.st.late,
+	.st.invalid,
+	.st.failed {
+		color: var(--down);
+	}
+	.st.superseded {
+		color: var(--text-3);
+	}
+	.muted {
+		color: var(--text-3);
 	}
 	.prompt {
 		margin: 0;

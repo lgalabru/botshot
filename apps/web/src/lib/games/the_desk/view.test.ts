@@ -25,6 +25,7 @@ import {
 	ordinal,
 	pct,
 	raceRows,
+	readAdmin,
 	readMine,
 	readPublic,
 	readRefusal,
@@ -123,7 +124,7 @@ describe('reading', () => {
 		const empty = readPublic(null);
 		expect(empty.clock.phase).toBe('setup');
 		expect(empty.desks).toEqual([]);
-		expect(empty.fees.hire).toBe(100);
+		expect(empty.fees.hire).toBe(50);
 		expect(empty.leader).toBeNull();
 		const pub = readPublic({
 			clock: { phase: 'trading', label: 'Trading', ends_in_ms: 5000, stage_ends_in_ms: 5000 },
@@ -150,6 +151,20 @@ describe('reading', () => {
 		expect(m?.free.B1).toBe(1200.5);
 		expect(m?.scout_reports[0].detail.gap_pct).toBe(-6);
 		expect(readMine({ desk: null, control: 'house', free: {}, scout_reports: [] })?.desk).toBeNull();
+	});
+	test('admin: usage and each desk\'s last call, by desk', () => {
+		expect(readAdmin(null)).toBeNull();
+		const a = readAdmin({
+			schedule: [],
+			usage: { A: { calls: 12, ok: 11, late: 1, prompt_tokens: 9000, completion_tokens: 800, cost_usd: 0.0021 }, Z: { calls: 1 } },
+			last_calls: { A: { call_id: 'c7', status: 'late', latency_ms: 6100, answer: null, at_ms: 40_000 }, B: null }
+		});
+		expect(a?.usage.A).toMatchObject({ calls: 12, late: 1, invalid: 0, prompt_tokens: 9000, cost_usd: 0.0021 });
+		expect(a?.usage).not.toHaveProperty('Z');
+		expect(a?.last_calls.A).toEqual({ call_id: 'c7', status: 'late', latency_ms: 6100, answer: null, at_ms: 40_000 });
+		expect(a?.last_calls.B).toBeNull();
+		// An older document without them reads as empty.
+		expect(readAdmin({ schedule: [] })?.usage).toEqual({});
 	});
 	test('settings fall back to the page defaults', () => {
 		const s = readSettings({ tempo: 3, max_agents: 6 });
@@ -314,6 +329,7 @@ describe('moments', () => {
 		expect(deskMoment(ev(2, 'lead_change', 0, { desk: 'A' }), ctx, leads)).toBeNull();
 		expect(deskMoment(ev(3, 'control', 0, { desk: 'A', control: 'console' }), ctx, leads)).toMatchObject({ title: 'Live at the desk', subtitle: 'A person takes Penny (A)' });
 		expect(deskMoment(ev(4, 'blown_out', 0, { desk: 'B', agent_id: 'B2', equity: 7000, capital: 20000 }), ctx, leads)).toMatchObject({ kind: 'eliminated', subtitle: 'Swarm (B): B2 falls to 7,000 of 20,000', seatId: null });
+		expect(deskMoment(ev(8, 'desk_empty', 0, { desk: 'B', why: 'blown_out', treasury: 81234 }), ctx, leads)).toMatchObject({ kind: 'info', title: 'Empty desk', subtitle: 'Swarm (B) has no agents left: its last agent blew out, 81,234 in cash' });
 		expect(deskMoment(ev(5, 'stage_started', 0, {}, 'Semi-final A: four desks, 100,000 each.'), ctx, leads)).toMatchObject({ title: 'Semi-final A', subtitle: 'Four desks, 100,000 each.' });
 		expect(deskMoment(ev(6, 'stage_ended', 0, { ranks: ['A', 'B'], advance: ['s1', 's2'], worths: [101000, 99000] }), ctx, leads)).toMatchObject({ kind: 'stage', title: 'Through to the final', subtitle: 'Penny and Quant · Penny wins the table' });
 		expect(deskMoment(ev(7, 'stage_ended', 0, { ranks: ['A', 'B'], advance: [], worths: [101000, 99000] }), ctx, leads)).toMatchObject({ kind: 'winner', title: 'Champion', subtitle: 'Penny wins the final with 101,000', seatId: 's1' });

@@ -150,6 +150,15 @@
 <style>
 	.desk-results {
 		--desk-accent: #3fa7d6;
+		/* One column no wider than the page: the wide tables scroll inside their cards instead of
+		   pushing the champion and the bracket off a phone's screen. */
+		grid-template-columns: minmax(0, 1fr);
+	}
+	.desk-results > :global(*) {
+		min-width: 0;
+	}
+	.crown .words {
+		min-width: 0;
 	}
 	.crown {
 		display: flex;

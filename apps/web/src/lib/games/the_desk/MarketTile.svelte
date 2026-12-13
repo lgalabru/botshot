@@ -370,6 +370,11 @@
 		.chg {
 			font-size: 0.62rem;
 		}
+		/* Price and change do not fit side by side: the change drops under the price, not off the tile. */
+		.mid {
+			flex-wrap: wrap;
+			row-gap: 0;
+		}
 		.over span:not(.num) {
 			display: none;
 		}

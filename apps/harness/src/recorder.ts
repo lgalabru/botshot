@@ -1,7 +1,8 @@
 // Records the spectator page in headless Chromium: /watch/<match>?broadcast=1 at 1600×900 with
 // Playwright's video, stills on demand, and every console error and failed request, which the
 // common checks turn into a failure. An optional second page records one player's or the
-// organizer's point of view.
+// organizer's point of view, and an optional third shows the spectator page at phone width; every
+// still is taken of each page that is open.
 
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
 import { mkdirSync, renameSync, existsSync } from 'node:fs';
@@ -10,6 +11,7 @@ import { fontconfigFile as sharedFontconfig } from '../../web/e2e/fonts.ts';
 import type { Log } from './log.ts';
 
 export const SIZE = { width: 1600, height: 900 };
+export const PHONE = { width: 390, height: 844 };
 
 /** Chromium's fonts: DejaVu from this package's dependencies, shared with the web app's own
  *  Playwright tests (apps/web/e2e/fonts.ts). FONTCONFIG_FILE in the environment overrides it. */
@@ -47,6 +49,7 @@ export class Recorder {
 	private browser: Browser | null = null;
 	private main: Recorded | null = null;
 	private pov: Recorded | null = null;
+	private phone: Recorded | null = null;
 	readonly shots: string[] = [];
 	posterTaken = false;
 	private numbered = 0;
@@ -56,7 +59,7 @@ export class Recorder {
 		readonly log: Log
 	) {}
 
-	async start(base: string, matchId: string, pov: { kind: 'seat'; token: string } | { kind: 'admin'; key: string } | null): Promise<void> {
+	async start(base: string, matchId: string, pov: { kind: 'seat'; token: string } | { kind: 'admin'; key: string } | null, extra: { phone?: boolean } = {}): Promise<void> {
 		mkdirSync(join(this.runDir, 'shots'), { recursive: true });
 		this.browser = await chromium.launch({ headless: true, env: { ...process.env, FONTCONFIG_FILE: fontconfigFile() } });
 		const mainCtx = await this.browser.newContext({
@@ -77,6 +80,13 @@ export class Recorder {
 			if (pov.kind === 'admin') {
 				// The web app keeps the organizer key in localStorage (src/lib/credentials.ts).
 				await ctx.addInitScript((key: string) => localStorage.setItem('botshot.admin_key', key), pov.key);
+			} else {
+				// The recorder only watches over the seat's shoulder. A seat page that reads as visible
+				// would keep a game's desk with heartbeats, and the seat's puppet is the person, not it.
+				await ctx.addInitScript(() => {
+					Object.defineProperty(document, 'visibilityState', { get: () => 'hidden' });
+					Object.defineProperty(document, 'hidden', { get: () => true });
+				});
 			}
 			const p = await ctx.newPage();
 			this.pov = new Recorded(ctx, p, pov.kind);
@@ -84,6 +94,12 @@ export class Recorder {
 				? `${base}/admin/matches/${encodeURIComponent(matchId)}`
 				: `${base}/play/${encodeURIComponent(matchId)}#token=${encodeURIComponent(pov.token)}`;
 			await p.goto(url, { waitUntil: 'domcontentloaded' });
+		}
+		if (extra.phone) {
+			const ctx = await this.browser.newContext({ viewport: PHONE, deviceScaleFactor: 2, isMobile: true, hasTouch: true, colorScheme: 'dark' });
+			const p = await ctx.newPage();
+			this.phone = new Recorded(ctx, p, 'phone');
+			await p.goto(`${base}/watch/${encodeURIComponent(matchId)}`, { waitUntil: 'domcontentloaded' });
 		}
 	}
 
@@ -94,13 +110,20 @@ export class Recorder {
 	async shot(name: string): Promise<void> {
 		if (!this.main) return;
 		// Numbered when asked, not when written, so two stills taken together keep their order.
-		const file = join(this.runDir, 'shots', `${String(++this.numbered).padStart(2, '0')}-${name}.png`);
-		try {
-			await this.main.page.screenshot({ path: file });
-			this.shots.push(file);
-			this.log.line(`still: ${name}`);
-		} catch (error) {
-			this.log.warn(`still ${name} failed: ${(error as Error).message}`);
+		const stem = join(this.runDir, 'shots', `${String(++this.numbered).padStart(2, '0')}-${name}`);
+		const pages: [Recorded | null, string][] = [[this.main, ''], [this.pov, `-${this.pov?.label}`], [this.phone, '-phone']];
+		for (const [rec, suffix] of pages) {
+			if (!rec) continue;
+			const file = `${stem}${suffix}.png`;
+			try {
+				// The broadcast fits its screen; a seat's or the organizer's page scrolls, and its still
+				// is the whole page so what sits below the fold is seen too.
+				await rec.page.screenshot({ path: file, fullPage: rec === this.pov });
+				this.shots.push(file);
+				if (!suffix) this.log.line(`still: ${name}`);
+			} catch (error) {
+				this.log.warn(`still ${name}${suffix} failed: ${(error as Error).message}`);
+			}
 		}
 	}
 
@@ -145,9 +168,11 @@ export class Recorder {
 		};
 		await finish(this.main, 'video.webm');
 		await finish(this.pov, 'video-pov.webm');
+		await this.phone?.context.close();
 		await this.browser?.close();
 		this.main = null;
 		this.pov = null;
+		this.phone = null;
 		this.browser = null;
 		return { ...problems, pov: povProblems };
 	}

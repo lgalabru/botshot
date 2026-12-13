@@ -46,10 +46,10 @@ const fn params(
 }
 
 /// What a team's brief, or an empty one, plays as offline.
-pub(crate) const BALANCED: Params = params(4, 0.18, [1, 2, 1, 1], 0.10, 0.6, 0.2);
+pub(crate) const BALANCED: Params = params(4, 0.18, [1, 2, 0, 1], 0.10, 0.6, 0.2);
 
 /// The brief an empty entry plays with.
-pub(crate) const BALANCED_BRIEF: &str = "Run a balanced desk: two makers on calm, ranging markets, two trend agents on the markets that are moving, an arb on a linked pair, and a scout on the sector where most of your capital works. Hire early, with about a fifth of the treasury each. Pull an agent that is losing steadily, and act on warnings and scout reports before a change lands.";
+pub(crate) const BALANCED_BRIEF: &str = "Run a balanced desk: two makers on calm, ranging markets, two trend agents on the markets that are moving, and a scout on the sector where most of your capital works. Hire early, with about a fifth of the treasury each. Pull an agent that is losing steadily, and act on warnings and scout reports before a change lands.";
 
 pub(crate) const HOUSE: [House; 6] = [
     House {
@@ -70,15 +70,15 @@ pub(crate) const HOUSE: [House; 6] = [
         id: "spymaster",
         label: "Spymaster",
         description: "Scouts first, acts on every report",
-        brief: "Information first. Hire a scout on the sector you will trade most (a second on the next, where the rules allow one), then a maker, two trend agents and an arb on OIL/GAS. Act on every scout report: pull agents out of a market before a halt, move makers off a market about to turn or get volatile, pull an arb before its pair comes apart, and put a trend agent on a new listing.",
-        params: params(5, 0.15, [1, 2, 1, 2], 0.10, 1.0, 0.2),
+        brief: "Information first. Hire a scout on the sector you will trade most (a second on the next, where the rules allow one), then a maker and two trend agents, all in the scouted sectors where the markets suit them. Act on every scout report: pull agents out of a market before a halt that will go against them, move makers off a market about to turn or get volatile, and put a trend agent on a new listing.",
+        params: params(5, 0.15, [1, 2, 0, 2], 0.10, 1.0, 0.2),
     },
     House {
         id: "quant",
         label: "Pair quant",
-        description: "Arbs on the linked pairs, a maker and a trend agent; pulls arbs at a decouple",
-        brief: "You trade relationships. Put arbs on the linked pairs, OIL/GAS first, a maker alone on a calm thick market and a trend agent on the clearest mover. If a pair is about to come apart, recall its arb and hire it back once the decouple is over.",
-        params: params(4, 0.18, [1, 1, 2, 0], 0.10, 0.7, 0.1),
+        description: "An arb on OIL/GAS, a maker and two trend agents; pulls the arb at a decouple",
+        brief: "You trade relationships. Put one arb on OIL/GAS (the thin CUP/TIN cannot beat its spreads), a maker alone on a calm thick market and trend agents on the two clearest movers. If the pair is about to come apart or a leg is about to halt, recall the arb and hire it back once it is over.",
+        params: params(4, 0.18, [1, 2, 1, 0], 0.10, 0.7, 0.1),
     },
     House {
         id: "penny",

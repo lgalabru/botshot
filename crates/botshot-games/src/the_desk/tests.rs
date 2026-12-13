@@ -1111,3 +1111,187 @@ fn bad_settings_are_refused() {
     assert!(refuse("trend_fast_s", json!(200)).contains("trend"));
     assert!(refuse("answer_ms", json!(20_000)).contains("answer"));
 }
+
+#[test]
+fn the_leader_is_the_desk_ranked_first_at_every_publish_and_at_the_bell() {
+    for seed in 1..=6 {
+        let run = quick(8, seed).run();
+        for stage in &run.stages {
+            let mut seen = 0;
+            for patch in &stage.patches {
+                let Some(public) = &patch.public else {
+                    continue;
+                };
+                let desks = public["desks"].as_array().unwrap();
+                let worths: Vec<f64> = desks.iter().map(|d| d["worth"].as_f64().unwrap()).collect();
+                let level = worths.iter().all(|w| *w == worths[0]);
+                let leader = &public["leader"];
+                if leader.is_null() {
+                    assert!(
+                        level,
+                        "seed {seed}: no leader at {} ms: {worths:?}",
+                        patch.clock_ms
+                    );
+                    continue;
+                }
+                seen += 1;
+                let first = desks.iter().find(|d| d["desk"] == leader["desk"]).unwrap();
+                assert_eq!(
+                    first["rank"], 1,
+                    "seed {seed} at {} ms: {leader}",
+                    patch.clock_ms
+                );
+                assert!(!leader["why"].as_str().unwrap().is_empty());
+            }
+            assert!(seen > 0, "seed {seed}: never a leader");
+            // At the bell the leader is the winner, ties and all.
+            let end = stage.view(&Viewer::Public).public;
+            let ended = stage
+                .events(&Viewer::Public)
+                .into_iter()
+                .find(|e| e.kind == "stage_ended")
+                .unwrap();
+            assert_eq!(end["leader"]["desk"], ended.data["ranks"][0], "seed {seed}");
+            let rank_one: Vec<_> = end["desks"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|d| d["rank"] == 1)
+                .collect();
+            assert_eq!(rank_one.len(), 1);
+            assert_eq!(rank_one[0]["desk"], ended.data["ranks"][0]);
+        }
+    }
+}
+
+#[test]
+fn every_lead_change_says_why() {
+    for seed in 1..=6 {
+        let run = quick(8, seed).run();
+        for stage in &run.stages {
+            let leads: Vec<_> = stage
+                .events(&Viewer::Public)
+                .into_iter()
+                .filter(|e| e.kind == "lead_change")
+                .collect();
+            assert!(!leads.is_empty(), "seed {seed}");
+            for e in &leads {
+                let why = e.data["why"].as_str().unwrap();
+                assert!(!why.is_empty() && why.len() < 80, "seed {seed}: {why:?}");
+                assert!(e.text.ends_with(&format!("{why}.")), "{}", e.text);
+            }
+        }
+    }
+    // Before trading has moved anything only fees tell desks apart, and the why says so.
+    let s1 = || Actor::Seat("s1".into());
+    let run = quick(4, 3)
+        .act(0, 0, s1(), json!({"type": "take_desk"}))
+        .act(
+            0,
+            100,
+            s1(),
+            json!({"type": "hire", "role": "scout", "target": "tech", "capital": 0}),
+        )
+        .run();
+    let first = run.stages[0]
+        .events(&Viewer::Public)
+        .into_iter()
+        .find(|e| e.kind == "lead_change")
+        .unwrap();
+    assert!(first.at_ms <= 2_500, "{first:?}");
+    let why = first.data["why"].as_str().unwrap();
+    assert!(
+        why.contains("less in fees than") || why.starts_with("level with"),
+        "{first:?}"
+    );
+}
+
+#[test]
+fn a_desk_left_with_no_agents_is_told_once() {
+    let s1 = || Actor::Seat("s1".into());
+    let run = quick(4, 5)
+        .act(0, 0, s1(), json!({"type": "take_desk"}))
+        .act(
+            0,
+            2_600,
+            s1(),
+            json!({"type": "hire", "role": "maker", "target": "ORE", "capital": 20000}),
+        )
+        .act(
+            0,
+            3_000,
+            s1(),
+            json!({"type": "hire", "role": "scout", "target": "metals", "capital": 0}),
+        )
+        .act(0, 5_000, s1(), json!({"type": "recall", "agent_id": "A1"}))
+        .act(0, 6_000, s1(), json!({"type": "recall", "agent_id": "A2"}))
+        .act(0, 9_000, s1(), json!({"type": "hold_desk"}))
+        .run();
+    let stage = &run.stages[0];
+    let empty: Vec<_> = stage
+        .events(&Viewer::Public)
+        .into_iter()
+        .filter(|e| e.kind == "desk_empty")
+        .collect();
+    let mine: Vec<_> = empty.iter().filter(|e| e.data["desk"] == "A").collect();
+    assert_eq!(mine.len(), 1, "{empty:?}");
+    let e = mine[0];
+    assert_eq!(e.data["why"], "recall");
+    assert!(e.at_ms >= 6_000, "{e:?}");
+    assert!(
+        e.text
+            .starts_with("Desk A has no agents left: its last agent was recalled."),
+        "{}",
+        e.text
+    );
+    assert_eq!(e.seat_id.as_deref(), Some("s1"));
+    // Every agent of the desk is gone at that moment.
+    let gone_by: Vec<u64> = stage
+        .records_of("desk.agent")
+        .into_iter()
+        .filter(|a| a["desk"] == "A" && a["status"] == "gone")
+        .map(|a| a["at_ms"].as_u64().unwrap())
+        .collect();
+    assert_eq!(gone_by.len(), 2);
+    assert!(gone_by.iter().all(|t| *t <= e.at_ms));
+}
+
+#[test]
+fn the_organizer_sees_each_desks_model_usage_and_last_call() {
+    let run = quick(4, 2).run();
+    let stage = &run.stages[0];
+    let admin = stage.view(&Viewer::Admin).admin;
+    let calls = stage.model_calls().len() as u64;
+    let mut sum = 0;
+    for letter in ["A", "B", "C", "D"] {
+        let u = &admin["usage"][letter];
+        for key in [
+            "calls",
+            "ok",
+            "late",
+            "invalid",
+            "failed",
+            "superseded",
+            "discarded",
+            "prompt_tokens",
+            "completion_tokens",
+            "cost_usd",
+        ] {
+            assert!(u[key].is_number(), "{letter} {key}: {u}");
+        }
+        sum += u["calls"].as_u64().unwrap();
+        assert!(u["calls"].as_u64().unwrap() > 0, "{letter}: {u}");
+        let last = &admin["last_calls"][letter];
+        assert!(last["call_id"].is_string(), "{letter}: {last}");
+        assert!(
+            last["status"].is_string() && last["at_ms"].is_u64(),
+            "{letter}: {last}"
+        );
+    }
+    assert!(
+        calls > 0 && sum >= calls - 4 && sum <= calls + 4,
+        "{sum} counted, {calls} recorded"
+    );
+    // Nobody else sees it.
+    assert!(stage.view(&Viewer::Public).admin.is_null());
+}

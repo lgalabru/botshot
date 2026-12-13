@@ -22,7 +22,8 @@ bun run harness index                      # rebuild runs/index.html
 | `--model <id>` | The model the game's agents trade with, where the game has one (`test`, `configured`, or a menu id) |
 | `--seats N`, `--crowd N` | How many simulated teams and spectators. Spectators each hold a feed connection that keeps no history, so hundreds are fine |
 | `--no-video` | No browser: faster, and the browser check is skipped |
-| `--pov seat\|admin` | Also record one player's page or the organizer's console as `video-pov.webm` |
+| `--pov seat\|admin` | Also record one player's page or the organizer's console as `video-pov.webm`; every still is also taken of it, the whole page (`NN-name-seat.png`, `NN-name-admin.png`). The seat's page reads as hidden, so it watches without keeping a desk with heartbeats: the seat's puppet plays the person |
+| `--phone` | Every still is also taken of the spectator page at phone width (`NN-name-phone.png`) |
 | `--seed N` | Personas, crowd timing and crowd choices come from this seed, so a run can be repeated |
 | `--server <url>` | Attach to a running server instead of starting one; the organizer key comes from `BOTSHOT_ADMIN_KEY` |
 | `--keep` | Keep the started server's data directory in the run folder (`server-data/`) |

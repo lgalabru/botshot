@@ -255,7 +255,7 @@ async fn a_quick_test_desk_match_plays_to_the_end_over_http_with_a_console() {
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     let agent = body["result"]["agent_id"].as_str().unwrap().to_string();
-    assert_eq!(body["result"]["fee"], 100.0, "{body}");
+    assert_eq!(body["result"]["fee"], 50.0, "{body}");
     let (status, body) = server
         .act(
             &id,

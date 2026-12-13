@@ -129,7 +129,9 @@
 	}
 	.who {
 		display: grid;
+		grid-template-columns: minmax(0, 1fr);
 		min-width: 0;
+		overflow: hidden;
 		line-height: 1.15;
 	}
 	.name {
@@ -235,6 +237,24 @@
 		}
 		.chart {
 			grid-row: auto;
+		}
+	}
+	@container desk (max-width: 460px) {
+		/* A phone: the worth keeps its room and the name gives way. */
+		.standings li {
+			grid-template-columns: 0.8rem 1.6rem minmax(0, 1fr) auto 3.4rem;
+			gap: 0.35rem;
+			padding: 0.15rem 0.35rem;
+		}
+		.worth {
+			font-size: 1rem;
+			min-width: 0;
+		}
+		.delta {
+			font-size: 0.7rem;
+		}
+		.arrow {
+			display: none;
 		}
 	}
 	.wait {

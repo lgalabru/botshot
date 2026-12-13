@@ -107,7 +107,7 @@
 				{/if}
 			</li>
 		{:else}
-			<li class="none">{over ? 'No agents at the bell' : 'No agents yet: the treasury earns nothing'}</li>
+			<li class="none">{over ? 'No agents at the bell' : desk.agents.length ? 'No agents left: the treasury earns nothing' : 'No agents yet: the treasury earns nothing'}</li>
 		{/each}
 	</ul>
 	<footer class="foot">
