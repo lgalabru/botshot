@@ -836,7 +836,9 @@ impl Stage {
             json!({"upload_id": id, "status": if passed { "passed" } else { "failed" },
                    "code": checked.code, "detail": checked.detail,
                    "shape": checked.shape,
-                   "qualify": {"calls": checked.calls, "slowest_us": checked.slowest_us}}),
+                   "qualify": {"calls": checked.calls, "slowest_us": checked.slowest_us},
+                   // Wall time: for the commentary, never for a score.
+                   "ms": checked.ms}),
             Visibility::Public,
         );
         let u = &mut self.uploads[id as usize];
