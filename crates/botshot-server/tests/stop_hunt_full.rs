@@ -242,6 +242,16 @@ async fn a_quick_test_bracket_plays_to_a_champion_over_http() {
     // The first stage stays in the catalog, retired, so its matches still show.
     let first = games.iter().find(|g| g["id"] == "stop_hunt").unwrap();
     assert_eq!(first["retired"], true);
+    // Retired is a menu matter: the API still creates its matches, for tests and old scenarios.
+    let (status, body) = server
+        .call(
+            Method::POST,
+            "/api/admin/matches",
+            Some(KEY),
+            Some(json!({"name": "First stage", "game": "stop_hunt", "settings": {}})),
+        )
+        .await;
+    assert!(status.is_success(), "{status} {body}");
 
     let mut settings = game["presets"]
         .as_array()

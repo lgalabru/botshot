@@ -1137,8 +1137,7 @@ fn a_hunter_the_keeper_liquidates_is_spent() {
     let last = m
         .fills
         .iter()
-        .filter(|f| f.side_of("hunter").is_some())
-        .next_back()
+        .rfind(|f| f.side_of("hunter").is_some())
         .unwrap();
     assert_eq!(
         (last.step, last.liquidation, last.maker),

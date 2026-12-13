@@ -42,7 +42,7 @@ at the top of the script) and `--sniper-scale`. The checked-in models use neithe
 Every model but `sniper` is a small graph of `Greater`, `Where`, `Mul`, `Tanh` and friends over
 named indexes, its counters in `state`. The three hunting Hunters share one shape: they wait,
 then commit to a push of 20 steps at full size and urgency toward the Trader's stop, then rest
-and cover their position slowly. They differ in what fires the push: `burst` a thin book or a
-shake toward the stop, `grind` the price having come 3 % toward the stop, `sniper` its ridge
-forecast of the next 20 returns (fitted in float64 on the dump, λ = 10⁻³ × rows) pointing far
-enough at the stop.
+and cover their position slowly. None fires before the price has come some way toward the
+stop since the bout began. They differ in what fires the push: `burst` a thin book or a shake
+toward the stop, `grind` the price alone (3 % toward the stop), `sniper` its ridge forecast of the
+next 20 returns (fitted in float64 on the dump, λ = 10⁻³ × rows) pointing far enough at the stop.

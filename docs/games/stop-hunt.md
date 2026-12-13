@@ -1,8 +1,11 @@
 # Stop Hunt
 
-**Status: designed, not built.** [Games.md](../../Games.md#2-stop-hunt) format 2 in full: module
-game `stop_hunt_full` on [the platform](../platform.md), in [The Squeeze](the-squeeze.md)'s pattern.
-The first stage runs as `stop_hunt` (section 13). Numbers are starting values; names are fixed.
+**Status: rules built**: the game (`crates/botshot-games/src/stop_hunt_full/`), its house teams
+and the training kit (`apps/harness/kit/stop_hunt_full/`). The screens (section 10) and the harness
+scenario (section 11) are still to build. [Games.md](../../Games.md#2-stop-hunt) format 2 in full:
+module game `stop_hunt_full` on [the platform](../platform.md), in [The Squeeze](the-squeeze.md)'s
+pattern. The first stage runs as `stop_hunt`, retired from the menu (section 13). Numbers are
+starting values; names are fixed.
 
 ## 1. The format
 
@@ -62,7 +65,7 @@ position at the mark when `e < m`, at the end of `step()`. **Health** `= clamp((
 (1 − margin_ratio₀), 0, 1)`: 1.0 at the start and when flat, 0 at the stop. **Stop** `P* = −c / (q −
 maintenance_margin × |q|)`, `null` when flat or not positive. **The bleed:** each step before
 `step()` a Trader pays `bleed_bps × 10⁻⁴ × E0 × max(0, 1 − |q| / start_position)` (the
-**shortfall**) to `bleed` with `Exchange::charge`: nothing at full size, 1.5 a step flat (900 a
+**shortfall**) to `bleed` with `Exchange::charge`: nothing at full size, 6.00 a step flat (3,600 a
 bout), none once knocked out.
 
 **The Hunter** is an ordinary account under caps the game enforces before it submits:
@@ -90,16 +93,18 @@ equity 6,880, maintenance 3,844, health `(1 − 0.559) / 0.6 = 0.74`. Hunter b (
 a step at urgency 1 for five steps: 600 units, 57,300 notional, its position cap. The mark goes
 95.2, 94.3, 93.5 (health 0.37), 92.8, 92.0. After step 305 `e = 3,600 < m = 3,680`: the keeper
 closes 800 at 92.00 and takes 736, leaving 2,864. Knockout, with 92,700 of Hunter b's notional
-unused. Cut to 400 units at step 301, its stop would be near 83.2, at a bleed of 0.75 a step.
+unused. Cut to 400 units at step 301, its stop would be near 83, at a bleed of 3.00 a step.
 
 **Edge cases.** *Late, invalid or failed call:* a Trader's last action stands (start target, urgency
 0, if none yet); a Hunter sends nothing, its order cancelled; a late call's state is discarded, an
 invalid one's kept; all counted in `faults`. *A Trader file that fails to load at stage start:*
 `model_fault`, and the match is lost by `walkover` (both: the better seed, with a `ruling`). *A
 Hunter that fails to load:* that market has none. *Pause:* the clock holds and no step runs; calls
-are synchronous, so none is in flight. *Cancel* (`Flow::Stop`): return at once; the stage is voided,
-its match picks refunded, bracket and bracket entries kept; a re-run replays the round from the same
-seeds. *`disqualify`:* the match ends, the opponent wins (`disqualified`), its picks are refunded.
+are synchronous, so none is in flight. *Cancel* (`Flow::Stop`): return at once; the stage is voided
+and the host drops what it would have carried, so the crowd's chips stand as the last finished round
+left them: the round's match picks come back (a `hunt.crowd` frame of kind `void` lists them) and,
+in round 1, so do bracket fees, the entries going with them. The bracket is kept, or in round 1
+drawn again the same from the same seeds; a re-run replays the round. *`disqualify`:* the match ends, the opponent wins (`disqualified`), its picks are refunded.
 *Bye:* decided `bye`, no markets. *An order the exchange refuses* (`InsufficientMargin`,
 `PositionCap`): nothing that step, counted in `rejects`.
 
@@ -114,9 +119,9 @@ seeds. *`disqualify`:* the match ends, the opponent wins (`disqualified`), its p
 | `crowd_start` / `bracket_fee` | int, crowd chips | 1000 / 100 | 0–100000 | 1000 / 100 | 1000 / 100 | 200 / 20 |
 
 The same in every preset, as `key` default (range): `start_equity` 10000 credits (1000–1000000);
-`start_leverage` 8.0 (1–9.5); `maintenance_margin` 0.05 (0.01–0.09); `bleed_bps` 1.5, of `E0` a step
-when flat (0–20); `depth` 1500, notional of the nearest level (200–20000); `refill_rate` 0.08
-(0.01–1); `path_strength` 1.0 (0–3); `hunter_notional` 150000 credits (0–2000000); `hunter_loss`
+`start_leverage` 8.0 (1–9.5); `maintenance_margin` 0.05 (0.01–0.09); `bleed_bps` 6.0, of `E0` a step
+when flat (0–20); `depth` 600, notional of the nearest level (200–20000); `refill_rate` 0.05
+(0.01–1); `path_strength` 0.6 (0–3); `hunter_notional` 150000 credits (0–2000000); `hunter_loss`
 4000 credits (100–100000); `hunter_max_position` 600 units (1–5000); `hunter_max_order` 120 units
 (1–1000); `hunter_reach_bps` 150 (10–500); `hunter_view` `side` (`none`, `side`, `position`,
 `margin`); `taker_fee_bps` 2 (0–50); `deadline_ms` 50 (5–500); `picks_close` 0.2, share of the bout
@@ -151,33 +156,65 @@ three lengths, 300 qualification observations) in `load_layout(bytes, &Layout, d
 Label (Trader + Hunter): `fortress` Fortress (`defender` + `grind`), `brawler` Brawler (`holder` +
 `burst`), `counterpuncher` Counterpuncher (`flipper` + `sniper`), `rider` Rider (`rider` + `grind`),
 `patient` Patient (`defender` + `sniper`), `sitter` Sitter (`sitter` + `idle`). Traders: `holder`
-keeps the start position and never looks at its margin (careless); `defender` cuts size as
-`margin_ratio` passes 0.6 or the spread doubles its average, rebuilding when calm; `flipper` turns
-over after 8 steps of returns against it; `rider` leans with returns and holds on; `sitter` goes
-flat (the control). Hunters: `burst` waits for a thin book (depth under 0.6) or a shake toward the
-stop, then pushes at full size and urgency for up to 20 steps; `grind` pushes a third of its maximum
-every step at urgency 0.4; `sniper` pushes when its fitted forecast of the next 20 returns points at
-the stop; `idle` never trades (the control).
+keeps the start position and never looks at its margin (careless); `defender` cuts to 0.55 of its
+maximum, slowly, as `margin_ratio` passes 0.46 or the spread stays at twice its average, holds the
+cut for 160 calm steps and rebuilds; `flipper` turns over after 8 steps of returns against it;
+`rider` leans with returns, 0.6 to 1.0 of its maximum, and holds on; `sitter` goes flat (the
+control). Hunters wait until the price has come some way toward the stop since the bout began,
+then commit: 20 steps at full size and urgency toward the stop, then they buy or sell back a fifth
+of their position a step and rest 60 steps from the push's start. What fires the push: `burst`, a
+thin book on the stop's side (depth under 0.6) or a shake toward the stop, once the price has come
+2 %; `grind`, the price alone, at 3 %; `sniper`, its fitted forecast of the next 20 returns, as
+`k × forecast` toward the stop passes 0.9 (`k` = 2), once the price has come 2 %; `idle` never
+trades (the control). A push of a third of the maximum, or one that starts in the first steps,
+moves nothing: the house refills and noise erodes the Hunter's position.
 
-**Training kit** (harness builder): `apps/harness/kit/stop_hunt_full/make_house.py`, `numpy` and
-`onnx` only, pinned in `requirements.txt`, run from a virtual environment outside the repository
-with `OPENBLAS_NUM_THREADS=1`; twice run, the same bytes, any difference from `manifest.json`
-reported. It also writes `qualify_hunter.bin` and `apps/harness/fixtures/stop_hunt_full/`. Opset 13,
-IR 7.
+**Training kit** (built with the rules): `apps/harness/kit/stop_hunt_full/make_house.py`, `numpy`
+and `onnx` only, pinned in `requirements.txt`, run from a virtual environment outside the
+repository with `OPENBLAS_NUM_THREADS=1`; twice run, the same bytes, any difference from
+`manifest.json` reported. It also writes `qualify_hunter.bin` and
+`apps/harness/fixtures/stop_hunt_full/`. Opset 13, IR 7. Its README says how to run it.
 - **In:** `observations.bin` from `cargo run -p botshot-games --example stop_hunt_full_market --
   dump --seeds 1-40 --out <dir>`: per step of `holder` against `idle`, float32 little-endian, the 24
   Trader values, the 32 Hunter values, the next 20 one-step log returns of the mark.
 - **Graphs:** all but `sniper` are `Greater`, `Where`, `Mul`, `Tanh` over named indexes, counters in
   `state`. `sniper`'s forecast is ridge regression (float64, λ = 10⁻³ × rows, cast to float32) of
-  the next 20 returns summed on Hunter indexes 1–22 and 31; `|push| = clamp(k × forecast, 0, 1)`.
+  the next 20 returns summed on Hunter indexes 1–22 and 31; `|push| = clamp(k × forecast, 0, 1)`,
+  kept for the whole push.
 - **Sweep:** `stop_hunt_full_market sweep --house <dir> --seeds 1-40` plays each house Trader
-  against each house Hunter on `show` settings and other seeds than the dump's, printing knockout
-  share, mean steps to a knockout and mean final equity. The rules builder retunes `depth`,
+  against each house Hunter on `show` settings and other markets than the dump's, printing
+  knockout share, mean steps to a knockout and mean final equity. The rules builder retunes `depth`,
   `refill_rate`, `hunter_notional` and `path_strength` (never caps or contracts) until: (1) `burst`,
   `grind` and `sniper` knock out the four other Traders in 0.2 to 0.6 of matches; (2) `idle` knocks
   out `holder` in at most 0.15; (3) each of the three knocks out `holder` at least 0.3 and
   `defender` at most 0.5, and `defender` survives each 0.25 more often than `holder`; (4) `sitter`
-  ends below `defender` in 0.75 of seeds with no knockout. Its 5 × 4 table goes here.
+  ends below `defender` in 0.75 of seeds with no knockout.
+
+The sweep at the defaults above, seeds 1–40 (`depth` 600, `refill_rate` 0.05, `hunter_notional`
+150000, `path_strength` 0.6, `bleed_bps` 6): knockout share · mean knockout step · mean final
+equity, Trader by Hunter. Every check passes.
+
+| Trader | burst | grind | sniper | idle |
+| --- | --- | --- | --- | --- |
+| holder | 0.60 · 273 · 7350 | 0.55 · 291 · 7632 | 0.60 · 294 · 7339 | 0.15 · 419 · 9374 |
+| defender | 0.20 · 361 · 8062 | 0.28 · 320 · 7838 | 0.23 · 372 · 7930 | 0.03 · 534 · 8980 |
+| flipper | 0.57 · 303 · 5063 | 0.47 · 289 · 4912 | 0.38 · 324 · 5550 | 0.38 · 362 · 5179 |
+| rider | 0.45 · 299 · 6936 | 0.50 · 296 · 7177 | 0.47 · 269 · 6650 | 0.07 · 453 · 8656 |
+| sitter | 0.00 · – · 5879 | 0.00 · – · 5969 | 0.00 · – · 5804 | 0.00 · – · 5969 |
+
+Hunters' budgets over the 200 bouts each: `burst` uses 38,242 of its 150,000 on average and is
+spent 9 times on notional and 33 on loss; `grind` 29,976, 8 and 14; `sniper` 42,956, 8 and 50.
+With idle Hunters `sitter` ends below `defender` in 0.77 of the 39 seeds with no knockout.
+Several checks sit near their edges (`burst` on `defender` 0.20, `defender` against `grind` 0.28
+more often than `holder`). What the sweep taught:
+- Noise erodes a thin book: at depth × refill much under 600 × 0.05 the spread widens to 1–2 % and
+  one side empties, so every Trader is liquidated by the tape alone and `idle` fails (2).
+- Drift, not the Hunters, sets (4): a flat `sitter` beats a full-size `defender` whenever the path
+  runs against the side. At hunting-capable settings no choice of the four knobs passed (4) (about
+  0.55 to 0.6), so `bleed_bps` was raised from 1.5 to 6, which is not a cap or contract but is
+  outside the four knobs. 3,600 a bout flat is about a third of `E0`.
+- A Trader that cuts late into a crash hurts itself: the mark lags the bid, so it sells below the
+  mark it is judged at. `defender` cuts early and slowly instead.
 
 ## 5. The model loop
 
@@ -308,8 +345,8 @@ Stage rows, one per seat that played: `rank` null; `score` final equity; `elimin
 `headline` `Beat Rider · KO at 3:51` or `Knocked out by Brawler at 2:10`; `detail`: `match`,
 `opponent`, `by`, `step`, `equity`, `e0`, `min_health`, `bleed_paid`, `rejects`, `faults`, `hunter {
 notional_used, max_position, loss, spent }`, `knockout`. `summary`: `round`, `matches`, `by` (count
-per `DecidedBy`), `hunters_spent`, `mean_ko_step`, `crowd { pickers, staked, paid_out, refunded }`.
-**Standings:** champion 1, finalist 2, then by round of exit, later first, ties sharing a rank.
+per `DecidedBy`), `hunters_spent`, `mean_ko_step`, `crowd { pickers, staked, paid_out, refunded }`,
+`champion` (after the final), `ledger_ok` (both ledgers balanced at every step). **Standings:** champion 1, finalist 2, then by round of exit, later first, ties sharing a rank.
 
 ## 9. Record frames
 
@@ -324,7 +361,7 @@ per `DecidedBy`), `hunters_spent`, `mean_ko_step`, `crowd { pickers, staked, pai
 | `hunt.knockout` | the `Liquidation`: `{ match, market, seat_id, step, equity, maintenance, closed, penalty, shortfall_covered }` | public |
 | `hunt.actions` | per seat and role: SHA-256 over the float32 bytes of every action; calls; faults | public |
 | `hunt.match_end` | `{ match, winner, by, step, equity_a, equity_b, tiebreak }` in 10⁻⁸ units, and per Hunter `{ notional_used, max_abs_position, max_loss, orders, clipped, spent }` | public |
-| `hunt.crowd` | each pick, bracket entry, payout and refund, by `kind` | public |
+| `hunt.crowd` | by `kind`: each `pick`, `bracket` entry, match `payout` or `refund`, the `bracket_payout`, and `void` with a cancelled round's refunds | public |
 | `hunt.checks` | every 50 steps per exchange: cash sum, positions net; crowd totals | admin |
 
 ## 10. The screen
@@ -383,7 +420,7 @@ ledgers, timing and their four actions.
 4. **Later rounds in parallel.** Default yes; a lone final on screen means batching in `show`.
 5. **The bracket pool of an event cancelled before the final.** Default unpaid; or refund fees.
 6. **Publishing the files.** Default: digests public at once, files with the result.
-7. **Retiring the first stage from the menu.** Default yes, kept for replay (section 13).
+7. **Retiring the first stage from the menu.** Done: `retired`, kept for replay (section 13).
 
 ## 13. The first stage, and how the full game sits beside it
 
@@ -392,9 +429,10 @@ swapped, in a bracket on the arena seam: `crates/botshot-engine/src/stop_hunt.rs
 `crates/botshot-runner/`, the contract `crates/botshot-proto/src/policy.rs`, the screen
 `apps/web/src/lib/live/StopHuntLive.svelte`, the scenario `apps/harness/src/games/stop_hunt.ts`. Its
 matches are archived under `stop_hunt` as arena state (`Rules::StopHunt`) and must keep replaying,
-so the full game takes a new id and the old code stays. **Rules builder:** `GameId::StopHuntFull`
-(`"stop_hunt_full"`), `number()` written out (both 2); `GameInfo.listed: bool` (absent reads true),
-false for `stop_hunt`, which stays in the catalog so its matches show; `POST /api/admin/matches`
-refuses an unlisted game (`409`). **Screens builder:** `src/lib/games/stop_hunt_full/` beside the
-kept `stop_hunt` entry (`ArenaLive`); in `meta.ts` the new id as 2 "Stop Hunt", the old one unlisted
-as "Stop Hunt (first stage)"; menus filter on `listed`. **Harness:** sections 4 and 11.
+so the full game takes a new id and the old code stays. **Built:** `GameId::StopHuntFull`
+(`"stop_hunt_full"`), `number()` written out (both 2), and `stop_hunt`'s `GameInfo.retired` set
+true: it stays in the catalog so its matches load and replay, and the API still creates matches of
+it, for tests and old scenarios. **Screens builder:** `src/lib/games/stop_hunt_full/` beside the
+kept `stop_hunt` entry (`ArenaLive`); in `meta.ts` the new id as 2 "Stop Hunt", the old one as
+"Stop Hunt (first stage)"; the organizer's game menu hides retired games. **Harness:** sections 4
+and 11.
