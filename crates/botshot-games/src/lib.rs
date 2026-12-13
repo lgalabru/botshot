@@ -10,6 +10,7 @@ use botshot_kit::Game;
 
 pub mod burn_rate;
 pub mod earnings_call;
+pub mod paper_trail;
 #[cfg(feature = "sandbox")]
 pub mod sandbox;
 pub mod table_stakes;
@@ -23,6 +24,7 @@ pub fn games() -> Vec<Arc<dyn Game>> {
     let mut games: Vec<Arc<dyn Game>> = Vec::new();
     games.push(Arc::new(burn_rate::BurnRate));
     games.push(Arc::new(earnings_call::EarningsCall));
+    games.push(Arc::new(paper_trail::PaperTrail));
     games.push(Arc::new(table_stakes::TableStakes));
     games.push(Arc::new(the_pit::ThePit));
     #[cfg(feature = "sandbox")]

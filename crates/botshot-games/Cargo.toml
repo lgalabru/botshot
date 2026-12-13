@@ -21,3 +21,5 @@ unicode-normalization = "0.1"
 
 [dev-dependencies]
 botshot-kit = { path = "../botshot-kit", features = ["testing"] }
+botshot-proto = { path = "../botshot-proto" }
+botshot-runner = { path = "../botshot-runner" }
