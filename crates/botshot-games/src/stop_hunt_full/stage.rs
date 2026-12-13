@@ -878,18 +878,12 @@ impl Stage {
                 self.end_match(ctx, m, winner, DecidedBy::Knockout, Some(step));
             }
             _ => {
-                let (la, lb) = (&kos[0].1, &kos[1].1);
                 for (x, liq) in &kos {
                     self.matches[m]
                         .knockouts
                         .push((*x, liq.clone(), self.now_ms));
                 }
-                let ea = units_of(la.equity);
-                let ma = units_of(la.maintenance);
-                let eb = units_of(lb.equity);
-                let mb = units_of(lb.maintenance);
-                let left = ea * mb;
-                let right = eb * ma;
+                let (left, right) = margin_left(&kos[0].1, &kos[1].1);
                 self.matches[m].tiebreak = Some((left, right));
                 if left == right {
                     let text = "Both Traders liquidated in the same step with the same margin left: the better seed goes through.".to_string();
@@ -1590,6 +1584,15 @@ impl Stage {
             .filter(|s| s.winner.as_deref() == Some(seat))
             .count()
     }
+}
+
+/// Two Traders liquidated in one step: `e_a × m_b` against `e_b × m_a` in 10⁻⁸ units, so the
+/// higher `equity / maintenance` is the larger side with no division and no rounding between
+/// the two.
+pub(super) fn margin_left(a: &Liquidation, b: &Liquidation) -> (i128, i128) {
+    let (ea, ma) = (units_of(a.equity), units_of(a.maintenance));
+    let (eb, mb) = (units_of(b.equity), units_of(b.maintenance));
+    (ea * mb, eb * ma)
 }
 
 fn side_name(side: i64) -> &'static str {
