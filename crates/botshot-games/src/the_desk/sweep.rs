@@ -437,17 +437,17 @@ pub const ROWS: [(&str, Condition, [&str; 5]); 12] = [
     (
         "pair linked (on the follower)",
         Condition::Linked,
-        ["+", "+", "−", "+", "+"],
+        ["−", "−", "−", "+", "−"],
     ),
     (
         "decoupling (on the follower)",
         Condition::Decoupling,
-        ["−", "−", "+", "−", "−"],
+        ["−", "−", "±", "−", "−"],
     ),
     (
         "four in one range market, each",
         Condition::FourRange,
-        ["+", "+", "·", "", ""],
+        ["·", "+", "·", "", ""],
     ),
     (
         "four in one trend market, each",

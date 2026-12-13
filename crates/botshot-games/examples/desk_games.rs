@@ -10,7 +10,7 @@
 //! reports, or ignores them), `agents` (each agent of a well-placing desk, by its market's
 //! character).
 //!
-//! `SHOW=1` prints every seed. `ALONE=1` seats two idle console desks in place of the two house
+//! `SET=key=value,key=value` overrides the preset's settings, for tuning. `SHOW=1` prints every seed. `ALONE=1` seats two idle console desks in place of the two house
 //! fillers, so no other desk trades the markets the scenario is about.
 
 use std::collections::BTreeMap;
@@ -29,6 +29,18 @@ const HOUSE: [(&str, &str); 6] = [
     ("Swarm", "swarm"),
 ];
 
+/// The preset with the overrides `SET` names.
+fn game_for(preset: &str, seed: u64) -> TestMatch {
+    let mut game = TestMatch::new(TheDesk).preset(preset).seed(seed);
+    for pair in std::env::var("SET").unwrap_or_default().split(',') {
+        if let Some((key, value)) = pair.split_once('=') {
+            let value: Value = serde_json::from_str(value).unwrap_or_else(|_| value.into());
+            game = game.setting(key, value);
+        }
+    }
+    game
+}
+
 fn worth(run: &MatchRun, stage: usize, seat: &str) -> f64 {
     run.stages[stage]
         .end
@@ -42,8 +54,9 @@ fn houses(seeds: u64, preset: &str) {
     let mut worths: BTreeMap<String, Vec<f64>> = BTreeMap::new();
     let mut stats: BTreeMap<String, Vec<Value>> = BTreeMap::new();
     let mut roles: BTreeMap<String, (f64, f64, f64)> = BTreeMap::new();
+    let mut placed: BTreeMap<String, Vec<f64>> = BTreeMap::new();
     for seed in 1..=seeds {
-        let mut game = TestMatch::new(TheDesk).preset(preset).seed(seed);
+        let mut game = game_for(preset, seed);
         for (name, id) in HOUSE {
             game = game.house(name, id);
         }
@@ -63,6 +76,7 @@ fn houses(seeds: u64, preset: &str) {
         }
         for (k, stage) in run.stages.iter().enumerate() {
             let Some(end) = &stage.end else { continue };
+            placements(stage, &mut placed);
             for (role, v) in end.summary["by_role"].as_object().unwrap() {
                 let e = roles.entry(role.clone()).or_default();
                 e.0 += v["agents"].as_f64().unwrap_or(0.0);
@@ -87,6 +101,15 @@ fn houses(seeds: u64, preset: &str) {
             pnl / n,
             wages / n
         );
+    }
+    if std::env::var("PLACED").is_ok() {
+        for (k, v) in &placed {
+            println!(
+                "placed {k}: n {} mean pnl {:+.0}",
+                v.len(),
+                v.iter().sum::<f64>() / v.len() as f64
+            );
+        }
     }
     println!(
         "| Desk head | wins | stages | mean worth | min | max | hires | recalls | moves | wages | fees | trading |"
@@ -113,6 +136,85 @@ fn houses(seeds: u64, preset: &str) {
     }
 }
 
+/// Each agent's trading result by its role and its market's true character when it was hired.
+fn placements(stage: &botshot_kit::testing::StageRun, out: &mut BTreeMap<String, Vec<f64>>) {
+    let Some(opened) = stage
+        .records_of("desk.schedule_open")
+        .first()
+        .map(|v| v["value"].clone())
+    else {
+        return;
+    };
+    let events = stage.events(&Viewer::Public);
+    let mut pnl: BTreeMap<String, f64> = BTreeMap::new();
+    for e in &events {
+        if e.kind == "agent_gone" {
+            pnl.insert(
+                e.data["agent_id"].as_str().unwrap_or("").into(),
+                e.data["pnl"].as_f64().unwrap_or(0.0),
+            );
+        }
+    }
+    let public = stage.view(&Viewer::Public).public;
+    for d in public["desks"].as_array().into_iter().flatten() {
+        for a in d["agents"].as_array().into_iter().flatten() {
+            if a["status"] != "gone" {
+                pnl.insert(
+                    a["agent_id"].as_str().unwrap_or("").into(),
+                    a["pnl"].as_f64().unwrap_or(0.0),
+                );
+            }
+        }
+    }
+    for e in &events {
+        if e.kind != "hired" {
+            continue;
+        }
+        let role = e.data["role"].as_str().unwrap_or("");
+        let target = e.data["target"].as_str().unwrap_or("");
+        let mut c = opened["characters"][target]
+            .as_str()
+            .unwrap_or("?")
+            .to_string();
+        for ch in opened["changes"].as_array().into_iter().flatten() {
+            if ch["target"] != target || ch["at_ms"].as_u64().unwrap_or(0) > e.at_ms {
+                continue;
+            }
+            match ch["kind"].as_str().unwrap_or("") {
+                "trend_turn" => c = ch["detail"]["to"].as_str().unwrap_or("").into(),
+                "listing" => c = format!("trend {}", ch["detail"]["dir"].as_str().unwrap_or("")),
+                "vol_shift" => {
+                    c = if ch["detail"]["factor"].as_f64().unwrap_or(1.0) > 1.0 {
+                        format!("{} ×3", c.replace(" ×3", ""))
+                    } else {
+                        c.replace(" ×3", "")
+                    }
+                }
+                _ => {}
+            }
+        }
+        let kind = c.split(' ').next().unwrap_or("").to_string()
+            + if c.contains('×') { " ×3" } else { "" };
+        if let Some(p) = pnl.get(e.data["agent_id"].as_str().unwrap_or("")) {
+            if show_on() && role == "trend" {
+                let gone = events
+                    .iter()
+                    .find(|g| {
+                        g.kind == "agent_gone"
+                            && g.data["agent_id"] == e.data["agent_id"]
+                            && g.data["desk"] == e.data["desk"]
+                    })
+                    .map(|g| (g.at_ms, g.data["why"].clone()));
+                println!(
+                    "  {} {} {target} {c} hired {} gone {gone:?} amount {} pnl {p:.0}",
+                    e.data["desk"], e.data["agent_id"], e.at_ms, e.data["amount"]
+                );
+            }
+            out.entry(format!("{role} on {kind}")).or_default().push(*p);
+        }
+    }
+}
+
 /// The characters and the schedule a stage drew, from the opened commitment.
 fn admin(run: &MatchRun) -> Value {
     let opened = run.stages[0].records_of("desk.schedule_open");
@@ -136,9 +238,7 @@ fn console(mut game: TestMatch, seat: &str, end_ms: u64, orders: &[(u64, Value)]
 }
 
 fn two_desks(preset: &str, seed: u64) -> TestMatch {
-    let game = TestMatch::new(TheDesk)
-        .preset(preset)
-        .seed(seed)
+    let game = game_for(preset, seed)
         .seat("Console", EntryDraft::text(""))
         .seat("Other", EntryDraft::text(""));
     if std::env::var("ALONE").is_ok() {
@@ -178,6 +278,11 @@ struct React {
     scout: bool,
     act_on_reports: bool,
     scout_lead_ms: u64,
+    /// The sector it works first and scouts: a desk with a scout keeps its agents where the
+    /// scout can see.
+    focus: Option<&'static str>,
+    /// How long after a turn it waits before putting a trend agent back on the new trend.
+    rehire_ms: u64,
 }
 
 fn sector(sym: &str) -> &'static str {
@@ -210,6 +315,9 @@ fn placing_with(
     let mut at = 1_000;
     let mut order: Vec<&str> = free.to_vec();
     order.sort_by_key(|sym| !thin.contains(sym));
+    if let Some(focus) = react.focus {
+        order.sort_by_key(|sym| sector(sym) != focus);
+    }
     let hire = |agents: &mut Vec<(String, &'static str, String, bool)>,
                 out: &mut Vec<(u64, Value)>,
                 at: u64,
@@ -248,11 +356,13 @@ fn placing_with(
         for a in &agents {
             *counts.entry(sector(&a.2)).or_default() += 1;
         }
-        let best = counts
-            .iter()
-            .max_by_key(|(_, n)| **n)
-            .map(|(s, _)| *s)
-            .unwrap_or("farm");
+        let best = react.focus.unwrap_or_else(|| {
+            counts
+                .iter()
+                .max_by_key(|(_, n)| **n)
+                .map(|(s, _)| *s)
+                .unwrap_or("farm")
+        });
         out.push((at, json!({"type": "hire", "role": "scout", "target": best})));
         agents.push((
             format!("{letter}{}", agents.len() + 1),
@@ -262,6 +372,7 @@ fn placing_with(
         ));
         scouted = Some(best);
     }
+    let rehire_ms = react.rehire_ms;
     for c in opened["changes"].as_array().unwrap() {
         let kind = c["kind"].as_str().unwrap_or("");
         let target = c["target"].as_str().unwrap_or("").to_string();
@@ -324,10 +435,15 @@ fn placing_with(
                 _ => {
                     out.push((react, json!({"type": "recall", "agent_id": id})));
                     agents[i].3 = false;
-                    // Back in once a halt has reopened, if the market still suits the role.
-                    if kind == "halt" {
+                    // Back in once a halt has reopened, or once a turn's new trend shows, if
+                    // the market still suits the role.
+                    if kind == "halt" || (kind == "trend_turn" && early) {
                         let halt_s = c["detail"]["halt_s"].as_u64().unwrap_or(0);
-                        let back = lands + halt_s * 1000 + 3_000;
+                        let back = if kind == "halt" {
+                            lands + halt_s * 1000 + 3_000
+                        } else {
+                            lands + rehire_ms
+                        };
                         let suits = match role {
                             "maker" => chars[&target] == "range",
                             _ => chars[&target].starts_with("trend"),
@@ -543,6 +659,22 @@ fn scout(seeds: u64, preset: &str) {
     let mut rows = Vec::new();
     for seed in 1..=seeds {
         let opened = admin(&two_desks(preset, seed).run());
+        // The sector with the most markets whose character suits a maker or a trend agent.
+        let focus = ["energy", "metals", "farm", "tech"]
+            .into_iter()
+            .max_by_key(|s| {
+                opened["characters"]
+                    .as_object()
+                    .unwrap()
+                    .iter()
+                    .filter(|(sym, c)| {
+                        sector(sym) == *s
+                            && !["GAS", "TIN"].contains(&sym.as_str())
+                            && c.as_str()
+                                .is_some_and(|c| c == "range" || c.starts_with("trend"))
+                    })
+                    .count()
+            });
         let mut worths = Vec::new();
         for (scout, act) in [(false, false), (true, false), (true, true)] {
             let react = React {
@@ -550,6 +682,8 @@ fn scout(seeds: u64, preset: &str) {
                 scout,
                 act_on_reports: act,
                 scout_lead_ms: scout_lead,
+                focus,
+                rehire_ms: (60_000.0 / settings["tempo"].as_f64().unwrap_or(1.0)) as u64,
             };
             let orders = placing_with(&opened, "B", 24_000, lead, &react);
             let game = console(two_desks(preset, seed), "s1", end, &[]);
@@ -649,6 +783,65 @@ fn agents(seeds: u64, preset: &str) {
     }
 }
 
+/// Each market's look at the bell against its true character then.
+fn looks(seeds: u64, preset: &str) {
+    let mut table: BTreeMap<(String, String), u32> = BTreeMap::new();
+    for seed in 1..=seeds {
+        let run = two_desks(preset, seed).run();
+        let a = admin(&run);
+        let public = run.stages[0].view(&Viewer::Public).public;
+        let mut chars: BTreeMap<String, String> = a["characters"]
+            .as_object()
+            .unwrap()
+            .iter()
+            .map(|(k, v)| (k.clone(), v.as_str().unwrap_or("").to_string()))
+            .collect();
+        for c in a["changes"].as_array().unwrap() {
+            let t = c["target"].as_str().unwrap_or("").to_string();
+            match c["kind"].as_str().unwrap_or("") {
+                "trend_turn" => {
+                    chars.insert(t, c["detail"]["to"].as_str().unwrap_or("").into());
+                }
+                "listing" => {
+                    chars.insert(t, "trend".into());
+                }
+                "vol_shift" => {
+                    let up = c["detail"]["factor"].as_f64().unwrap_or(1.0) > 1.0;
+                    let base = chars
+                        .get(&t)
+                        .cloned()
+                        .unwrap_or_default()
+                        .replace(" ×3", "");
+                    chars.insert(t, if up { format!("{base} ×3") } else { base });
+                }
+                _ => {}
+            }
+        }
+        for m in public["markets"].as_array().unwrap() {
+            let sym = m["sym"].as_str().unwrap();
+            let c = chars.get(sym).cloned().unwrap_or_default();
+            let c = c.split(' ').next().unwrap_or("").to_string()
+                + if c.contains('×') { " ×3" } else { "" };
+            if show_on() {
+                println!(
+                    "seed {seed} {sym} {c}: {} vol {} 5m {}",
+                    m["look"], m["vol_60s"], m["change_5m"]
+                );
+            }
+            *table
+                .entry((c, m["look"].as_str().unwrap_or("").to_string()))
+                .or_default() += 1;
+        }
+    }
+    for ((c, look), n) in table {
+        println!("{c} looks {look}: {n}");
+    }
+}
+
+fn show_on() -> bool {
+    std::env::var("SHOW").is_ok()
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let scenario = args.first().map_or("houses", String::as_str);
@@ -661,6 +854,7 @@ fn main() {
         "before" => before(seeds, preset),
         "scout" => scout(seeds, preset),
         "agents" => agents(seeds, preset),
+        "looks" => looks(seeds, preset),
         other => eprintln!("no scenario {other:?}"),
     }
 }

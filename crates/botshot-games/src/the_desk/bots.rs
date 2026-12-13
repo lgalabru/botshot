@@ -67,6 +67,12 @@ pub(crate) struct Tune {
 /// How far beyond the house's half-spread a trend or arb order may fill: 0.3% through the
 /// mark on a thick book, 0.6% on a thin one.
 pub(crate) const TAKE_SLIP: f64 = 0.002;
+/// The share of its margin an agent works with. A full-cap order at a price through the mark
+/// asks for more margin than the account has and is refused, every step, so an agent whose
+/// signal saturates would never trade.
+pub(crate) const MARGIN_USE: f64 = 0.9;
+/// How many of the book's half-spreads past the mark a trend agent's order may fill.
+pub(crate) const TREND_REACH: f64 = 3.0;
 /// A trend agent trades when its target is this share of its cap away.
 pub(crate) const TREND_STEP: f64 = 0.05;
 
@@ -190,7 +196,7 @@ fn sizing(world: &World, bot: &Bot, m: usize, tune: &Tune) -> (f64, f64) {
     let equity = world.ex.equity(bot.account).unwrap_or(0.0);
     let mark = world.mark(m);
     let cap = if equity > 0.0 && mark > 0.0 {
-        tune.leverage * equity / mark
+        MARGIN_USE * tune.leverage * equity / mark
     } else {
         0.0
     };
@@ -219,6 +225,17 @@ fn take(world: &mut World, bot: &Bot, m: usize, size: f64, slip: f64) {
     let order = Order::ioc(world.mkts[m].id, side, price, size.abs());
     // A refusal (margin, a halt that landed this step) is retried next step.
     let _ = world.ex.submit(bot.account, order);
+}
+
+fn take_slip(world: &World, m: usize) -> f64 {
+    TAKE_SLIP + world.mkts[m].spec.book.half_spread()
+}
+
+/// A trend agent reaches further: a thin book's touch is often well outside the house's
+/// half-spread once the noise has taken the inner levels, and an order that cannot reach it
+/// never fills, so the trend agent on a thin market would sit flat through its trend.
+fn trend_slip(world: &World, m: usize) -> f64 {
+    TAKE_SLIP + TREND_REACH * world.mkts[m].spec.book.half_spread()
 }
 
 /// Every market an agent can hold a position in.
@@ -277,7 +294,7 @@ pub(crate) fn act(world: &mut World, bot: &mut Bot, duty: Duty, tune: &Tune) {
             let mk = &world.mkts[m];
             let target = trend_target(mk.ema_fast, mk.ema_slow, cap, tune);
             if (target - inv).abs() >= TREND_STEP * cap && cap > 0.0 {
-                let slip = TAKE_SLIP + world.mkts[m].spec.book.half_spread();
+                let slip = trend_slip(world, m);
                 take(world, bot, m, target - inv, slip);
             }
         }
@@ -292,7 +309,7 @@ pub(crate) fn act(world: &mut World, bot: &mut Bot, duty: Duty, tune: &Tune) {
                 _ => 0.0,
             };
             let equity = world.ex.equity(bot.account).unwrap_or(0.0).max(0.0);
-            let notional = tune.leverage * equity / 2.0;
+            let notional = MARGIN_USE * tune.leverage * equity / 2.0;
             for (m, sign) in [(f, dir), (l, -dir)] {
                 let mark = world.mark(m);
                 let target = if mark > 0.0 {
@@ -303,7 +320,7 @@ pub(crate) fn act(world: &mut World, bot: &mut Bot, duty: Duty, tune: &Tune) {
                 let inv = position(world, bot, m);
                 // Small differences are left alone, so a held pair does not churn.
                 if (target - inv).abs() * mark >= TREND_STEP * notional.max(1.0) || target == 0.0 {
-                    let slip = TAKE_SLIP + world.mkts[m].spec.book.half_spread();
+                    let slip = take_slip(world, m);
                     take(world, bot, m, target - inv, slip);
                 }
             }

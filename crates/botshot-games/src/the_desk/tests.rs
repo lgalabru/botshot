@@ -539,6 +539,34 @@ fn every_kind_of_change_lands_as_drawn() {
 }
 
 #[test]
+fn the_show_preset_paces_its_changes_through_the_stage() {
+    let r = rules("show");
+    // Twenty minutes a table at tempo 1, the model asked about every 15 s.
+    assert_eq!(r.tempo, 1.0);
+    let trading = 1200 * 1000;
+    for seed in 1..=20 {
+        let chars = schedule::deal(&mut Rng::new(seed, "characters"));
+        let changes = schedule::draw(&r, trading, &chars, &mut Rng::new(seed, "schedule"));
+        let at: Vec<u64> = changes
+            .iter()
+            .filter(|c| c.kind != Kind::Listing)
+            .map(|c| c.tick * r.step_ms)
+            .collect();
+        // 0.7 a minute: fourteen changes besides the two listings.
+        assert_eq!(at.len(), 14, "seed {seed}");
+        // Every three minutes of the first eighteen holds a change, and none comes in the
+        // last two, when nobody could act on it.
+        for from in (0..15 * 60_000).step_by(30_000) {
+            assert!(
+                at.iter().any(|t| (from..from + 180_000).contains(t)),
+                "seed {seed}: nothing from {from} ms for three minutes: {at:?}"
+            );
+        }
+        assert!(at.iter().all(|t| *t <= 1080 * 1000), "seed {seed}: {at:?}");
+    }
+}
+
+#[test]
 fn the_schedule_is_committed_before_the_stage_and_opened_after() {
     let run = quick(4, 11).run();
     let stage = &run.stages[0];

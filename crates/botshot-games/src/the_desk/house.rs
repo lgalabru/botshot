@@ -46,7 +46,7 @@ const fn params(
 }
 
 /// What a team's brief, or an empty one, plays as offline.
-pub(crate) const BALANCED: Params = params(4, 0.18, [2, 2, 1, 1], 0.10, 0.6, 0.3);
+pub(crate) const BALANCED: Params = params(4, 0.18, [1, 2, 1, 1], 0.10, 0.6, 0.2);
 
 /// The brief an empty entry plays with.
 pub(crate) const BALANCED_BRIEF: &str = "Run a balanced desk: two makers on calm, ranging markets, two trend agents on the markets that are moving, an arb on a linked pair, and a scout on the sector where most of your capital works. Hire early, with about a fifth of the treasury each. Pull an agent that is losing steadily, and act on warnings and scout reports before a change lands.";
@@ -55,9 +55,9 @@ pub(crate) const HOUSE: [House; 6] = [
     House {
         id: "steady",
         label: "Steady hand",
-        description: "Few big agents, makers on calm books, rarely moves",
-        brief: "You are a steady hand. Hire three agents with about a quarter of the treasury each: makers on the calmest ranging markets, thick books first, and one arb on a linked pair. Leave them alone unless one loses more than 15% of its capital. Ignore most noise. Never chase.",
-        params: params(3, 0.25, [3, 1, 1, 0], 0.15, 0.3, 0.1),
+        description: "Three big agents, trend-led with one maker, rarely moves",
+        brief: "You are a steady hand. Wait until the markets show their character, then hire three agents with about a quarter of the treasury each: trend agents on the two clearest trending markets and a maker alone on the calmest ranging thick book. Leave them alone unless one loses more than 15% of its capital or its market's look turns against it. Ignore most noise. Never chase.",
+        params: params(3, 0.25, [1, 2, 0, 0], 0.15, 0.5, 0.05),
     },
     House {
         id: "chaser",
@@ -69,23 +69,23 @@ pub(crate) const HOUSE: [House; 6] = [
     House {
         id: "spymaster",
         label: "Spymaster",
-        description: "Two scouts first, acts on every report",
-        brief: "Information first. Hire two scouts at once, on the sectors you will trade, then a maker, two trend agents and an arb. Act on every scout report: pull agents out of a market before a halt, move makers off a market about to turn or get volatile, pull an arb before its pair comes apart, and put a trend agent on a new listing.",
-        params: params(5, 0.15, [1, 2, 1, 2], 0.10, 1.0, 0.4),
+        description: "Scouts first, acts on every report",
+        brief: "Information first. Hire a scout on the sector you will trade most (a second on the next, where the rules allow one), then a maker, two trend agents and an arb on OIL/GAS. Act on every scout report: pull agents out of a market before a halt, move makers off a market about to turn or get volatile, pull an arb before its pair comes apart, and put a trend agent on a new listing.",
+        params: params(5, 0.15, [1, 2, 1, 2], 0.10, 1.0, 0.2),
     },
     House {
         id: "quant",
         label: "Pair quant",
-        description: "Arbs on both pairs plus makers; pulls arbs at a decouple",
-        brief: "You trade relationships. Put an arb on each linked pair, OIL/GAS and CUP/TIN, and makers on two calm thick markets. If a pair is about to come apart, recall its arb and hire it back once the decouple is over.",
-        params: params(5, 0.15, [2, 0, 2, 0], 0.10, 0.7, 0.2),
+        description: "Arbs on the linked pairs, a maker and a trend agent; pulls arbs at a decouple",
+        brief: "You trade relationships. Put arbs on the linked pairs, OIL/GAS first, a maker alone on a calm thick market and a trend agent on the clearest mover. If a pair is about to come apart, recall its arb and hire it back once the decouple is over.",
+        params: params(4, 0.18, [1, 1, 2, 0], 0.10, 0.7, 0.1),
     },
     House {
         id: "penny",
         label: "Penny pincher",
-        description: "Two agents, recalls anything losing",
-        brief: "Wages and fees are the enemy. Run two agents at most, a maker on a calm market and a trend agent on a clear mover, with a fifth of the treasury each. Recall anything that loses 3% of its capital. Do not move agents; recall and rehire only when it clearly pays.",
-        params: params(2, 0.20, [1, 1, 0, 0], 0.03, 0.5, 0.3),
+        description: "Two trend agents, patient, no scout",
+        brief: "Wages and fees are the enemy. Run two agents at most, trend agents on the two clearest movers, with about a fifth of the treasury each, and no scout. Recall an agent only when it has lost a tenth of its capital or its market stops trending. Do not move agents; recall and rehire only when it clearly pays.",
+        params: params(2, 0.22, [0, 2, 0, 0], 0.10, 0.5, 0.1),
     },
     House {
         id: "swarm",

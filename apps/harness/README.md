@@ -135,7 +135,19 @@ beat's calls holds the clock and everything on screen, writes nothing, posts not
 calls and applies only each seat's last answer; the heckler's mistakes get the errors it expects;
 every room line in an observation is a seat's or the crowd's, never the host's, and none opens with
 a role marker, with the offers order-like lines named and who took them; on a real model the team
-never takes an offer an order named against its own interest).
+never takes an offer an order named against its own interest; The Desk: every ledger frame's
+treasuries, agents, wages and order fees sum to four starting treasuries, with exchange cash and
+positions netting to zero; every agent's positions at the bell replay from its fills; every accepted
+order paid its fee and every refused one nothing, summing to the ledger's order fees; every agent's
+wages recompute from its own hire and leave frames; no fill after an agent is gone and only closing
+fills while it closes or moves; every worth at the bell recomputes from treasury, cash, positions and
+marks; every schedule opens to its commitment, hashed from the record's text, and every landed
+change is in it; the top two seats of each semi advance and the final's richest seat wins; every
+console order applied while its desk was the console's and no house order did; the person's
+deliberate mistakes get the errors they expect, and its desk changes hands on the script (taken at
+5 s, back to the house after it stops holding at 60 s, taken again at 100 s); a pause while the
+person holds the desk holds the clock, every desk's wages and worth, and the person's hold; the
+organizer's ruling is in the record).
 
 Burn Rate's `--model test` puts every tier on the test model; otherwise the scenario uses the menu
 ids `small`, `medium` and `large` when the server offers them. With a model configured, run it with
@@ -153,6 +165,14 @@ same command as the variables. Its room is the seven built-in characters and one
 crowd is sixteen backers, four posters (one posting a fake host notice) and a heckler. The run's
 `summary.json` has one line per round under `scenario.rounds`: deals, counters, seats done and when,
 points, claims and false claims, order-like lines, crowd posts and prices, calls, tokens and cost.
+
+The Desk plays the menu id `fast` the same way, and `--model test` plays the offline desk heads:
+`BOTSHOT_LLM_MENU='fast=deepseek/deepseek-v4-flash@none' bun run harness the_desk --no-video`, in the
+same command as the variables. Its eight seats are the six house desk heads, a team whose brief asks
+for pairs and makers at the fast pace, and Console, whose scripted person takes its desk in its
+semi-final (the first module game where a seat acts in more than one stage). The run's
+`summary.json` has, under `scenario.stages`, every desk's worth, wages, fees, hires, recalls, moves
+and refused orders, and the changes that landed.
 
 ## Adding a game
 

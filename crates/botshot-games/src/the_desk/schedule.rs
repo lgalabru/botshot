@@ -101,7 +101,8 @@ pub(crate) fn deal(rng: &mut Rng) -> BTreeMap<&'static str, CharState> {
 }
 
 /// Draws the schedule: the two listings, then `round(changes_per_min × minutes)` changes over
-/// the first 90% of trading, each at least 20 s ÷ tempo from the others, targets chosen in time
+/// the first 90% of trading, one in each of that many equal slots and each at least 20 s ÷ tempo
+/// from the others, targets chosen in time
 /// order among what is eligible then.
 pub(crate) fn draw(
     rules: &Rules,
@@ -120,9 +121,12 @@ pub(crate) fn draw(
     let n = (rules.changes_per_min * trading_ms as f64 / 60_000.0).round() as usize;
     let apart = rules.scaled(20_000);
     let mut times: Vec<u64> = Vec::new();
-    for _ in 0..n {
+    // One change in each of n equal slots, so a stage never goes quiet for long while another
+    // stretch gets three changes in a row.
+    let slot = trading_ms as f64 * 0.9 / n.max(1) as f64;
+    for k in 0..n {
         for _ in 0..50 {
-            let at = (trading_ms as f64 * 0.9 * rng.uniform()) as u64;
+            let at = (slot * (k as f64 + rng.uniform())) as u64;
             if times.iter().all(|t| t.abs_diff(at) >= apart) {
                 times.push(at);
                 break;

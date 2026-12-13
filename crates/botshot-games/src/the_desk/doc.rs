@@ -13,7 +13,7 @@ use super::world::{SPECS, World, pair_legs, pair_of};
 
 /// The one-second deviation above which a market looks volatile, before × √tempo: between a
 /// thin book's range (0.125%) and a thick book's volatile market (0.3%).
-pub(crate) const VOLATILE_LOOK: f64 = 0.002;
+pub(crate) const VOLATILE_LOOK: f64 = 0.0017;
 
 /// What everyone can work out about a market from public data.
 #[derive(Debug, Clone, PartialEq)]
@@ -58,16 +58,18 @@ pub(crate) fn stats_of(w: &World, r: &Rules, m: usize) -> Stats {
     let vol_step = w.vol_k(m, s60, 10);
     let vol_1s = vol_step * (1000.0 / step as f64).sqrt();
     let n = s5m.min(have).max(1) as f64;
+    // Volatility first: a volatile market wanders far enough to pass the trend test by chance,
+    // and a trend agent placed on one loses.
     let look = if status == "halted" {
         "halted"
+    } else if vol_1s > VOLATILE_LOOK * r.tempo.sqrt() {
+        "volatile"
     } else if have >= 10 && r5m.abs() > 2.0 * vol_step * n.sqrt() {
         if r5m > 0.0 {
             "trending_up"
         } else {
             "trending_down"
         }
-    } else if vol_1s > VOLATILE_LOOK * r.tempo.sqrt() {
-        "volatile"
     } else {
         "ranging"
     };

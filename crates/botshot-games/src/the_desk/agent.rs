@@ -34,7 +34,9 @@ pub(crate) fn answer_schema(max_orders: usize) -> Value {
                 "type": "object", "additionalProperties": false,
                 "required": ["op", "agent_id", "role", "target", "amount"],
                 "properties": {
-                    "op": {"type": "string", "enum": ["hire", "fund", "withdraw", "move", "recall"]},
+                    // A model often pads the list with an empty order; a null op is skipped
+                    // rather than costing the desk its whole turn.
+                    "op": {"type": ["string", "null"], "enum": ["hire", "fund", "withdraw", "move", "recall", null]},
                     "agent_id": {"type": ["string", "null"]},
                     "role": {"type": ["string", "null"], "enum": ["maker", "trend", "arb", "scout", null]},
                     "target": {"type": ["string", "null"], "enum": targets()},
@@ -45,8 +47,8 @@ pub(crate) fn answer_schema(max_orders: usize) -> Value {
     })
 }
 
-/// The radio line and the orders of an answer that met the schema. Fields an op does not use
-/// are ignored; one missing becomes an order the desk refuses, as a person's would be.
+/// The radio line and the orders of an answer that met the schema. An order with a null op is
+/// skipped; fields an op does not use are ignored; one missing becomes an order the desk refuses, as a person's would be.
 pub(crate) fn read_answer(answer: &Value, max_orders: usize) -> (String, Vec<Op>) {
     let radio = answer
         .get("radio")
@@ -94,14 +96,18 @@ pub(crate) fn system_prompt(rules: &Rules, brief: &str) -> String {
 You do not trade yourself. You hire stock agents, fixed trading programs, and give them capital from your treasury. \
 The desk worth the most at the bell wins: worth is the treasury plus the equity of every agent still working.
 
-Roles. A maker (works one market) quotes both sides and earns the spread in calm, ranging markets, \
-thin books best; it loses in trends, at halt gaps, in volatility shifts and when other makers crowd its book. \
-A trend agent (one market) follows moving averages and earns in steady trends, new listings and a follower that \
-comes apart from its leader; it loses in ranging or volatile markets and at a turn. \
-An arb (a pair, OIL/GAS or CUP/TIN) trades the follower against its leader and earns while they stay linked; \
-it loses when a pair comes apart (decouple) or a leg halts. \
+Roles. A maker (works one market) quotes both sides and earns the spread in a calm, ranging market, best \
+when it is the only maker there: makers crowding one book share its flow and earn about nothing. It loses in \
+trends, at halt gaps and in volatility shifts. \
+A trend agent (one market) follows moving averages; it is the desk's biggest earner on a market whose look is \
+trending and on a new listing, and loses heavily on a ranging or volatile one and when a trend turns. \
+An arb (a pair, OIL/GAS or CUP/TIN) trades the follower against its leader; it earns a little on OIL/GAS while \
+the pair stays linked, cannot beat the spreads of the thin CUP/TIN, and loses when a pair comes apart (decouple) \
+or a leg halts. \
 A scout (a sector: energy, metals, farm or tech) trades nothing and holds no capital; it tells you about changes in \
-its sector {scout}s ahead, with details, where everyone else gets {public}s of warning without details.
+its sector {scout}s ahead, with details, where everyone else gets {public}s of warning without details. It pays \
+for itself only if you act on its reports: recall or move the agents a halt, a volatility shift or a turn will \
+hit, and hire onto a coming listing's sector early. A scout you do not act on is a wage for nothing.
 
 Money, in credits. Every agent draws a wage per minute while it works: maker {wm}, trend {wt}, arb {wa}, scout {ws} \
 (times the match's speed, {tempo}). Orders cost a fee: hire {fh}, fund {ff}, withdraw {fw}, move {fm}, recall {fr}. \
@@ -119,11 +125,20 @@ to everyone watching: say what you are doing in a few plain words, or leave it e
 Changes land on a committed schedule: listings, halts that reopen with a gap, volatility shifts, trends that turn, \
 pairs that come apart. Each market's look (ranging, trending, volatile) shows its character only once it has \
 traded about {ready} s (clock.traded_s); before that every market looks ranging and a hire is a guess. \
-Put makers where the look is ranging and trend agents where it is trending; keep both off volatile markets and off \
-the followers GAS and TIN, which jump around their leader. An idle treasury earns nothing, but a misplaced agent \
-loses more. Fees and wages add up: a hire and its recall cost {churn} in fees before the agent earns anything, \
-so keep a well-placed agent working unless its market's look turns against its role or a change is coming. \
-Fund or withdraw only for a real need.
+Put makers where the look is ranging, one to a book, and trend agents where it is trending; keep both off \
+volatile markets and off the followers GAS and TIN, which jump around their leader. Give each agent real \
+capital (10,000 to 25,000): a small agent earns little but pays the full wage and fees. An idle treasury earns \
+nothing, but a misplaced agent loses more.
+
+How to run the desk. A change touches only the market or pair it names. Act on a warning or a scout report \
+only for an agent working that market or a leg of that pair: recall it before a halt, a volatility shift, a \
+turn or a decouple there. Changes elsewhere are not your agents' business. Otherwise leave working agents \
+alone: a hire and its recall cost {churn} in fees, an agent needs about {ready} s of trading to earn that \
+back, and an agent recalled sooner after its hire has almost always lost money. Recall a working agent only when its \
+market's look has turned against its role or it has lost a tenth of its capital. On most turns the right \
+answer is no orders. Before an order, check it can work: your free slots are in you.slots, an agent whose \
+status is closing or moving is already leaving, an unlisted market cannot be hired on until it lists, and a \
+hire needs its capital plus the fee in the treasury.
 
 Your team's brief:
 {brief}",
@@ -620,9 +635,10 @@ pub(crate) fn offline_answer(obs: &Value, p: &Params, limits: &OfflineLimits, se
                     &mut rng,
                 ),
                 Role::Trend => moving_market(markets, &taken),
+                // The thin pair cannot beat its spreads (the design page, section 2).
                 Role::Arb => PAIRS
                     .iter()
-                    .filter(|pair| !taken.iter().any(|h| h == *pair))
+                    .filter(|pair| **pair == "OIL/GAS" && !taken.iter().any(|h| h == *pair))
                     .min_by_key(|pair| {
                         markets
                             .iter()

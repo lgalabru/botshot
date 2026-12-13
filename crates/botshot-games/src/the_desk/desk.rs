@@ -890,12 +890,17 @@ impl Office {
 
     /// Step (5): agents act in an order that rotates each step, closing ones first.
     pub fn act(&mut self) {
-        let n = self.agents.len();
+        // Scouts trade nothing and stay out of the rotation, so hiring one does not reshuffle
+        // who meets the book first.
+        let traders: Vec<usize> = (0..self.agents.len())
+            .filter(|i| self.agents[*i].role != Role::Scout)
+            .collect();
+        let n = traders.len();
         if n == 0 {
             return;
         }
         self.rotation = (self.rotation + 1) % n;
-        let order: Vec<usize> = (0..n).map(|k| (k + self.rotation) % n).collect();
+        let order: Vec<usize> = (0..n).map(|k| traders[(k + self.rotation) % n]).collect();
         let tune = self.tune;
         for closing_pass in [true, false] {
             for &i in &order {
