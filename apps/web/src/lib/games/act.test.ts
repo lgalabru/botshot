@@ -26,6 +26,15 @@ describe('act', () => {
 		expect(await act({ type: 'x' })).toBeNull();
 		expect(seen).toEqual(['No stage is running.']);
 	});
+	test('a refusal goes to the caller instead of the toast when it asks', async () => {
+		globalThis.fetch = mock(async () => Response.json({ error: { code: 'conflict', message: 'treasury_short: Treasury short by 2,300' } }, { status: 409 })) as unknown as typeof fetch;
+		const toasts: string[] = [];
+		const inline: string[] = [];
+		const act = makeAct('m', 't', { notify: (t) => toasts.push(t) });
+		expect(await act({ type: 'hire' }, { onError: (t) => inline.push(t) })).toBeNull();
+		expect(inline).toEqual(['treasury_short: Treasury short by 2,300']);
+		expect(toasts).toEqual([]);
+	});
 	test('does nothing during a replay', async () => {
 		let called = false;
 		globalThis.fetch = mock(async () => {

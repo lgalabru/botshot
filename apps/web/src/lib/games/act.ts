@@ -1,21 +1,28 @@
 // Builds the `act` a game's live view is handed (docs/platform.md, section 5). It never rejects:
 // a refused action becomes a toast and resolves to null, so a game that forgets to catch cannot
-// cause an unhandled rejection. During a replay it does nothing.
+// cause an unhandled rejection. A screen that shows the refusal where the person is looking (a
+// console) passes `onError` and gets the words instead of the toast. During a replay it does
+// nothing.
 
 import { act as send, describeFailure } from '../api/client.ts';
 import type { GameAction, Json } from '../api/types.ts';
 import { toast } from '../components/toast.ts';
 
-export type Act = (action: GameAction) => Promise<Json>;
+export interface ActOptions {
+	/** Told the refusal's words instead of a toast. */
+	onError?: (text: string) => void;
+}
+
+export type Act = (action: GameAction, options?: ActOptions) => Promise<Json>;
 
 export function makeAct(matchId: string, token: string | null, options: { replay?: boolean; notify?: (text: string) => void } = {}): Act {
 	const notify = options.notify ?? ((text: string) => toast(text, 'bad'));
-	return async (action) => {
+	return async (action, call) => {
 		if (options.replay) return null;
 		try {
 			return await send(matchId, action, token);
 		} catch (error) {
-			notify(describeFailure(error));
+			(call?.onError ?? notify)(describeFailure(error));
 			return null;
 		}
 	};

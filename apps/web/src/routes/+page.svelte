@@ -8,6 +8,7 @@
 	import RunCard from '#lib/runs/RunCard.svelte';
 	import { isRun } from '#lib/runs/runs.ts';
 	import Empty from '#lib/components/Empty.svelte';
+	import HouseText from '#lib/components/HouseText.svelte';
 	import ErrorBox from '#lib/components/ErrorBox.svelte';
 	import Icon from '#lib/components/Icon.svelte';
 	import Loading from '#lib/components/Loading.svelte';
@@ -143,6 +144,7 @@
 {#snippet card(g: GameMeta)}
 	{@const live = built.has(g.id)}
 	{@const watch = live ? watchable(g.id) : null}
+	{@const house = catalog?.games.find((x) => x.id === g.id)?.entry?.text?.house_text ?? null}
 	<li class={['game', { live }]} style:--game={g.accent}>
 		<div class="ghead">
 			<span class="glyph" aria-hidden="true">
@@ -153,6 +155,7 @@
 		<h3>{g.name}</h3>
 		<p class="tagline">{g.tagline}</p>
 		<p class="brings tiny">{g.brings}</p>
+		{#if house}<HouseText text={house} title="The house text every model reads first" />{/if}
 		<div class="gfoot">
 			{#if live}
 				<a class="button small primary" href={`/admin?new=${g.id}`} aria-label={`Create a ${g.name} match`}><Icon name="plus" size={14} /> Create</a>
@@ -185,7 +188,7 @@
 	.game {
 		position: relative;
 		display: grid;
-		grid-template-rows: auto auto 1fr auto auto;
+		grid-template-rows: auto auto 1fr auto auto auto;
 		gap: 0.3rem;
 		padding: 0.95rem 1rem 0.9rem;
 		border-radius: var(--radius);

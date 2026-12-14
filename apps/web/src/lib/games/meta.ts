@@ -20,6 +20,9 @@ export interface GameMeta {
 	accent: string;
 	/** Inner markup of a 24×24 stroked SVG. Static, written here. */
 	glyph: string;
+	/** A first version kept so its recorded matches still open and replay; a later version of
+	 *  the same format under another id takes its place on the slate. */
+	retired?: boolean;
 }
 
 export const GAMES: readonly GameMeta[] = [
@@ -37,11 +40,23 @@ export const GAMES: readonly GameMeta[] = [
 	{
 		id: 'stop_hunt',
 		number: 2,
-		name: 'Stop Hunt',
-		tagline: 'A 1v1 bracket where each team brings a trader and a hunter.',
+		name: 'Stop Hunt (first stage)',
+		tagline: 'A 1v1 bracket of Trader models against a volatile scripted market.',
 		brings: 'Teams bring a Trader model',
 		family: 'trained',
 		engine: 'arena',
+		accent: '#e5484d',
+		glyph: '<circle cx="12" cy="12" r="7.5"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/>',
+		retired: true
+	},
+	{
+		id: 'stop_hunt_full',
+		number: 2,
+		name: 'Stop Hunt',
+		tagline: 'A 1v1 bracket where each team brings a trader and a hunter.',
+		brings: 'Teams bring a Trader model and a Hunter model',
+		family: 'trained',
+		engine: 'module',
 		accent: '#e5484d',
 		glyph: '<circle cx="12" cy="12" r="7.5"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/>'
 	},
@@ -97,6 +112,18 @@ export const GAMES: readonly GameMeta[] = [
 		brings: 'Teams bring a prompt',
 		family: 'shared',
 		engine: 'arena',
+		accent: '#4fb3a0',
+		glyph: '<path d="M6 3h9l4 4v14H6z"/><path d="M9 10h7M9 13h7M9 16h4"/>',
+		retired: true
+	},
+	{
+		id: 'fine_print_shared',
+		number: 7,
+		name: 'Fine Print',
+		tagline: 'The whole entry is a 1 KB prompt, public once posted, rewritten between heats.',
+		brings: 'Teams bring a prompt; the crowd writes one seat’s lines',
+		family: 'shared',
+		engine: 'module',
 		accent: '#4fb3a0',
 		glyph: '<path d="M6 3h9l4 4v14H6z"/><path d="M9 10h7M9 13h7M9 16h4"/>'
 	},
@@ -170,8 +197,8 @@ export const GAMES: readonly GameMeta[] = [
 
 const BY_ID = new Map(GAMES.map((g) => [g.id, g]));
 
-/** The twelve formats, in Games.md order: the sandbox is left out. */
-export const SLATE: readonly GameMeta[] = GAMES.filter((g) => g.family !== 'dev');
+/** The twelve formats, in Games.md order: the sandbox and retired versions are left out. */
+export const SLATE: readonly GameMeta[] = GAMES.filter((g) => g.family !== 'dev' && !g.retired);
 
 export function gameMeta(id: string): GameMeta | null {
 	return BY_ID.get(id as GameId) ?? null;

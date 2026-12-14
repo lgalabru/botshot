@@ -183,7 +183,8 @@ pub fn game_info(registry: &Registry) -> GameInfo {
                 description: trader.description,
             })
             .collect(),
-        retired: false,
+        // The full game, `stop_hunt_full`, replaces it; old matches still replay.
+        retired: true,
     }
 }
 

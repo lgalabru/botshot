@@ -12,9 +12,13 @@
 		initialGame = null
 	}: { catalog: Catalog; adminKey: string | null; oncancel: () => void; initialGame?: string | null } = $props();
 
+	// A retired version is not offered: its matches still open, but a new one is the later
+	// version's (meta.ts).
 	// svelte-ignore state_referenced_locally
-	const first = catalog.games.find((g) => g.id === initialGame) ?? catalog.games[0];
-	let gameId = $state<GameId>(first?.id ?? 'fine_print');
+	const offered = catalog.games.filter((g) => !g.retired);
+	// svelte-ignore state_referenced_locally
+	const first = offered.find((g) => g.id === initialGame) ?? offered[0];
+	let gameId = $state<GameId>(first?.id ?? 'fine_print_shared');
 	const game = $derived(catalog.games.find((g) => g.id === gameId)!);
 	let presetId = $state<string | null>(null);
 	let values = $state<Settings>(initialSettings(first));
@@ -66,7 +70,7 @@
 
 	<fieldset class="games">
 		<legend>Game</legend>
-		{#each catalog.games as g (g.id)}
+		{#each offered as g (g.id)}
 			<label class={['game', { on: g.id === gameId }]}>
 				<input type="radio" name="{uid}-game" value={g.id} checked={g.id === gameId} onchange={() => pickGame(g.id)} />
 				<span><strong>{g.number ? `${g.number}. ` : ''}{g.name}</strong><span class="small muted">{g.tagline || g.summary}</span></span>
