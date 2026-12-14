@@ -85,7 +85,13 @@ recording works on machines with no system fonts and looks the same everywhere. 
 | `server.log`, `harness.log` | Both logs, with secrets scrubbed |
 
 `runs/index.html` lists every run by game, newest first, with its poster, headline, pass or fail,
-duration, tokens and an inline video player. It is static, needs no network and links relatively.
+duration, tokens and an inline video player. Each game's section opens with what the game is
+(`src/about.ts`), and each run says in a few sentences what happened in it: who won and by how
+much, who went out, and the game's own turns, such as the insiders busted in Paper Trail or the
+matches that ended in a knockout in Stop Hunt. The sentences are built from `summary.json` alone
+(`src/story.ts`), so rebuilding the page gives old runs their story too; a game without a
+narrator there says who won and who was out. The page is static, needs no network and links
+relatively.
 
 ## Checks
 
@@ -377,6 +383,10 @@ resume, a rewrite in the intermission, and checks read from the record. Its acti
 collected at the top of the file. Scenarios get the downloaded record as `ctx.record` before
 `checks` runs.
 
+For the gallery, add the game to `src/about.ts` (its title and a few sentences on what it is)
+and a narrator to `src/story.ts`, which turns the notes the scenario leaves in `ctx.notes` into
+what happened in the run.
+
 ## Layout
 
 | File | |
@@ -389,8 +399,9 @@ collected at the top of the file. Scenarios get the downloaded record as `ctx.re
 | `src/crowd.ts`, `src/recorder.ts` | The crowd and the browser |
 | `src/record.ts`, `src/seq.ts`, `src/checks.ts` | Checks |
 | `src/gallery.ts`, `src/summary.ts` | `runs/index.html` and the summary's shape |
+| `src/about.ts`, `src/story.ts` | The gallery's description of each game, and what happened in a run, from its summary |
 
 ```sh
-bun test           # record chain, seq, byte caps and canned briefs, gallery
+bun test           # record chain, seq, byte caps and canned briefs, gallery, run stories
 bunx tsc --noEmit
 ```
