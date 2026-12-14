@@ -330,7 +330,8 @@ export function readSettings(settings: Settings | null | undefined): HuntSetting
 		hunter_loss: num(s.hunter_loss, 4000),
 		hunter_max_position: num(s.hunter_max_position, 600),
 		hunter_view: str(s.hunter_view, 'side'),
-		seeding: str(s.seeding, 'draw')
+		seeding: str(s.seeding, 'draw'),
+		deadline_ms: num(s.deadline_ms, 50)
 	};
 }
 

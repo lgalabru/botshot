@@ -235,6 +235,7 @@ export interface HuntSettings {
 	hunter_max_position: number;
 	hunter_view: string;
 	seeding: string;
+	deadline_ms: number;
 }
 
 /** One step of the `m<k>` series. */

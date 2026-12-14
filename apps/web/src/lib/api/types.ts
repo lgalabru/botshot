@@ -29,6 +29,7 @@ export type GameId =
 	| 'earnings_call'
 	| 'table_stakes'
 	| 'last_call'
+	| 'stop_hunt_full'
 	| 'sandbox';
 
 /** Every game id, in Games.md order, then `sandbox`. */
@@ -45,6 +46,7 @@ export const GAME_IDS: readonly GameId[] = [
 	'earnings_call',
 	'table_stakes',
 	'last_call',
+	'stop_hunt_full',
 	'sandbox'
 ];
 
@@ -155,6 +157,9 @@ export interface GameInfo {
 	crowd: CrowdSpec | null;
 	/** Built-in entries an organizer can seat. */
 	house: HouseOption[];
+	/** A version kept so its recorded matches still open and replay, no longer offered when a
+	 *  match is created: a later version under another id replaces it. Missing means false. */
+	retired?: boolean;
 }
 
 /** `prompt` and `model` are the arena games'. */

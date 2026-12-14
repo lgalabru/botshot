@@ -33,8 +33,14 @@ describe('the slate', () => {
 	test('knows which games are arena games', () => {
 		expect(isArenaGame('fine_print')).toBe(true);
 		expect(isArenaGame('stop_hunt')).toBe(true);
-		expect(SLATE.filter((g) => g.engine === 'arena').length).toBe(2);
+		expect(GAMES.filter((g) => g.engine === 'arena').length).toBe(2);
+		expect(isArenaGame('stop_hunt_full')).toBe(false);
 		expect(isArenaGame('sandbox')).toBe(false);
+	});
+	test('leaves a retired first version off the slate', () => {
+		expect(SLATE.map((g) => g.id)).toContain('stop_hunt_full');
+		expect(SLATE.map((g) => g.id)).not.toContain('stop_hunt');
+		expect(nameOf('stop_hunt')).toBe('Stop Hunt (first stage)');
 	});
 	test('names unknown ids as themselves', () => {
 		expect(nameOf('table_stakes')).toBe('Table Stakes');
