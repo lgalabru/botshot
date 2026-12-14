@@ -63,6 +63,12 @@ const FADE_D: (f64, f64) = (0.45, 0.75);
 const STORM_M: (f64, f64) = (1.0, 2.0);
 const DECOY_RHO: f64 = 0.6;
 const TWIST_AT: (f64, f64) = (0.30, 0.55);
+/// After a `flip` the lead runs reversed at this share of its strength, and after a `move` the
+/// old feed keeps this share beside the new lead at full strength. At full reversal and a
+/// clean move a model that did not adapt lost its whole edge and more, and every kitchen lost
+/// money in a quarter of the demo matches.
+const FLIP_KEEP: f64 = 0.6;
+const MOVE_KEEP: f64 = 0.3;
 
 /// One structure of the draw, with its hidden parameters.
 #[derive(Debug, Clone, PartialEq)]
@@ -247,7 +253,7 @@ impl Ingredient {
                 },
                 _ => Structure::Storm {
                     feed: take(&mut free),
-                    m: rng.range(STORM_M.0, std::env::var("SI_STORM").ok().and_then(|v| v.parse::<f64>().ok()).unwrap_or(STORM_M.1)),
+                    m: rng.range(STORM_M.0, STORM_M.1),
                 },
             });
         }
@@ -259,9 +265,8 @@ impl Ingredient {
             })
             .collect();
         let twist = twist.then(|| {
-            let env = |k: &str, d: f64| std::env::var(k).ok().and_then(|v| v.parse::<f64>().ok()).unwrap_or(d);
             let step =
-                ((rng.range(env("SI_TW_LO", TWIST_AT.0), env("SI_TW_HI", TWIST_AT.1)) * service_steps as f64).round() as u64).max(1);
+                ((rng.range(TWIST_AT.0, TWIST_AT.1) * service_steps as f64).round() as u64).max(1);
             let strongest = structures
                 .iter()
                 .enumerate()
@@ -456,12 +461,15 @@ impl<'a> Path<'a> {
                 TwistKind::Flip => {
                     if let Structure::Lead { sign, a, .. } = &mut out[0].1 {
                         *sign = -*sign;
-                        *a *= std::env::var("SI_FLIP").ok().and_then(|v| v.parse::<f64>().ok()).unwrap_or(1.0);
+                        *a *= FLIP_KEEP;
                     }
                 }
                 TwistKind::Move => {
                     if let Some(lead) = &twist.lead {
-                        out[0].1 = lead.clone();
+                        if let Structure::Lead { a, .. } = &mut out[0].1 {
+                            *a *= MOVE_KEEP;
+                        }
+                        out.push((usize::MAX, lead.clone()));
                     }
                 }
                 TwistKind::Vanish => {
@@ -613,7 +621,7 @@ mod tests {
         // E[r/σ · f(t−2)] = −a E[f²] = −0.2.
         let slope = mean_where(&ing, None, |p, _| Some(p.history[1][2]));
         assert!((slope + 0.2).abs() < 0.03, "{slope}");
-        // A flip from step 1 reverses it.
+        // A flip from step 1 reverses it, at FLIP_KEEP of its strength.
         let mut flipped = ing.clone();
         flipped.twist = Some(Twist {
             kind: TwistKind::Flip,
@@ -622,7 +630,7 @@ mod tests {
             stops: None,
         });
         let slope = mean_where(&flipped, Some(1), |p, _| Some(p.history[1][2]));
-        assert!((slope - 0.2).abs() < 0.03, "{slope}");
+        assert!((slope - 0.2 * FLIP_KEEP).abs() < 0.03, "{slope}");
     }
 
     #[test]
@@ -717,7 +725,11 @@ mod tests {
         });
         let old = mean_where(&ing, Some(1), |p, _| Some(p.history[0][0]));
         let new = mean_where(&ing, Some(1), |p, _| Some(p.history[0][5]));
-        assert!(old.abs() < 0.03 && (new - 0.2).abs() < 0.03, "{old} {new}");
+        // The old feed keeps MOVE_KEEP of the lead; the new one pays in full.
+        assert!(
+            (old - 0.2 * MOVE_KEEP).abs() < 0.03 && (new - 0.2).abs() < 0.03,
+            "{old} {new}"
+        );
 
         let pair = Structure::Pair {
             feed: 1,

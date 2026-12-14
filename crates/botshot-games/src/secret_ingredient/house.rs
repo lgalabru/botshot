@@ -21,17 +21,17 @@ pub const OLD_RECIPE: &[u8] = include_bytes!("house/old_recipe.onnx");
 pub const OLD_RECIPE_DIGEST: &str =
     "36134a8fc33f726c6723cbcb8e3281d6a2c8a0f04eac5eed06739269613f6662";
 
-/// The share of a pit tape, from its end, a retrain weights more, and by how much.
-pub const RETRAIN_TAIL: f64 = 0.25;
-pub const RETRAIN_WEIGHT: f64 = 5.0;
+/// The rows at the end of a pit tape a retrain weights more, and by how much: the last hundred
+/// steps, ten times. At a quarter of the tape weighted five times the retrain still mostly
+/// learned the market before the twist, and a stop after it paid 9 times in 32.
+pub const RETRAIN_TAIL_ROWS: usize = 100;
+pub const RETRAIN_WEIGHT: f64 = 10.0;
 
 /// The sous-chef's retrain in a pit stop: the forager's network on the dataset, refitted to
-/// the tape so far, its last quarter weighted five times.
+/// the tape so far, its last hundred rows weighted ten times.
 pub fn retrain(data: &Table, tape: &[Row], width: usize) -> Vec<Dense> {
     let rows: Vec<Row> = tape.iter().map(|r| Row { episode: 0, ..*r }).collect();
-    let env = |k: &str| std::env::var(k).ok().and_then(|v| v.parse::<f64>().ok());
-    let tail = env("SI_TAIL_ROWS").map_or((rows.len() as f64 * RETRAIN_TAIL) as usize, |r| r as usize);
-    let tape_table = learn::table(&rows, Some((tail, env("SI_TAIL_W").unwrap_or(RETRAIN_WEIGHT))));
+    let tape_table = learn::table(&rows, Some((RETRAIN_TAIL_ROWS, RETRAIN_WEIGHT)));
     learn::adapt(data, &tape_table, width, FORAGER_SEED)
 }
 

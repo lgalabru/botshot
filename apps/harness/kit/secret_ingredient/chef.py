@@ -15,9 +15,10 @@ Budgets are counts, never time: `linear` fits the first <n> rows (0: all); `rff`
 units; `select` draws <n> candidate units and keeps those that lower the error on held-out
 episodes. `--weight-tail 120:5` weights the last 120 rows five times, for a retrain on a tape.
 `--tape` is the house sous-chef's retrain in a pit stop: an `rff` fitted on --data as usual, then
-a correction on its straight units fitted to what it gets wrong on the tape (--weight-tail then
-weights the tape's last rows), so what changed in a straight line is relearned from recent rows
-and what it knew of the rest is kept.
+a correction on its ten straight feed units, under a heavy ridge (λ = 0.3 × tape rows), fitted
+to what it gets wrong on the tape (--weight-tail then weights the tape's last rows; the house
+uses 100:10), so what changed on a feed is relearned from recent rows and what it knew of the
+rest is kept.
 
 `taste` paper-trades a model on each episode of a tape by section 2's rule, the first
 <history> rows of each only feeding the observation, and prints JSON: profit, trades and
@@ -152,15 +153,15 @@ def scaler(x):
     return mean, inv
 
 
-def ridge(h, y, w):
-    """Weighted ridge, intercept unpenalised, lambda = 1e-3 x rows."""
+def ridge(h, y, w, per_row=1e-3):
+    """Weighted ridge, intercept unpenalised, lambda = per_row x rows."""
     total = max(w.sum(), 1e-12)
     hm = (w[:, None] * h).sum(axis=0) / total
     ym = float((w * y).sum() / total)
     c = h - hm
     a = (c * w[:, None]).T @ c
     b = (c * w[:, None]).T @ (y - ym)
-    a[np.diag_indices_from(a)] += 1e-3 * len(h)
+    a[np.diag_indices_from(a)] += per_row * len(h)
     beta = np.linalg.solve(a, b)
     return beta, ym - float(beta @ hm)
 
@@ -233,9 +234,15 @@ def train_rff(x, y, w, budget, seed):
     return fold(mean, inv, v, c, beta, intercept)
 
 
+# The refit corrects the first ten straight units (one a feed) under a heavy ridge, as the
+# house sous-chef's retrain does (learn.rs, ADAPT_UNITS and ADAPT_LAMBDA).
+REFIT_UNITS = 10
+REFIT_PER_ROW = 0.3
+
+
 def refit_rff(x, y, w, tx, ty, tw, budget, seed):
-    """`train_rff` on (x, y, w), then a ridge correction on its straight units fitted to the
-    residuals on the tape (tx, ty, tw), the scaling kept from the first fit."""
+    """`train_rff` on (x, y, w), then a ridge correction on its straight feed units fitted to
+    the residuals on the tape (tx, ty, tw), the scaling kept from the first fit."""
     rng = np.random.default_rng(seed)
     width = max(budget, 1)
     lv, lc = linear_units()
@@ -247,8 +254,8 @@ def refit_rff(x, y, w, tx, ty, tw, budget, seed):
     beta, intercept = ridge(features((x - mean) * inv, v, c), y, w)
     th = features((tx - mean) * inv, v, c)
     residual = ty - (th @ beta + intercept)
-    straight = len(lv)
-    delta, shift = ridge(th[:, :straight], residual, tw)
+    straight = min(REFIT_UNITS, len(lv))
+    delta, shift = ridge(th[:, :straight], residual, tw, REFIT_PER_ROW)
     beta = beta.copy()
     beta[:straight] += delta
     return fold(mean, inv, v, c, beta, intercept + shift)

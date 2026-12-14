@@ -60,7 +60,7 @@ fn main() {
         Some("pits") => pits(&args),
         _ => {
             eprintln!(
-                "usage: secret_ingredient_market dump --seed <s> --out <dir> [--preset p] [--hidden] | sweep --seeds 1-40 [--signal 1.0] | taste --model <file> --data <csv>"
+                "usage: secret_ingredient_market dump --seed <s> --out <dir> [--preset p] [--hidden] | sweep --seeds 1-40 [--signal 1.0] | taste --model <file> --data <csv> | pits --seeds 1-40 [--preset demo]"
             );
             std::process::exit(2);
         }
@@ -427,31 +427,11 @@ fn pit_seed(seed: u64, recipe: &Recipe, window_open: f64) -> PitResult {
             steps,
         )
     };
-    let twist_step = pantry.ingredient.twist.as_ref().map_or(steps, |t| t.step as usize);
-    if std::env::var("SI_DEBUG").ok().and_then(|v| v.parse::<u64>().ok()) == Some(seed) {
-        let at = w + steps / 2;
-        let retrained = house::retrain(&data, &tape[..at], width);
-        let oracle = house::retrain(&data, &tape[w + twist_step..at], width);
-        let lin_tape = learn::linear(&table(&tape[w + twist_step..at].iter().map(|r| Row { episode: 0, ..*r }).collect::<Vec<_>>(), None));
-        let corr = |layers: &[Dense], from: usize, to: usize| {
-            let (mut xs, mut ys) = (Vec::new(), Vec::new());
-            for t in from..to.min(tape.len() - 5) {
-                let a = Account { time_left: 0.5, position: 0.0, equity: 1.0 };
-                xs.push(predict(layers, &observe(&tape, t, a)));
-                ys.push((1..=4).map(|h| tape[t + h].fair_ret).sum::<f64>());
-            }
-            let n = xs.len() as f64;
-            let (mx, my) = (xs.iter().sum::<f64>() / n, ys.iter().sum::<f64>() / n);
-            let c: f64 = xs.iter().zip(&ys).map(|(x, y)| (x - mx) * (y - my)).sum();
-            let vx: f64 = xs.iter().map(|x| (x - mx).powi(2)).sum();
-            let vy: f64 = ys.iter().map(|y| (y - my).powi(2)).sum();
-            c / (vx * vy).sqrt()
-        };
-        println!("{:?}", pantry.ingredient.to_json());
-        for (name, l) in [("stale", &model), ("retrained", &retrained), ("oracle", &oracle), ("linear on post-twist", &lin_tape)] {
-            println!("{name}: before the twist {:+.3}, twist to stop {:+.3}, after the stop {:+.3}", corr(l, w, w + twist_step), corr(l, w + twist_step, at), corr(l, at, end));
-        }
-    }
+    let twist_step = pantry
+        .ingredient
+        .twist
+        .as_ref()
+        .map_or(steps, |t| t.step as usize);
     PitResult {
         seed,
         twist: pantry
@@ -461,18 +441,7 @@ fn pit_seed(seed: u64, recipe: &Recipe, window_open: f64) -> PitResult {
             .map_or("none".into(), |t| format!("{}@{}", t.kind.as_str(), t.step)),
         twist_step,
         stay: paper_plan(&[(Some(&model), w, end)], &tape, steps),
-        half: if std::env::var("SI_ORACLE").is_ok() && twist_step < steps / 2 {
-            let at = w + steps / 2;
-            let retrained = house::retrain(&data, &tape[w + twist_step..at], width);
-            let back = (at + STOP_STEPS).min(end);
-            paper_plan(&[(Some(&model), w, at), (None, at, back), (Some(&retrained), back, end)], &tape, steps)
-        } else if std::env::var("SI_NOSTOP").is_ok() {
-            let at = w + steps / 2;
-            let back = (at + STOP_STEPS).min(end);
-            paper_plan(&[(Some(&model), w, at), (None, at, back), (Some(&model), back, end)], &tape, steps)
-        } else {
-            stop_at(w + steps / 2)
-        },
+        half: stop_at(w + steps / 2),
         open: stop_at(w + (window_open * steps as f64).ceil() as usize),
     }
 }
@@ -483,7 +452,10 @@ fn pits(args: &[String]) {
         .split_once('-')
         .map(|(a, b)| (a.parse::<u64>().unwrap(), b.parse::<u64>().unwrap()))
         .expect("--seeds a-b");
-    let recipe = recipe(&arg(args, "--preset").unwrap_or_else(|| "demo".into()), None);
+    let recipe = recipe(
+        &arg(args, "--preset").unwrap_or_else(|| "demo".into()),
+        None,
+    );
     let seeds: Vec<u64> = (lo..=hi).collect();
     let results = Mutex::new(Vec::new());
     let next = Mutex::new(0usize);
@@ -519,7 +491,11 @@ fn pits(args: &[String]) {
             r.twist,
             r.stay,
             r.half,
-            if r.twist_step < half { "after the twist" } else { "before it" },
+            if r.twist_step < half {
+                "after the twist"
+            } else {
+                "before it"
+            },
             r.open,
         );
     }

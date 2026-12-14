@@ -53,6 +53,12 @@ class Chef(unittest.TestCase):
             a = self.train(recipe, budget, self.path(f"{recipe}-a.onnx"), *extra)
             b = self.train(recipe, budget, self.path(f"{recipe}-b.onnx"), *extra)
             self.assertEqual(a, b, recipe)
+        # A pit stop's retrain: the dataset, then a correction fitted on a service tape.
+        tape = ["--tape", self.path("si-service-tape.csv"), "--weight-tail", "100:10"]
+        a = self.train("rff", 64, self.path("refit-a.onnx"), *tape)
+        b = self.train("rff", 64, self.path("refit-b.onnx"), *tape)
+        self.assertEqual(a, b, "rff --tape")
+        self.assertNotEqual(a, self.train("rff", 64, self.path("plain.onnx")), "the tape counts")
 
     def test_the_tasting_agrees_with_the_game(self):
         for recipe, budget in [("linear", 0), ("rff", 64), ("select", 48)]:

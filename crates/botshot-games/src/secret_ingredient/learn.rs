@@ -328,10 +328,16 @@ fn hidden(scaler: &Scaler, units: &[Unit], beta: &[f64], intercept: f64) -> Vec<
     ]
 }
 
+/// The straight units [`adapt`] corrects: the first ten of the linear block, one a feed.
+pub const ADAPT_UNITS: usize = 10;
+/// [`adapt`]'s ridge, λ = 0.3 × tape rows: a few hundred rows of tape are noisy, and a light
+/// correction fitted them so closely that a retrain lost money as often as it won.
+pub const ADAPT_LAMBDA: f64 = 0.3;
+
 /// The forager's network refitted to a tape: its units and readout are kept, and a correction
-/// on the linear block (the units that each read one input) is fitted by ridge to what the
-/// network gets wrong on `tape`. What the network knew of the other structures stays; what
-/// changed in a straight line is relearned from the recent rows.
+/// on its straight feed units is fitted by ridge to what the network gets wrong on `tape`.
+/// What the network knew of the other structures stays; what changed in a straight line on a
+/// feed (the twist) is relearned from the recent rows.
 pub fn adapt(data: &Table, tape: &Table, width: usize, seed: u64) -> Vec<Dense> {
     let mut rng = Rng::new(seed, "rff");
     let mut units = linear_units(width);
@@ -348,7 +354,7 @@ pub fn adapt(data: &Table, tape: &Table, width: usize, seed: u64) -> Vec<Dense> 
     };
     let h: Vec<Vec<f64>> = data.x.iter().map(features).collect();
     let (beta, intercept) = ridge(&h, &data.y, &data.w);
-    let linear = std::env::var("SI_ADAPT_UNITS").ok().and_then(|v| v.parse::<usize>().ok()).unwrap_or(22).min(linear_units(width).len());
+    let linear = ADAPT_UNITS.min(linear_units(width).len());
     let mut lin_h = Vec::with_capacity(tape.x.len());
     let mut residual = Vec::with_capacity(tape.x.len());
     for (x, y) in tape.x.iter().zip(&tape.y) {
@@ -357,8 +363,7 @@ pub fn adapt(data: &Table, tape: &Table, width: usize, seed: u64) -> Vec<Dense> 
         residual.push(y - p);
         lin_h.push(f[..linear].to_vec());
     }
-    let per_row: f64 = std::env::var("SI_ADAPT_LAMBDA").ok().and_then(|v| v.parse().ok()).unwrap_or(1e-3);
-    let (delta, shift) = ridge_with(&lin_h, &residual, &tape.w, per_row);
+    let (delta, shift) = ridge_with(&lin_h, &residual, &tape.w, ADAPT_LAMBDA);
     let mut beta = beta;
     for (b, d) in beta.iter_mut().zip(&delta) {
         *b += d;

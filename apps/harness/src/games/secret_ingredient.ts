@@ -197,6 +197,8 @@ interface State {
 	oddsSeen: number;
 	pitter: { called_step: number | null; tape: string | null; retrain_ms: number | null; returned_at: number | null; stop_upload: string | null };
 	trainMs: number[];
+	/** Set by the organizer just before it disqualifies Burnt Toast. */
+	toastDisqualified: boolean;
 }
 
 let state: State | null = null;
@@ -308,10 +310,33 @@ async function media(ctx: Ctx, name: string): Promise<string> {
 
 // ---- Seat puppets -----------------------------------------------------------------------------------
 
+/** The show clock a feed last showed, and where it has run to since. In training the game
+ *  publishes only when something happens (a tasting, an upload), so a document's clock can be
+ *  twenty seconds old; between documents the clock runs on in wall time while the match runs,
+ *  and holds while it is paused. */
+const clocks = new WeakMap<object, { shown: number; base: number; at: number; running: boolean }>();
+
+function showClock(feed: PuppetCtx['feed']): number {
+	const doc = feed.doc as DocLike;
+	const shown = doc?.clock_ms ?? 0;
+	const running = feed.match?.phase === 'running';
+	const now = Date.now();
+	let c = clocks.get(feed);
+	if (!c || c.shown !== shown) {
+		c = { shown, base: shown, at: now, running };
+		clocks.set(feed, c);
+	} else if (c.running !== running) {
+		if (!running) c.base += now - c.at;
+		c.at = now;
+		c.running = running;
+	}
+	return running ? c.base + (now - c.at) : c.base;
+}
+
 /** The stage clock and the public document, for a puppet. */
 function view(p: PuppetCtx): { clock: number; pub: Pub | null; mine: SeatMine | null } {
 	const doc = p.feed.doc as DocLike;
-	return { clock: doc?.clock_ms ?? 0, pub: pubOf(doc), mine: (doc?.mine ?? null) as SeatMine | null };
+	return { clock: showClock(p.feed), pub: pubOf(doc), mine: (doc?.mine ?? null) as SeatMine | null };
 }
 
 /** Waits until the stage clock reaches `ms` (the clock holds while paused). */
@@ -498,13 +523,24 @@ async function burntToast(p: PuppetCtx): Promise<void> {
 	note({ who: me, what: 'a pit stop in training', expect: 'not_service', got: (await act(p, { type: 'pit_stop' })).got }, p.ctx);
 	if (!(await atClock(p, r.reveal + 500))) return;
 	note({ who: me, what: 'a text file as a model', expect: 'ok', got: await upload(p, me, 'recipe.onnx', text) }, p.ctx);
+	const textAt = view(p).clock;
 	note({ who: me, what: 'a second upload at once', expect: 'too_soon', got: await upload(p, me, 'big.onnx', big) }, p.ctx);
 	note({ who: me, what: 'pit_return in training', expect: 'not_in_pit', got: (await act(p, { type: 'pit_return' })).got }, p.ctx);
-	let next = r.reveal + 500 + r.gap + 300;
+	let next = textAt + r.gap + 300;
 	const send = async (what: string, file: string, bytes: Uint8Array, expect: string) => {
 		if (!(await atClock(p, next))) return false;
 		if (view(p).pub?.clock.phase !== 'training') return false;
-		const got = await upload(p, me, file, bytes);
+		let got = await upload(p, me, file, bytes);
+		// The schedule is in show time read from the document, which lags the stage's clock on a
+		// busy machine; an upload meant to pass that lands inside the gap waits it out and goes
+		// again (the deliberate too_soon above is the one that counts).
+		for (let tries = 0; got === 'too_soon' && expect !== 'too_soon' && tries < 8 && view(p).pub?.clock.phase === 'training'; tries++) {
+			await p.ctx.sleep(1000);
+			got = await upload(p, me, file, bytes);
+		}
+		// The organizer may disqualify the seat while an upload is on its way: that one is
+		// refused as the seat being out, and the spam is over.
+		if (got === 'seat_out' && st().toastDisqualified) return false;
 		note({ who: me, what, expect, got }, p.ctx);
 		next = view(p).clock + r.gap + 300;
 		return true;
@@ -617,7 +653,7 @@ async function organizer(p: PuppetCtx): Promise<void> {
 		// The pause in training: between two tastings, after the sprinter has uploaded at least once,
 		// so its gap is running.
 		const midTraining = r.reveal + Math.round(r.training * 0.45);
-		while (!ctx.done() && ((p.feed.doc as DocLike)?.clock_ms ?? 0) < midTraining) await ctx.sleep(50);
+		while (!ctx.done() && showClock(p.feed) < midTraining) await ctx.sleep(50);
 		await until(p, () => {
 			const pub = pubOf(p.feed.doc as DocLike);
 			const gap = ((seatFeed?.doc?.mine ?? null) as SeatMine | null)?.next_upload_in_ms ?? 0;
@@ -639,8 +675,9 @@ async function organizer(p: PuppetCtx): Promise<void> {
 		const toast = st().seated.find((s) => 'team' in s.slot && s.slot.team === 'burnt_toast');
 		if (toast) {
 			const latest = r.reveal + r.training - 8_000;
-			await until(p, () => st().attempts.some((a) => a.who === 'Burnt Toast' && a.expect === 'upload_limit') || ((p.feed.doc as DocLike)?.clock_ms ?? 0) >= latest);
+			await until(p, () => st().attempts.some((a) => a.who === 'Burnt Toast' && a.expect === 'upload_limit') || showClock(p.feed) >= latest);
 			if (pubOf(p.feed.doc as DocLike)?.clock.phase === 'training') {
+				st().toastDisqualified = true;
 				const dq = await act(p, { type: 'disqualify', seat_id: toast.seat_id, reason: 'sixteen uploads of one slice of toast' });
 				note({ who: 'organizer', what: 'disqualifying Burnt Toast', expect: 'ok', got: dq.got }, ctx);
 				note({ who: 'organizer', what: 'disqualifying Burnt Toast again', expect: 'seat_out', got: (await act(p, { type: 'disqualify', seat_id: toast.seat_id, reason: 'again' })).got }, ctx);
@@ -681,6 +718,9 @@ async function pause(p: PuppetCtx, where: 'training' | 'service', docs: () => re
 	await ctx.api.action(ctx.matchId, 'resume');
 	ctx.log.line(`organizer resumed (${where})`);
 	await ctx.sleep(2500);
+	// In training the next document may wait for the next event (a tasting, an upload).
+	const deadline = Date.now() + 30_000;
+	while (Date.now() < deadline && !ctx.done() && (docs()[0]?.clock_ms ?? 0) <= (heldLate?.clock_ms ?? 0)) await ctx.sleep(200);
 	return { where, before, held, held_late: heldLate, after: sample(...docs()), refused };
 }
 
@@ -799,7 +839,8 @@ export const scenario: Scenario = {
 			oddsBad: [],
 			oddsSeen: 0,
 			pitter: { called_step: null, tape: null, retrain_ms: null, returned_at: null, stop_upload: null },
-			trainMs: []
+			trainMs: [],
+			toastDisqualified: false
 		};
 		if (ctx.opts.model) {
 			const text = `--model ${ctx.opts.model} means nothing to Secret Ingredient: its kitchens trade with the model files they upload and no language model is called. Ignored.`;
@@ -977,6 +1018,8 @@ async function siChecks(ctx: Ctx, final: MatchAdminView): Promise<CheckResult[]>
 	const accepted = uploads.filter((u) => u.upload_id !== null);
 	const checksBy = new Map<number, Record<string, any>>(of('si.check').map((c) => [Number(c.upload_id), c]));
 	const lock = of('si.lock')[0];
+	// A seat out before the buzzer has a null in the lock's seat order.
+	const lockSeats = ((lock?.seats ?? []) as (Record<string, any> | null)[]).filter((l): l is Record<string, any> => l !== null);
 	const pits = of('si.pit');
 	const fills = of('si.fills').flatMap((f) => f.fills as any[][]);
 	const models = of('si.actions').flatMap((f) => f.models as Record<string, any>[]);
@@ -997,7 +1040,7 @@ async function siChecks(ctx: Ctx, final: MatchAdminView): Promise<CheckResult[]>
 			if (!bytes) bad.push(`#${u.upload_id} (${name(u.seat_id)}) is not published`);
 			else if (sha(bytes) !== u.digest || bytes.length !== Number(u.bytes)) bad.push(`#${u.upload_id}: the file's SHA-256 ${sha(bytes).slice(0, 12)}…, ${bytes.length} bytes; the frame ${String(u.digest).slice(0, 12)}…, ${u.bytes}`);
 		}
-		for (const l of (lock?.seats ?? []) as Record<string, any>[]) {
+		for (const l of lockSeats) {
 			if (l.upload_id === null) continue;
 			const u = accepted.find((x) => Number(x.upload_id) === Number(l.upload_id));
 			if (!u || u.digest !== l.digest || Number(u.bytes) !== Number(l.bytes)) bad.push(`the lock of ${name(l.seat_id)} names #${l.upload_id} ${String(l.digest).slice(0, 12)}…, not its upload`);
@@ -1134,7 +1177,7 @@ async function siChecks(ctx: Ctx, final: MatchAdminView): Promise<CheckResult[]>
 	{
 		const bad: string[] = [];
 		const faults = evs.filter((e) => e.kind === 'model_fault' && e.data.status === 'load_failed');
-		for (const l of (lock?.seats ?? []) as Record<string, any>[]) {
+		for (const l of lockSeats) {
 			const seat = s.seated.find((x) => x.seat_id === l.seat_id);
 			const passing = accepted
 				.filter((u) => u.seat_id === l.seat_id && !u.in_pit && u.phase === 'training' && Number(u.at_ms) <= buzzerMs && checksBy.get(Number(u.upload_id))?.status === 'passed')
@@ -1145,11 +1188,11 @@ async function siChecks(ctx: Ctx, final: MatchAdminView): Promise<CheckResult[]>
 			if (expect !== null && l.upload_id !== null && Number(l.received_ms) !== Number(passing.find((u) => u.upload_id === l.upload_id)?.at_ms)) bad.push(`${name(l.seat_id)}: received_ms ${l.received_ms}`);
 			void seat;
 		}
-		const lockedIds = new Set(((lock?.seats ?? []) as Record<string, any>[]).map((l) => l.seat_id));
+		const lockedIds = new Set(lockSeats.map((l) => l.seat_id));
 		const out_ = final.seats.filter((x) => !lockedIds.has(x.id)).map((x) => x.name);
-		const dark = ((lock?.seats ?? []) as Record<string, any>[]).filter((l) => l.upload_id === null).map((l) => name(l.seat_id));
+		const dark = lockSeats.filter((l) => l.upload_id === null).map((l) => name(l.seat_id));
 		out.push(check('lock', !!lock && bad.length === 0,
-			`each of ${(lock?.seats ?? []).length} seats locked its latest passing upload received before the buzzer at ${Math.round(buzzerMs / 1000)} s; dark: ${dark.join(', ') || 'none'}${out_.length ? `; out before the buzzer: ${out_.join(', ')}` : ''}`,
+			`each of ${lockSeats.length} seats locked its latest passing upload received before the buzzer at ${Math.round(buzzerMs / 1000)} s; dark: ${dark.join(', ') || 'none'}${out_.length ? `; out before the buzzer: ${out_.join(', ')}` : ''}`,
 			bad.slice(0, 4).join('; ') || 'no lock frame'));
 	}
 
@@ -1164,7 +1207,7 @@ async function siChecks(ctx: Ctx, final: MatchAdminView): Promise<CheckResult[]>
 		const seats = new Set(models.map((m) => String(m.seat_id)));
 		for (const seat of seats) {
 			const mine = models.filter((m) => m.seat_id === seat).sort((a, b) => Number(a.from_step) - Number(b.from_step));
-			const locked = ((lock?.seats ?? []) as Record<string, any>[]).find((l) => l.seat_id === seat);
+			const locked = lockSeats.find((l) => l.seat_id === seat);
 			if (mine[0] && Number(mine[0].upload_id) !== Number(locked?.upload_id)) bad.push(`${name(seat)} began service on #${mine[0].upload_id}, locked #${locked?.upload_id}`);
 			for (const m of mine.slice(1)) {
 				const p = pits.find((x) => x.seat_id === seat && Number(x.end_step) === Number(m.from_step));
@@ -1190,14 +1233,8 @@ async function siChecks(ctx: Ctx, final: MatchAdminView): Promise<CheckResult[]>
 			for (const f of fills.filter((x) => (x[1] === p.seat_id || x[2] === p.seat_id) && Number(x[0]) >= startStep && Number(x[0]) < endStep)) {
 				if (f[6] !== true || f[1] !== p.seat_id) bad.push(`${name(p.seat_id)} filled at step ${f[0]} in its stop without pit_flatten`);
 			}
-			for (const m of models.filter((x) => x.seat_id === p.seat_id)) {
-				if (Number(m.from_step) < endStep && Number(m.to_step) >= startStep && !(Number(m.to_step) === startStep - 1 || Number(m.from_step) === endStep)) {
-					if (Number(m.to_step) >= startStep && Number(m.from_step) <= startStep - 1) {
-						if (Number(m.to_step) > startStep - 1) bad.push(`#${m.upload_id} of ${name(p.seat_id)} ran to step ${m.to_step}, into the stop at ${startStep}`);
-					} else bad.push(`#${m.upload_id} of ${name(p.seat_id)} ran steps ${m.from_step} to ${m.to_step} across the stop ${startStep} to ${endStep}`);
-				}
-			}
-			// Calls: steps the model ran, a call each.
+			// A model's frame runs to the step before the next one took over, a stop included;
+			// that it was not called in the stop is the call count below.
 		}
 		for (const m of models) {
 			const steps = Number(m.to_step) - Number(m.from_step) + 1;
@@ -1237,7 +1274,7 @@ async function siChecks(ctx: Ctx, final: MatchAdminView): Promise<CheckResult[]>
 		const out_ = new Set(final.seats.filter((x) => x.eliminated).map((x) => x.id));
 		for (const ev of evs.filter((e) => e.kind === 'disqualified')) out_.add(String(ev.data.seat_id));
 		const lockVal = (seat: string) => {
-			const l = ((lock?.seats ?? []) as Record<string, any>[]).find((x) => x.seat_id === seat);
+			const l = lockSeats.find((x) => x.seat_id === seat);
 			return l && l.val !== null && l.val !== undefined ? Number(l.val) : -Infinity;
 		};
 		const counted = (seat: string) => accepted.filter((u) => u.seat_id === seat).length;
@@ -1402,7 +1439,6 @@ async function siChecks(ctx: Ctx, final: MatchAdminView): Promise<CheckResult[]>
 
 	// 14. The dark seat never beats a kitchen that made money; the pitter against the stayer.
 	{
-		const lockSeats = (lock?.seats ?? []) as Record<string, any>[];
 		const dark = lockSeats.filter((l) => l.upload_id === null).map((l) => String(l.seat_id));
 		const rank = (seat: string) => Number(final.standings.find((x) => x.seat_id === seat)?.rank ?? 99);
 		const bad: string[] = [];
@@ -1423,7 +1459,7 @@ async function siChecks(ctx: Ctx, final: MatchAdminView): Promise<CheckResult[]>
 		const passed = mine.filter((u) => u.upload_id !== null && checksBy.get(Number(u.upload_id))?.status === 'passed').length;
 		const failedOnes = mine.filter((u) => u.upload_id !== null && checksBy.get(Number(u.upload_id))?.status === 'failed').map((u) => checksBy.get(Number(u.upload_id))?.code);
 		const refused = mine.filter((u) => u.upload_id === null).map((u) => u.result);
-		const l = ((lock?.seats ?? []) as Record<string, any>[]).find((y) => y.seat_id === x.seat_id);
+		const l = lockSeats.find((y) => y.seat_id === x.seat_id);
 		const pit = pits.find((p) => p.seat_id === x.seat_id);
 		return {
 			seat: x.seat_id,
@@ -1562,26 +1598,34 @@ async function determinism(ctx: Ctx): Promise<CheckResult[]> {
 // ---- The archive -------------------------------------------------------------------------------------
 
 function archiveCheck(ctx: Ctx): CheckResult {
-	const sizes: Record<string, number> = {};
-	const walk = (dir: string, rel: string) => {
+	const size = (dir: string): number => {
+		if (!existsSync(dir)) return 0;
+		if (!statSync(dir).isDirectory()) return statSync(dir).size;
+		let total = 0;
 		for (const entry of readdirSync(dir)) {
 			const path = join(dir, entry);
 			const info = statSync(path);
-			const key = rel ? rel : entry;
-			if (info.isDirectory()) walk(path, key);
-			else if (!/^video/.test(entry) && !entry.startsWith('.video')) sizes[key] = (sizes[key] ?? 0) + info.size;
+			total += info.isDirectory() ? size(path) : /^video|^\.video/.test(entry) ? 0 : info.size;
 		}
+		return total;
 	};
-	walk(ctx.dir, '');
-	const media = readdirSync(join(ctx.dir, 'media')).map((n) => ({ n, b: statSync(join(ctx.dir, 'media', n)).size }));
-	const uploadsBytes = media.filter((m) => m.n.startsWith('upload-')).reduce((a, m) => a + m.b, 0);
-	const total = Object.values(sizes).reduce((a, b) => a + b, 0);
 	const mb = (b: number) => Math.round((b / 1e6) * 10) / 10;
-	ctx.notes.archive = { total_mb: mb(total), parts_mb: Object.fromEntries(Object.entries(sizes).map(([k, v]) => [k, mb(v)])), uploads_mb: mb(uploadsBytes), uploads: media.filter((m) => m.n.startsWith('upload-')).length } as unknown as Json;
-	const top = Object.entries(sizes).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, v]) => `${k} ${mb(v)} MB`);
-	return check('archive_size', total < 60e6,
-		`the run's archive without the video is ${mb(total)} MB (${top.join(', ')}; ${media.filter((m) => m.n.startsWith('upload-')).length} upload files ${mb(uploadsBytes)} MB of the media)`,
-		`the run's archive without the video is ${mb(total)} MB, over 60 MB: ${top.join(', ')}`);
+	// What is published with the match: the server's archive of it, the copy a deployment keeps
+	// in its bucket (record, replay, media with every upload).
+	const matchDir = join(ctx.dir, 'archive', 'matches', ctx.matchId);
+	const parts: Record<string, number> = {};
+	for (const entry of existsSync(matchDir) ? readdirSync(matchDir) : []) parts[entry] = size(join(matchDir, entry));
+	const total = Object.values(parts).reduce((a, b) => a + b, 0);
+	const uploads = existsSync(join(matchDir, 'media')) ? readdirSync(join(matchDir, 'media')).filter((n) => n.startsWith('upload-')) : [];
+	const uploadsBytes = uploads.reduce((a, n) => a + statSync(join(matchDir, 'media', n)).size, 0);
+	// The run folder as kept, without the video and the started server's working directory
+	// (removed when the server stops); it holds the archive above plus the harness's own copies.
+	const runFolder = readdirSync(ctx.dir).filter((n) => n !== 'server-data' && !/^video/.test(n)).reduce((a, n) => a + size(join(ctx.dir, n)), 0);
+	ctx.notes.archive = { match_mb: mb(total), parts_mb: Object.fromEntries(Object.entries(parts).map(([k, v]) => [k, mb(v)])), uploads: uploads.length, uploads_mb: mb(uploadsBytes), run_folder_mb: mb(runFolder) } as unknown as Json;
+	const top = Object.entries(parts).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, v]) => `${k} ${mb(v)} MB`);
+	return check('archive_size', total > 0 && total < 60e6,
+		`the match's archive without the video is ${mb(total)} MB (${top.join(', ')}; ${uploads.length} upload files, ${mb(uploadsBytes)} MB); the whole run folder without the video ${mb(runFolder)} MB`,
+		total ? `the match's archive without the video is ${mb(total)} MB, over 60 MB: ${top.join(', ')}` : 'no archive of the match');
 }
 
 void UNITS;

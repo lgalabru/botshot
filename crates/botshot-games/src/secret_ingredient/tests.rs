@@ -315,7 +315,7 @@ fn an_entry_may_be_empty_and_a_file_is_checked_before_the_match() {
 }
 
 #[test]
-fn the_crowd_pays_the_winner_pro_rata_and_the_rest_to_the_house() {
+fn the_crowd_pays_the_winner_pro_rata_and_refunds_a_pool_nobody_won() {
     let mut crowd = Crowd::new(100);
     for c in ["a", "b", "c"] {
         crowd.fund(c);
@@ -332,13 +332,22 @@ fn the_crowd_pays_the_winner_pro_rata_and_the_rest_to_the_house() {
     assert_eq!((payout.remainder, payout.winners), (1, 2));
     assert_eq!(crowd.ledger.balance(HOUSE), 1);
     assert_eq!(crowd.check()["ok"], true);
-    // Nobody backed the winner: the whole pool to the house.
+    assert_eq!(crowd.check()["ok"], true);
+    // Nobody backed the winner: every stake goes back and the house takes nothing.
     let mut crowd = Crowd::new(100);
     crowd.fund("a");
+    crowd.fund("b");
     crowd.back("a", "s1", 40).unwrap();
+    crowd.back("b", "s3", 15).unwrap();
+    assert_eq!(crowd.odds().get("s1"), Some(&1.38));
     let payout = crowd.settle(Some("s2"));
-    assert_eq!((payout.paid.len(), payout.remainder), (0, 40));
-    assert_eq!(crowd.balance("a"), 60);
+    assert_eq!(
+        (payout.paid.len(), payout.remainder, payout.pool),
+        (0, 0, 55)
+    );
+    assert_eq!(payout.refunded.get("a"), Some(&40));
+    assert_eq!((crowd.balance("a"), crowd.balance("b")), (100, 100));
+    assert_eq!(crowd.ledger.balance(HOUSE), 0);
     assert_eq!(crowd.check()["ok"], true);
     // A disqualified seat's backers are refunded; a cancel refunds everyone.
     let mut crowd = Crowd::new(100);
@@ -892,7 +901,14 @@ fn the_crowd_backs_seats_until_the_buzzer_and_is_paid_at_the_end() {
             (ann["balance"].as_i64(), bo["balance"].as_i64()),
             (Some(150), Some(250))
         ),
-        _ => assert_eq!(payout["remainder"], 80),
+        _ => {
+            assert_eq!(payout["remainder"], 0);
+            assert_eq!(payout["refunded"]["c1"], 50);
+            assert_eq!(
+                (ann["balance"].as_i64(), bo["balance"].as_i64()),
+                (Some(200), Some(200))
+            );
+        }
     }
     let admin = s.view(&Viewer::Admin).admin;
     assert_eq!(admin["crowd_ledger"]["ok"], true);
@@ -1211,6 +1227,58 @@ fn a_time_compressed_demo_plays_to_the_end() {
     assert_eq!(end.summary["ledger_ok"], true);
     assert_eq!(frames(s, "si.tasting").len(), 9);
     assert!(end.summary["val_vs_profit"].is_number() || end.summary["val_vs_profit"].is_null());
+}
+
+/// The show preset as it stands, four seeds on the in-memory host with the house in step: a full training
+/// window of forty tastings, a service of 2,100 steps whose twist falls inside the pit window
+/// with room after it for a stop to pay, and one winner. Run with
+/// `cargo test --release -p botshot-games the_show_preset_plays -- --ignored --nocapture`.
+#[test]
+#[ignore = "a whole show, about a minute in release"]
+fn the_show_preset_plays_a_full_training_and_service() {
+    for seed in 1..=4 {
+        let run = with_houses(game("show", seed))
+            .setting("house_sync", json!(true))
+            .run();
+        let s = stage(&run);
+        let end = s.end.as_ref().unwrap();
+        assert_eq!(end.summary["ledger_ok"], true);
+        assert_eq!(
+            frames(s, "si.tasting").len(),
+            40,
+            "a tasting a minute for forty minutes"
+        );
+        let events = s.events(&Viewer::Public);
+        let leaders: Vec<&str> = events
+            .iter()
+            .filter(|e| e.kind == "tasting")
+            .map(|e| e.data["leader"].as_str().unwrap_or(""))
+            .collect();
+        let opened = events
+            .iter()
+            .find(|e| e.kind == "ingredient_opened")
+            .unwrap();
+        let twist = opened.data["twist"]["step"].as_u64().unwrap();
+        // The pit window is 20 % to 75 % of 2,100 steps: 420 to 1,574.
+        assert!((420..1575).contains(&twist), "twist at {twist}");
+        assert!(
+            1575 - twist >= 300,
+            "room after the twist for a stop: {twist}"
+        );
+        let checks = frames(s, "si.check");
+        assert!(checks.iter().all(|c| c["status"] == "passed"));
+        let winners = end.rows.iter().filter(|r| r.rank == Some(1)).count();
+        assert_eq!(winners, 1);
+        println!(
+            "show, seed {seed}: twist {} at {twist}; {} uploads; lead changes in training {}; sous-chef stops {}; winner {} {:+.0}",
+            opened.data["twist"]["kind"],
+            checks.len(),
+            leaders.windows(2).filter(|w| w[0] != w[1]).count(),
+            frames(s, "si.pit").len(),
+            end.rows[0].seat_id,
+            end.rows[0].score
+        );
+    }
 }
 
 // ---- Twenty whole matches -----------------------------------------------------------------------

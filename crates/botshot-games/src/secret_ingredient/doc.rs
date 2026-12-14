@@ -178,7 +178,8 @@ impl Stage {
                 "tapes": self.tapes.iter().map(|(name, step)| json!({"name": name, "step": step})).collect::<Vec<_>>(),
             },
             "crowd": {"open": self.phase <= Phase::Training, "pool": self.crowd.pool(),
-                      "stakes": self.crowd.stakes(), "backers": self.crowd.backers.len()},
+                      "stakes": self.crowd.stakes(), "odds": self.crowd.odds(),
+                      "backers": self.crowd.backers.len()},
             "opened": opened,
         })
     }

@@ -149,6 +149,7 @@ pub(super) fn end(stage: &Stage, ranking: &[usize]) -> StageEnd {
                 "faults": s.faults.json(),
                 "profit_at_twist": stage.profit_at_twist(seat).map(credits),
                 "slowest_call_us": s.slowest_call_us,
+                "slowest_call_step": s.slowest_call_step,
             }),
         });
     }
