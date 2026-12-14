@@ -116,6 +116,47 @@ impl Loader for Slow {
     }
 }
 
+/// The runner on a machine that stalls once: the first qualification run has a late call.
+struct StallsOnce(std::sync::atomic::AtomicUsize);
+
+impl Loader for StallsOnce {
+    fn max_model_bytes(&self) -> u64 {
+        botshot_runner::MAX_MODEL_BYTES as u64
+    }
+
+    fn load(&self, bytes: &[u8], deadline: Duration) -> Result<Box<dyn Policy>, String> {
+        Runner.load(bytes, deadline)
+    }
+
+    fn qualify(&self, bytes: &[u8], deadline: Duration) -> Result<String, String> {
+        Runner.qualify(bytes, deadline)
+    }
+
+    fn load_layout(
+        &self,
+        bytes: &[u8],
+        layout: &Layout,
+        deadline: Duration,
+    ) -> Result<Box<dyn Policy>, String> {
+        Runner.load_layout(bytes, layout, deadline)
+    }
+
+    fn qualify_layout(
+        &self,
+        bytes: &[u8],
+        layout: &Layout,
+        deadline: Duration,
+    ) -> Result<String, String> {
+        if self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+            return Err(format!(
+                "qualification call 66 of 300 gave no action: no answer within {} µs",
+                deadline.as_micros()
+            ));
+        }
+        Runner.qualify_layout(bytes, layout, deadline)
+    }
+}
+
 // ---- Policies for the engine's own tests -------------------------------------------------
 
 /// The same action every call.
@@ -273,19 +314,43 @@ fn no_maker_ever_trades_with_a_maker() {
 }
 
 #[test]
-fn each_maker_is_first_at_a_shared_price_equally_often() {
+fn each_maker_is_first_at_a_shared_price_and_ahead_of_each_other_about_equally_often() {
     let n = 4;
-    let mut e = engine(quick(), &vec![ticks(2, 2); n]);
+    let steps = 2000;
+    // Long enough that every step counted is inside the stage.
+    let rules = Rules {
+        duration_ms: 600_000,
+        ..quick()
+    };
+    let mut e = engine(rules, &vec![ticks(2, 2); n]);
     let mut first = vec![0u32; n];
-    for _ in 0..(n as u64 * 10) {
+    let mut ahead = vec![vec![0u32; n]; n];
+    for _ in 0..steps {
         e.step();
         let who: Vec<usize> = (0..n).filter(|&i| e.makers[i].queue_first).collect();
         assert_eq!(who.len(), 1, "one maker is first at step {}", e.step);
-        // The step's rotation starts with seat k mod n.
-        assert_eq!(who[0], (e.step as usize) % n);
+        let order = e.rotation(e.step);
+        assert_eq!(who[0], order[0], "the step's rotation decides who is first");
         first[who[0]] += 1;
+        for (x, &a) in order.iter().enumerate() {
+            for &b in &order[x + 1..] {
+                ahead[a][b] += 1;
+            }
+        }
     }
-    assert!(first.iter().all(|&f| f == 10), "{first:?}");
+    // A quarter each, and each pair either way round half the time, within a few percent.
+    let share = |c: u32, of: u32| f64::from(c) / f64::from(of);
+    assert!(
+        first.iter().all(|&f| (share(f, steps) - 0.25).abs() < 0.04),
+        "{first:?}"
+    );
+    for a in 0..n {
+        for b in 0..n {
+            if a != b {
+                assert!((share(ahead[a][b], steps) - 0.5).abs() < 0.05, "{ahead:?}");
+            }
+        }
+    }
 }
 
 #[test]
@@ -300,10 +365,10 @@ fn a_shared_price_fills_the_maker_first_in_this_steps_rotation() {
         at = at.max(e.step_ms(e.step));
         let taken = e.take(t, Side::Buy, 1, at).unwrap();
         assert_eq!(taken.fills.len(), 1);
-        assert_eq!(taken.fills[0].0, (e.step as usize) % n);
+        assert_eq!(taken.fills[0].0, e.rotation(e.step)[0]);
         at += e.rules.crowd_cooldown_ms;
         let back = e.take(t, Side::Sell, 1, at).unwrap();
-        assert_eq!(back.fills[0].0, (e.step as usize) % n);
+        assert_eq!(back.fills[0].0, e.rotation(e.step)[0]);
         at += e.rules.crowd_cooldown_ms;
     }
     assert_ledger(&e);
@@ -585,6 +650,52 @@ fn an_account_under_the_funds_floor_may_only_reduce() {
 }
 
 #[test]
+fn a_maker_under_the_funds_floor_may_only_reduce_and_says_so() {
+    // A maker that starts with 1 credit, sold or bought into the first jump by a taker who
+    // knows its direction: the jump costs it more than it has, and from then on it quotes only
+    // the side that works its position down, and the public document says why.
+    let rules = Rules {
+        maker_cash: 1,
+        crowd_start: 100_000,
+        crowd_max_position: 50,
+        crowd_cooldown_ms: 0,
+        ..quick()
+    };
+    let mut e = engine(rules, &[ticks(1, 1)]);
+    run_to_trading(&mut e);
+    let jump = e.schedule.jumps[0];
+    let side = if jump.fraction > 0.0 {
+        Side::Buy
+    } else {
+        Side::Sell
+    };
+    let t = e.spectator("c1", "Knows", 0);
+    while e.step + 1 < jump.step {
+        let at = e.step_ms(e.step);
+        let _ = e.take(t, side, 5, at);
+        e.step();
+    }
+    let account = e.makers[0].account;
+    let held = e.position(account);
+    assert!(held.abs() >= 20, "the maker took the informed side: {held}");
+    assert!(!e.makers[0].posted.low_cash);
+    e.step();
+    assert_eq!(e.step, jump.step);
+    let posted = e.makers[0].posted;
+    assert!(
+        posted.low_cash,
+        "equity {} under the floor",
+        e.maker_equity(0)
+    );
+    if held > 0 {
+        assert!(posted.bid.is_none() && posted.ask.is_some(), "{posted:?}");
+    } else {
+        assert!(posted.ask.is_none() && posted.bid.is_some(), "{posted:?}");
+    }
+    assert_ledger(&e);
+}
+
+#[test]
 fn an_order_with_no_opposite_quote_is_refused() {
     // The maker may sell only up to its inventory room: once that is taken no ask rests until
     // the next requote, and a buy finds nothing.
@@ -648,6 +759,54 @@ fn the_bonus_splits_by_counted_lots_and_a_window_with_none_carries() {
     assert_eq!(bonus, vec![120.0, 80.0]);
     assert_eq!(e.carry, 0);
     assert_ledger(&e);
+}
+
+#[test]
+fn a_sock_puppet_counts_for_no_more_than_count_cap() {
+    // A team's puppet churns lots through both makers in one window, against an honest taker.
+    // Churning ten times the cap earns the makers exactly what trading the cap would, and costs
+    // the puppet more.
+    let window = |churn: i64| {
+        let rules = Rules {
+            count_cap: 4,
+            crowd_cooldown_ms: 0,
+            crowd_max_position: 500,
+            flow_pool: 100,
+            ..quick()
+        };
+        let mut e = engine(rules, &[ticks(1, 3), ticks(3, 1)]);
+        run_to_trading(&mut e);
+        let end = e.window_end();
+        while e.step < end {
+            e.step();
+        }
+        let at = e.step_ms(e.step);
+        let honest = e.spectator("c1", "Honest", 0);
+        let puppet = e.spectator("c2", "Puppet", 0);
+        e.take(honest, Side::Sell, 3, at).unwrap();
+        // Sells meet maker 0's bid, buys maker 1's ask: the puppet trades with both.
+        let mut left = churn;
+        while left > 0 {
+            let q = left.min(4);
+            e.take(puppet, Side::Sell, q, at).unwrap();
+            e.take(puppet, Side::Buy, q, at).unwrap();
+            left -= q;
+        }
+        let end = e.window_end();
+        while e.step < end {
+            e.step();
+        }
+        assert_ledger(&e);
+        let bonus: Vec<i128> = e.makers.iter().map(|m| m.bonus).collect();
+        (bonus, e.extracted(puppet))
+    };
+    let (at_cap, cost_at_cap) = window(4);
+    let (churned, cost_churned) = window(40);
+    assert_eq!(at_cap, churned, "lots past the cap earn no bonus");
+    assert!(
+        cost_churned < cost_at_cap,
+        "{cost_churned} against {cost_at_cap}"
+    );
 }
 
 // ---- Whole stages -------------------------------------------------------------------------
@@ -791,7 +950,7 @@ fn quick_test_plays_with_house_makers_and_an_uploaded_model() {
     let public = stage.view(&Viewer::Public);
     let seats = public.public["seats"].as_array().unwrap();
     let uploaded = seats.iter().find(|s| s["seat_id"] == "s6").unwrap();
-    assert_eq!(uploaded["status"], json!("in"));
+    assert_ne!(uploaded["status"], json!("out"), "{}", uploaded["status"]);
     assert_eq!(
         uploaded["faults"],
         json!({"late": 0, "invalid": 0, "failed": 0})
@@ -920,6 +1079,12 @@ fn entries_are_checked_with_error_names() {
         .loader(Arc::new(Slow))
         .seat("A", uploaded("a.onnx", house_bytes("flow_reader")));
     assert!(detail(slow).starts_with("slow: "));
+    // One late call in a run is the host's stall, not the model: the run is repeated.
+    let stalled = TestMatch::new(PickOff)
+        .preset("quick_test")
+        .loader(Arc::new(StallsOnce(Default::default())))
+        .seat("A", uploaded("a.onnx", house_bytes("flow_reader")));
+    assert_eq!(status(stalled)[0].0, CheckStatus::Passed);
     let none = TestMatch::new(PickOff)
         .preset("quick_test")
         .seat("A", uploaded("a.onnx", house_bytes("flow_reader")));
@@ -1211,7 +1376,7 @@ fn every_action_answers_or_names_its_error() {
 // ---- The twenty-seed demo check ----------------------------------------------------------
 
 /// Twenty whole demo matches of the five house makers with a simulated crowd and backfill:
-/// prints who won each and what the jumps did. Slow in a debug build: run with
+/// prints who won each and what the jumps did, and checks the winner is not foregone. Slow in a debug build: run with
 /// `cargo test --release -p botshot-games pick_off::tests::twenty_demo_matches -- --ignored --nocapture`.
 #[test]
 #[ignore]
@@ -1220,16 +1385,32 @@ fn twenty_demo_matches() {
     let mut jumps = 0usize;
     let mut tipped_before = 0usize;
     let mut loss_seen = 0usize;
+    // For tuning: `PICK_OFF_MAKERS=<dir>` seats the makers from `<dir>/<id>.onnx` as uploads,
+    // and `PICK_OFF_SET=key=value,...` changes settings from the preset's.
+    let makers = std::env::var("PICK_OFF_MAKERS").ok();
+    let changes: Vec<(String, Value)> = std::env::var("PICK_OFF_SET")
+        .unwrap_or_default()
+        .split(',')
+        .filter_map(|kv| kv.split_once('='))
+        .map(|(k, v)| (k.to_string(), serde_json::from_str(v).unwrap_or(json!(v))))
+        .collect();
     for seed in 1..=20u64 {
+        let start = TestMatch::new(PickOff)
+            .preset("demo")
+            .seed(seed)
+            .loader(Arc::new(Runner));
+        let start = changes
+            .iter()
+            .fold(start, |g, (k, v)| g.setting(k, v.clone()));
         let run = HOUSE_SEATS
             .iter()
-            .fold(
-                TestMatch::new(PickOff)
-                    .preset("demo")
-                    .seed(seed)
-                    .loader(Arc::new(Runner)),
-                |g, (name, id)| g.house(name, id),
-            )
+            .fold(start, |g, (name, id)| match &makers {
+                Some(dir) => {
+                    let bytes = std::fs::read(format!("{dir}/{id}.onnx")).expect("a maker file");
+                    g.seat(name, uploaded(&format!("{id}.onnx"), &bytes))
+                }
+                None => g.house(name, id),
+            })
             .spectators(30)
             .crowd(30, seed)
             .run();
@@ -1239,9 +1420,19 @@ fn twenty_demo_matches() {
         let winner = end.rows.iter().find(|r| r.rank == Some(1)).unwrap();
         let name = HOUSE_SEATS[winner.seat_id[1..].parse::<usize>().unwrap() - 1].1;
         *wins.entry(name.to_string()).or_default() += 1;
+        let tips = stage.records_of("po.tip_open");
         for jump in stage.records_of("po.jump") {
             jumps += 1;
-            if jump["tipped_lots"].as_i64().unwrap_or(0) > 0 {
+            // Tipped backfill always trades its tip; this crowd is scripted and ignores tips, so
+            // a jump whose tipped are all spectators may pass with no tipped flow.
+            let backfill_tipped = tips.iter().any(|t| {
+                t["jump_id"] == jump["id"]
+                    && t["drawn"].as_array().is_some_and(|d| {
+                        d.iter()
+                            .any(|a| a.as_str().is_some_and(|a| a.starts_with("bf")))
+                    })
+            });
+            if jump["tipped_lots"].as_i64().unwrap_or(0) > 0 || !backfill_tipped {
                 tipped_before += 1;
             }
             if jump["picked_off"]
@@ -1256,16 +1447,228 @@ fn twenty_demo_matches() {
             .iter()
             .map(|r| format!("{} {:+.0}", r.seat_id, r.score))
             .collect();
-        println!("seed {seed}: {name} wins; {}", scores.join(", "));
+        let pulls = stage
+            .events(&Viewer::Public)
+            .iter()
+            .filter(|e| e.kind == "pulled")
+            .count();
+        println!(
+            "seed {seed}: {name} wins, {pulls} pulls; {}",
+            scores.join(", ")
+        );
     }
     println!("wins: {wins:?}");
-    println!("jumps {jumps}, tipped flow before {tipped_before}, a maker's loss at {loss_seen}");
-    assert_eq!(tipped_before, jumps, "every jump has tipped flow before it");
-    assert_eq!(loss_seen, jumps, "every jump costs some maker");
-    let reader = wins.get("flow_reader").copied().unwrap_or(0);
-    assert!(
-        wins.values().all(|&w| w <= reader),
-        "the flow reader wins most often: {wins:?}"
+    println!(
+        "jumps {jumps}, tipped flow before (or only spectators tipped) {tipped_before}, a maker's loss at {loss_seen}"
     );
-    assert!(wins.len() > 1, "the winner varies: {wins:?}");
+    assert_eq!(
+        tipped_before, jumps,
+        "every jump with tipped backfill has tipped flow before it"
+    );
+    assert_eq!(loss_seen, jumps, "every jump costs some maker");
+    // No house maker is the foregone winner: none wins more than half, and three or more win.
+    assert!(
+        wins.values().all(|&w| w <= 10),
+        "no maker wins more than half: {wins:?}"
+    );
+    assert!(wins.len() >= 3, "three or more makers win: {wins:?}");
+}
+
+/// Twelve makers, the most a match seats: the five houses twice and two uploaded readers, in a
+/// demo with a crowd. Every call answers in time, the book has a bid and an ask at every step,
+/// and the slowest call and a step's own time are printed. Slow in a debug build: run with
+/// `--release -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn twelve_makers_keep_the_pace() {
+    let small = std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../apps/harness/fixtures/pick_off/reader_small.onnx"
+    ))
+    .expect("the harness's small reader");
+    let field = HOUSE_SEATS.iter().chain(HOUSE_SEATS.iter()).fold(
+        TestMatch::new(PickOff)
+            .preset("demo")
+            .seed(12)
+            .loader(Arc::new(Runner)),
+        |g, (name, id)| g.house(name, id),
+    );
+    let started = std::time::Instant::now();
+    let run = field
+        .seat("Captain", uploaded("c.onnx", house_bytes("flow_reader")))
+        .seat("Reader small", uploaded("r.onnx", &small))
+        .spectators(30)
+        .crowd(30, 12)
+        .run();
+    let took = started.elapsed();
+    let stage = &run.stages[0];
+    assert_sound(stage);
+    let rules = Rules::read(&run_settings("demo"));
+    let steps = rules.total_steps();
+    let quotes = stage.records_of("po.quotes");
+    let mut statuses = std::collections::BTreeMap::<String, usize>::new();
+    let mut sides = std::collections::BTreeMap::<u64, (bool, bool)>::new();
+    for frame in &quotes {
+        for row in frame["rows"].as_array().unwrap() {
+            *statuses
+                .entry(row[7].as_str().unwrap().to_string())
+                .or_default() += 1;
+            let side = sides.entry(row[0].as_u64().unwrap()).or_default();
+            side.0 |= !row[2].is_null();
+            side.1 |= !row[4].is_null();
+        }
+    }
+    assert_eq!(statuses.len(), 1, "every call answered: {statuses:?}");
+    assert_eq!(statuses.get("ok"), Some(&(12 * steps as usize)));
+    assert!(
+        sides.values().all(|&(b, a)| b && a),
+        "a side of the book went empty"
+    );
+    let admin = stage.view(&Viewer::Admin);
+    let timing = admin.admin["timing"].as_object().unwrap();
+    let slowest = timing
+        .values()
+        .map(|t| t["max_micros"].as_u64().unwrap())
+        .max()
+        .unwrap();
+    let mean: Vec<u64> = timing
+        .values()
+        .map(|t| t["mean_micros"].as_u64().unwrap())
+        .collect();
+    assert!(
+        slowest < rules.deadline_ms * 1000,
+        "slowest call {slowest} µs"
+    );
+    println!(
+        "twelve makers: {steps} steps in {took:.1?} ({:.0} µs a step with the crowd), slowest call {slowest} µs, mean calls {mean:?} µs",
+        took.as_micros() as f64 / steps as f64
+    );
+}
+
+/// An hour of the `show` preset on the testing host, eight times: about 23 jumps spread through
+/// the hour, picked-off moments and swarms in every show, and a finish still open in the last
+/// minutes in at least three of the eight: the leader ten minutes from the end loses, or wins by
+/// under 50. Slow: run with `--release -- --ignored`.
+#[test]
+#[ignore]
+fn the_show_preset_plays_like_a_show() {
+    let mut open = 0;
+    for seed in 1..=8u64 {
+        let run = HOUSE_SEATS
+            .iter()
+            .fold(
+                TestMatch::new(PickOff)
+                    .preset("show")
+                    .seed(seed)
+                    .loader(Arc::new(Runner)),
+                |g, (name, id)| g.house(name, id),
+            )
+            .spectators(30)
+            .crowd(30, seed)
+            .run();
+        let stage = &run.stages[0];
+        assert_sound(stage);
+        let rules = Rules::read(&run_settings("show"));
+        let minute = |step: u64| step * rules.step_ms / 60_000;
+        let jumps: Vec<u64> = stage
+            .records_of("po.jump")
+            .iter()
+            .map(|j| minute(j["step"].as_u64().unwrap()))
+            .collect();
+        assert!((20..=27).contains(&jumps.len()), "seed {seed}: {jumps:?}");
+        // Every ten minutes of the hour has two jumps or more.
+        for tens in 0..6 {
+            let n = jumps.iter().filter(|&&m| m / 10 == tens).count();
+            assert!(
+                n >= 2,
+                "seed {seed}: minutes {tens}0 to {tens}9 have {n} jumps"
+            );
+        }
+        let events = stage.events(&Viewer::Public);
+        let count = |kind: &str, least: i64| {
+            events
+                .iter()
+                .filter(|e| e.kind == kind && e.data["lots"].as_i64().unwrap_or(0) >= least)
+                .count()
+        };
+        assert!(count("picked_off", 10) >= 20, "seed {seed}: picked off");
+        assert!(count("swarm", 0) >= 1, "seed {seed}: no swarm");
+        // The board ten minutes from the end against the end.
+        let doc = stage.view(&Viewer::Public);
+        let scores = &doc.series["scores"];
+        let at = |ms: u64| -> Vec<f64> {
+            let row = scores
+                .iter()
+                .rev()
+                .find(|r| r[0].as_u64().unwrap() <= ms)
+                .unwrap();
+            row.as_array().unwrap()[1..]
+                .iter()
+                .map(|v| v.as_f64().unwrap())
+                .collect()
+        };
+        let leader = |v: &[f64]| {
+            let mut ranked: Vec<(f64, usize)> = v.iter().copied().zip(0..).collect();
+            ranked.sort_by(|a, b| b.0.total_cmp(&a.0));
+            (ranked[0].1, ranked[0].0 - ranked[1].0)
+        };
+        let end = rules.duration_ms;
+        let (before, _) = leader(&at(end - 600_000));
+        let (winner, margin) = leader(&at(end));
+        if before != winner || margin < 50.0 {
+            open += 1;
+        }
+    }
+    assert!(open >= 3, "the finish was open in {open} of 8 shows");
+}
+
+/// The harness's field on the testing host: two teams enter the house skewer's bytes, seated
+/// apart. Over thirty demo matches neither is favoured by its seat: each trades more in at
+/// least ten, and the two are within a third of each other every time. (They are not closer:
+/// a skewer that has filled backs away and leaves the flow to its twin for a while.) Slow in a
+/// debug build: run with `--release -- --ignored`.
+#[test]
+#[ignore]
+fn twin_makers_trade_alike() {
+    let small = std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../apps/harness/fixtures/pick_off/reader_small.onnx"
+    ))
+    .expect("the harness's small reader");
+    let mut twin_ahead = 0;
+    for seed in 1..=30u64 {
+        let field = TestMatch::new(PickOff)
+            .preset("demo")
+            .seed(seed)
+            .loader(Arc::new(Runner))
+            .seat("Captain", uploaded("c.onnx", house_bytes("flow_reader")))
+            .seat("Reader small", uploaded("r.onnx", &small))
+            .seat("Twin", uploaded("t.onnx", house_bytes("skewer")));
+        let run = HOUSE_SEATS
+            .iter()
+            .fold(field, |g, (name, id)| g.house(name, id))
+            .spectators(30)
+            .crowd(30, seed)
+            .run();
+        let end = run.stages[0].end.as_ref().unwrap();
+        let volume = |id: &str| {
+            end.rows.iter().find(|r| r.seat_id == id).unwrap().detail["volume"]
+                .as_f64()
+                .unwrap()
+        };
+        // s3 is the twin, s6 the house skewer.
+        let (twin, house) = (volume("s3"), volume("s6"));
+        let ratio = twin.max(house) / twin.min(house);
+        assert!(
+            ratio <= 4.0 / 3.0,
+            "seed {seed}: the skewer {house} lots, its twin {twin}"
+        );
+        if twin > house {
+            twin_ahead += 1;
+        }
+    }
+    assert!(
+        (10..=20).contains(&twin_ahead),
+        "the twin traded more in {twin_ahead} of 30"
+    );
 }

@@ -47,8 +47,9 @@ FIXED = {
         "b": [1 / MAX_OFFSET, 1 / MAX_OFFSET, size_action(50), size_action(50)],
         "w": {},
     },
+    # Four ticks off and deep: the backstop the crowd reaches when the inside thins out.
     "wide_quoter": {
-        "b": [30 / MAX_OFFSET, 30 / MAX_OFFSET, size_action(5), size_action(5)],
+        "b": [4 / MAX_OFFSET, 4 / MAX_OFFSET, size_action(30), size_action(30)],
         "w": {},
     },
     # a_bid = (1 + 32 inventory) / 40, a_ask = (1 - 32 inventory) / 40; inventory is index 3.
@@ -60,13 +61,14 @@ FIXED = {
 
 # Fitted makers, in this order: the seed of a maker's random features is its `seed`.
 FITTED = [
-    {"id": "momentum_leaner", "inputs": [19, 20, 21], "seed": 3, "units": 64, "base": 2, "dead": 0.2, "lean": 0.1, "skew": 0.0,
+    {"id": "momentum_leaner", "inputs": [19, 20, 21], "seed": 3, "units": 64, "base": 2, "dead": 0.2, "lean": 0.15, "skew": 0.0,
      "data": "no_herds.bin"},
-    {"id": "flow_reader", "inputs": [19, 20, 21, 22], "seed": 4, "units": 64, "base": 1, "dead": 0.1, "lean": 0.2, "skew": 8 / MAX_OFFSET,
+    {"id": "flow_reader", "inputs": [19, 20, 21, 22], "seed": 4, "units": 64, "base": 1, "dead": 0.15, "lean": 0.05, "skew": 8 / MAX_OFFSET,
      "data": "observations.bin"},
 ]
 # Section 11's small reader: the flow reader's features, fewer of them.
 SMALL_READER_UNITS = 24
+OVER_CAP_UNITS = 490
 TEACHER_SCALE = 1.5
 
 
@@ -245,8 +247,9 @@ def main():
         w, b, w2, b2, _ = fit(spec, x, ahead, SMALL_READER_UNITS)
         small = fitted_graph("reader_small", w, b, w2, b2, spec)
         (fixtures / "reader_small.onnx").write_bytes(small)
-        big_spec = dict(spec, units=600)
-        w, b, w2, b2, _ = fit(big_spec, x, ahead, 600)
+        # Just over the 64 KiB cap: 490 features.
+        big_spec = dict(spec, units=OVER_CAP_UNITS)
+        w, b, w2, b2, _ = fit(big_spec, x, ahead, OVER_CAP_UNITS)
         (fixtures / "over_cap.onnx").write_bytes(fitted_graph("over_cap", w, b, w2, b2, spec))
         (fixtures / "not_a_model.txt").write_text("This is a text file, not a model.\n")
         print(f"fixtures: reader_small {len(small)} bytes, over_cap, not_a_model.txt")

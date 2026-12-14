@@ -28,6 +28,8 @@ export interface CrowdStats {
 	/** The slowest answer to one action, and the 95th percentile, in milliseconds. */
 	slowest_action_ms: number;
 	p95_action_ms: number | null;
+	/** How long the server took to answer each action, from sending it to the reply. */
+	latency_ms: { count: number; p50: number; p99: number; max: number } | null;
 }
 
 interface Member {
@@ -54,7 +56,7 @@ export class Crowd {
 		readonly rng: Rng,
 		readonly log: Log
 	) {
-		this.stats = { size, joined: 0, join_failures: 0, actions_sent: 0, actions_ok: 0, actions_refused: {}, feeds: 0, slowest_action_ms: 0, p95_action_ms: null };
+		this.stats = { size, joined: 0, join_failures: 0, actions_sent: 0, actions_ok: 0, actions_refused: {}, feeds: 0, slowest_action_ms: 0, p95_action_ms: null, latency_ms: null };
 	}
 
 	async start(): Promise<void> {
@@ -155,9 +157,18 @@ export class Crowd {
 			const sorted = [...this.latencies].sort((a, b) => a - b);
 			this.stats.p95_action_ms = Math.round(sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))]!);
 		}
+		this.stats.latency_ms = latencySummary(this.latencies);
 		for (const m of this.members) {
 			if (m.timer) clearTimeout(m.timer);
 			m.feed.close();
 		}
 	}
+}
+
+/** Count, median, 99th percentile and maximum, in whole milliseconds. */
+export function latencySummary(values: number[]): CrowdStats['latency_ms'] {
+	if (values.length === 0) return null;
+	const sorted = [...values].sort((a, b) => a - b);
+	const at = (q: number) => Math.round(sorted[Math.min(sorted.length - 1, Math.ceil(q * sorted.length) - 1)]!);
+	return { count: sorted.length, p50: at(0.5), p99: at(0.99), max: Math.round(sorted.at(-1)!) };
 }

@@ -4,7 +4,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use botshot_kit::{EntryCheck, EntryDraft, EntrySpec, Env, FileSlot, HouseOption};
+use botshot_kit::{EntryCheck, EntryDraft, EntrySpec, Env, FileSlot, HouseOption, Loader};
 use sha2::{Digest, Sha256};
 
 use super::house::{self, HOUSES, House};
@@ -150,13 +150,32 @@ pub fn check(rules: &Rules, entry: &EntryDraft, env: &Env) -> EntryCheck {
         return EntryCheck::failed(summary, format!("not_a_model: {error}"));
     }
     let deadline = qualify_deadline(rules);
-    match loader.qualify_layout(&bytes, &LAYOUT, deadline) {
+    match qualify(loader.as_ref(), &bytes, deadline) {
         Ok(measured) => EntryCheck {
             detail: Some(format!("{} bytes · {measured}", file.size)),
             ..EntryCheck::passed(summary)
         },
         Err(error) => EntryCheck::failed(summary, qualify_error(&error, deadline)),
     }
+}
+
+/// Runs of the qualification at most: one that fails only on time is run again.
+const QUALIFY_RUNS: usize = 3;
+
+/// Qualifies a file. A run that fails because one call came late is repeated, up to
+/// `QUALIFY_RUNS` in all: on a busy machine one call in 300 can wait out a stall of the host
+/// that has nothing to do with the model, while a slow model is late in every run.
+pub fn qualify(loader: &dyn Loader, bytes: &[u8], deadline: Duration) -> Result<String, String> {
+    let mut result = loader.qualify_layout(bytes, &LAYOUT, deadline);
+    for _ in 1..QUALIFY_RUNS {
+        match &result {
+            Err(error) if error.contains("no answer within") => {
+                result = loader.qualify_layout(bytes, &LAYOUT, deadline);
+            }
+            _ => break,
+        }
+    }
+    result
 }
 
 /// Every qualification call must answer within a fifth of the deadline.

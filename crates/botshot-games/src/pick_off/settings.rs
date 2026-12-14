@@ -284,7 +284,7 @@ pub(crate) fn fields() -> Vec<SettingField> {
             "Score",
             "Credits a window's flow bonus shares out by counted lots.",
         )
-        .int(0, 100_000, 60, Some("credits")),
+        .int(0, 100_000, 30, Some("credits")),
         field(
             "count_cap",
             "Count cap",
@@ -404,8 +404,20 @@ pub(crate) fn check(raw: &Settings) -> Result<Settings, String> {
 
 /// A preset's rules, checked, as the offline example plays them.
 pub fn preset_rules(id: &str) -> Option<Rules> {
-    let preset = presets().into_iter().find(|p| p.id == id)?;
-    check(&preset.settings).ok().map(|s| Rules::read(&s))
+    preset_rules_with(id, &[]).ok()
+}
+
+/// A preset's rules with some settings changed, checked as the organizer's form would be.
+pub fn preset_rules_with(id: &str, changes: &[(String, Value)]) -> Result<Rules, String> {
+    let preset = presets()
+        .into_iter()
+        .find(|p| p.id == id)
+        .ok_or_else(|| format!("no preset {id:?}"))?;
+    let mut settings = preset.settings;
+    for (key, value) in changes {
+        settings.insert(key.clone(), value.clone());
+    }
+    check(&settings).map(|s| Rules::read(&s))
 }
 
 fn preset(id: &str, label: &str, description: &str, settings: Value) -> Preset {
@@ -430,8 +442,8 @@ pub(crate) fn presets() -> Vec<Preset> {
             "Demo",
             "Eight minutes: eight tipped jumps, decoy herds and a bonus every 30 seconds.",
             json!({"duration_s": 480, "warmup_s": 10, "jump_every_s": 50, "tip_lead_s": 12,
-                   "tip_share": 0.12, "herd_every_s": 45, "herd_s": 6,
-                   "bonus_window_s": 30, "flow_pool": 30, "active_s": 60}),
+                   "tip_share": 0.06, "tip_min": 2, "herd_every_s": 45, "herd_s": 6,
+                   "bonus_window_s": 30, "flow_pool": 45, "active_s": 60}),
         ),
         preset(
             "quick_test",

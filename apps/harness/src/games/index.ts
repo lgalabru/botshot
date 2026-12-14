@@ -6,6 +6,7 @@ import { scenario as earningsCall } from './earnings_call.ts';
 import { scenario as finePrint } from './fine_print.ts';
 import { scenario as finePrintShared } from './fine_print_shared.ts';
 import { scenario as lastCall } from './last_call.ts';
+import { scenario as pickOff } from './pick_off.ts';
 import { scenario as sandbox } from './sandbox.ts';
 import { scenario as stopHunt } from './stop_hunt.ts';
 import { scenario as stopHuntFull } from './stop_hunt_full.ts';
@@ -20,6 +21,7 @@ export const SCENARIOS: Record<string, Scenario> = {
 	fine_print: finePrint,
 	fine_print_shared: finePrintShared,
 	last_call: lastCall,
+	pick_off: pickOff,
 	stop_hunt: stopHunt,
 	stop_hunt_full: stopHuntFull,
 	table_stakes: tableStakes,

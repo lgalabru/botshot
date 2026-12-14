@@ -47,12 +47,14 @@ const FUNDS_FLOOR: f64 = 0.05;
 const BACKFILL_EVERY_MS: u64 = 10_000;
 /// Steps between two `po.checks` frames.
 const CHECKS_EVERY: u64 = 50;
-/// `pulled`: a side moved out by this many ticks in one step, at most once in this long a seat.
-const PULL_TICKS: i64 = 15;
+/// `pulled`: a side moved out by this many ticks within two steps, at most once in this long a
+/// seat. Readers widen over a step or two as flow builds, so one step alone rarely shows it.
+const PULL_TICKS: i64 = 10;
 const PULL_GAP_MS: u64 = 10_000;
 /// `swarm`: a seat took this share of crowd gross over the last 10 s, at least this many lots
-/// from this many takers, once in 20 s.
-const SWARM_SHARE: f64 = 0.6;
+/// from this many takers, once in 20 s. Half, not more: with eight makers sharing the inside, a
+/// live crowd of thirty rarely gave one maker 60 %.
+const SWARM_SHARE: f64 = 0.5;
 const SWARM_LOTS: i64 = 30;
 const SWARM_TAKERS: usize = 5;
 const SWARM_SPAN_MS: u64 = 10_000;
@@ -162,6 +164,8 @@ pub struct Posted {
     pub d_ask: i64,
     pub clamped: bool,
     pub full: Option<Side>,
+    /// Equity under the floor: only the side that reduces the position is quoted.
+    pub low_cash: bool,
 }
 
 pub struct Maker {
@@ -173,8 +177,8 @@ pub struct Maker {
     pub dark: bool,
     pub intent: Intent,
     pub posted: Posted,
-    /// Posted offsets of the step before, for `pulled`.
-    prev_d: Option<(i64, i64)>,
+    /// Posted offsets one and two steps before, for `pulled`.
+    prev_d: [Option<(i64, i64)>; 2],
     pub status: &'static str,
     pub faults: Faults,
     pub last: Option<LastCall>,
@@ -453,7 +457,7 @@ impl Engine {
                 policy: seed.policy,
                 intent: Intent::default_for(&rules),
                 posted: Posted::default(),
-                prev_d: None,
+                prev_d: [None; 2],
                 status: "default",
                 faults: Faults::default(),
                 last: None,
@@ -590,6 +594,16 @@ impl Engine {
 
     pub fn profit(&self, i: usize) -> i128 {
         self.pnl(self.makers[i].account, self.rules.maker_cash)
+    }
+
+    /// A maker's cash plus its position at `ref`, in units.
+    pub fn maker_equity(&self, i: usize) -> i128 {
+        self.profit(i) + i128::from(self.rules.maker_cash) * UNITS
+    }
+
+    /// The equity under which an account may only reduce: `FUNDS_FLOOR` of what it started with.
+    pub fn floor(&self, start: i64) -> i128 {
+        (FUNDS_FLOOR * start as f64 * UNITS as f64) as i128
     }
 
     pub fn score(&self, i: usize) -> i128 {
@@ -802,7 +816,7 @@ impl Engine {
                 ),
             ));
         }
-        let floor = (FUNDS_FLOOR * self.rules.crowd_start as f64 * UNITS as f64) as i128;
+        let floor = self.floor(self.rules.crowd_start);
         let equity =
             self.pnl(account, self.rules.crowd_start) + i128::from(self.rules.crowd_start) * UNITS;
         if equity < floor && (pos + signed).abs() > pos.abs() {
@@ -937,14 +951,22 @@ impl Engine {
         if let (Some(seen), Some(first)) = (self.seat0_seen.as_mut(), observations.first()) {
             seen.push(*first);
         }
-        for (i, observation) in observations.iter().enumerate() {
+        // Called in the rotation too: the first call after the stage thread wakes pays for the
+        // runtime's cold caches (ten times a warm call), so no seat is always first.
+        let rotation = self.rotation(k);
+        for &i in &rotation {
             if !self.makers[i].out {
-                self.call(i, observation);
+                self.call(i, &observations[i]);
             }
         }
-        let n = self.makers.len();
-        for j in 0..n {
-            let i = (j + k as usize) % n;
+        // Every quote comes down first, so each maker is clamped only against quotes posted this
+        // step, never against another's from before the move.
+        for i in 0..self.makers.len() {
+            if !self.makers[i].out {
+                let _ = self.ex.cancel_market(self.makers[i].account, self.market);
+            }
+        }
+        for &i in &rotation {
             if !self.makers[i].out {
                 self.requote(i);
             }
@@ -1100,6 +1122,16 @@ impl Engine {
         });
     }
 
+    /// The order the makers are called and requoted in at step `k`, a shuffle drawn from the
+    /// match seed: at one price the maker earlier in it fills first. Seat order shifted by `k`
+    /// would put every seat first equally often but not every pair in each order: the seat just
+    /// before a deep inside quote would be ahead of it in all but one step in n.
+    pub fn rotation(&self, k: u64) -> Vec<usize> {
+        let mut order: Vec<usize> = (0..self.makers.len()).collect();
+        Rng::new(self.base, &format!("rotation/{k}")).shuffle(&mut order);
+        order
+    }
+
     /// Calls one maker's model. A late, invalid or failed call keeps its last intent.
     fn call(&mut self, i: usize, observation: &[f32; OBS_LEN]) {
         let rules = &self.rules;
@@ -1176,8 +1208,19 @@ impl Engine {
         let pos = self.position(account);
         let intent = self.makers[i].intent;
         let max_inv = self.rules.max_inventory;
-        let bid_size = intent.bid_size.min(max_inv - pos).max(0);
-        let ask_size = intent.ask_size.min(max_inv + pos).max(0);
+        let mut bid_size = intent.bid_size.min(max_inv - pos).max(0);
+        let mut ask_size = intent.ask_size.min(max_inv + pos).max(0);
+        // A maker whose equity is under the floor may only work its position down, as a person
+        // may only reduce under `funds`; flat, it quotes nothing.
+        let low_cash = self.maker_equity(i) < self.floor(self.rules.maker_cash);
+        if low_cash {
+            if pos >= 0 {
+                bid_size = 0;
+            }
+            if pos <= 0 {
+                ask_size = 0;
+            }
+        }
         let _ = self.ex.cancel_market(account, self.market);
         let (other_bid, other_ask) = self.touch();
         let (bid, ask, clamped) = clamp_quote(
@@ -1213,6 +1256,7 @@ impl Engine {
             d_ask: ask.map_or(intent.d_ask, |p| p - r),
             clamped,
             full,
+            low_cash,
         };
         let status = if maker.dark { "dark" } else { maker.status };
         self.rows_quotes.push(json!([
@@ -1263,7 +1307,14 @@ impl Engine {
                 && maker.posted.ask.is_some()
                 && within(maker.posted.d_bid)
                 && within(maker.posted.d_ask);
-            let pulled = maker.prev_d.and_then(|(pb, pa)| {
+            // The tightest each side stood over the two steps before.
+            let earlier = maker
+                .prev_d
+                .iter()
+                .flatten()
+                .copied()
+                .reduce(|(b0, a0), (b1, a1)| (b0.min(b1), a0.min(a1)));
+            let pulled = earlier.and_then(|(pb, pa)| {
                 let ready = maker
                     .last_pull_ms
                     .is_none_or(|at| at + PULL_GAP_MS <= now_ms);
@@ -1296,7 +1347,7 @@ impl Engine {
             let maker = &mut self.makers[i];
             maker.queue_first = queue_first;
             maker.best_off = best_off;
-            maker.prev_d = Some(d_now);
+            maker.prev_d = [Some(d_now), maker.prev_d[0]];
             if up {
                 maker.uptime_steps += 1;
             }
@@ -1410,7 +1461,7 @@ impl Engine {
 
     /// Who a tip for `jump` may go to now.
     pub fn tip_pool(&self, jump: u32, now_ms: u64) -> Vec<String> {
-        let floor = (FUNDS_FLOOR * self.rules.crowd_start as f64 * UNITS as f64) as i128;
+        let floor = self.floor(self.rules.crowd_start);
         let mut pool = Vec::new();
         for (t, taker) in self.takers.iter().enumerate() {
             let eligible = match taker.kind {

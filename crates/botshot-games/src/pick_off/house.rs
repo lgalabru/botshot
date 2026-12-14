@@ -21,13 +21,14 @@ pub const HOUSES: [House; 5] = [
     House {
         id: "wide_quoter",
         label: "Wide quoter",
-        description: "Thirty ticks out and five lots: it starves, and meets only the informed.",
+        description: "Four ticks out and thirty lots: the backstop the crowd reaches when the \
+                      inside is gone, so it meets the informed.",
         bytes: include_bytes!("house/wide_quoter.onnx"),
     },
     House {
         id: "skewer",
         label: "Inventory skewer",
-        description: "Four ticks out, thirty lots, both quotes shifted against what it holds.",
+        description: "One tick out, thirty lots, both quotes shifted away from what it holds.",
         bytes: include_bytes!("house/skewer.onnx"),
     },
     House {

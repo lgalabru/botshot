@@ -12,7 +12,7 @@
     },
     "wide_quoter": {
       "bytes": 793,
-      "sha256": "18dac6a59a0640885f37d90299ac47f8be2f5b818d4f3257e424959d945b3fc4",
+      "sha256": "15bdf34ce6d56f0398df6a17649196b24f64f1bd93cbe28d305bd2bcebeb79c8",
       "kind": "fixed"
     },
     "skewer": {
@@ -22,7 +22,7 @@
     },
     "momentum_leaner": {
       "bytes": 9743,
-      "sha256": "1b3725d26b3c980fbf1fe37f982ae5db24531dffd16057571983a584e0469dd4",
+      "sha256": "d174fee26606c2a4071418f5ab4a57f86b60d09974c4967b9a8b7400d20dbfce",
       "kind": "fitted",
       "inputs": [
         19,
@@ -32,11 +32,11 @@
       "units": 64,
       "seed": 3,
       "data": "no_herds.bin",
-      "fit_corr": 0.5991
+      "fit_corr": 0.4908
     },
     "flow_reader": {
       "bytes": 9739,
-      "sha256": "2411a48319648be7569df0b148fe6f62fd4689dfa683c3d9949a9ff67bde6f39",
+      "sha256": "3116e07b93493e12163cec427e3e6cd1078165d14a60cbae7cb406e0e53979a8",
       "kind": "fitted",
       "inputs": [
         19,
@@ -47,7 +47,7 @@
       "units": 64,
       "seed": 4,
       "data": "observations.bin",
-      "fit_corr": 0.6119
+      "fit_corr": 0.4924
     }
   }
 }
