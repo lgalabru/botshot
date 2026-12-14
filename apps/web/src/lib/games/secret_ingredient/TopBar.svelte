@@ -39,7 +39,8 @@
 				? `step ${clock.step.toLocaleString('en-US')}/${clock.steps.toLocaleString('en-US')}`
 				: ''
 	);
-	const phaseWord: Record<string, string> = { reveal: 'training in', training: 'left', buzzer: 'service in', service: 'left' };
+	// Short: the ring has room for one word.
+	const phaseWord: Record<string, string> = { reveal: 'left', training: 'left', buzzer: 'left', service: 'left' };
 	const seal = $derived(pub.card?.commit ?? '');
 </script>
 
@@ -174,8 +175,9 @@
 	}
 	.strip li {
 		position: relative;
-		flex-basis: 0;
-		min-width: 3.6rem;
+		flex-basis: auto;
+		/* Every label whole: a short phase still names itself. */
+		min-width: max-content;
 		padding: 0.55rem 0.55rem 0.45rem;
 		border-radius: var(--radius-sm);
 		background: var(--surface-2);
@@ -328,6 +330,7 @@
 		}
 		.strip li {
 			min-width: 2.6rem;
+			flex-basis: 0;
 			padding: 0.4rem 0.3rem;
 		}
 		.lbl {

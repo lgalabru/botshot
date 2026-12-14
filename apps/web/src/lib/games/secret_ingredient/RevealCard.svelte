@@ -43,7 +43,7 @@
 		</div>
 		{#if pub.clock.ends_in_ms != null && pub.clock.phase === 'reveal'}
 			<div class="cd">
-				<Countdown ms={pub.clock.ends_in_ms} total={settings.reveal_ms} label="kitchens open" running={ticking} {rate} size={92} urgentBelow={5000} />
+				<Countdown ms={pub.clock.ends_in_ms} total={settings.reveal_ms} label="left" running={ticking} {rate} size={92} urgentBelow={5000} />
 			</div>
 		{/if}
 	</div>

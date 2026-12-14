@@ -40,7 +40,10 @@
 
 	let w = $state(800);
 	let h = $state(320);
-	const pad = { l: 44, r: 150, t: 26, b: 22 };
+	// The right margin holds each line's end label: its val and as much of the name as fits.
+	const pad = $derived({ l: 44, r: w >= 640 ? 200 : w >= 440 ? 160 : 112, t: 26, b: 22 });
+	const nameRoom = $derived(w >= 640 ? 16 : w >= 440 ? 11 : 6);
+	const clip = (name: string) => (name.length > nameRoom ? `${name.slice(0, nameRoom - 1).trimEnd()}…` : name);
 	const nameOf = (id: string) => seats.find((s) => s.seat_id === id)?.name ?? id;
 	const outOf = (id: string) => seats.find((s) => s.seat_id === id)?.status === 'out';
 
@@ -117,7 +120,7 @@
 	<div class="plot" bind:clientWidth={w} bind:clientHeight={h}>
 		<svg width={w} height={h} role="img" aria-label="Validation lines for {drawn.length} kitchens after {k} tastings">
 			<rect class="future" x={view.x(view.tNow)} y={pad.t} width={Math.max(0, view.x(view.t1) - view.x(view.tNow))} height={h - pad.t - pad.b} />
-			{#each view.ticks as v (v)}
+			{#each drawn.length ? view.ticks : [] as v (v)}
 				<line class={['grid', { zero: v === 0 }]} x1={pad.l} x2={w - pad.r} y1={view.y(v)} y2={view.y(v)} />
 				<text class="axis" x={pad.l - 6} y={view.y(v) + 3.5} text-anchor="end">{valText(v).replace('.0', '')}</text>
 			{/each}
@@ -164,7 +167,7 @@
 				<line class="lead" x1={view.x(view.tNow) + 2} x2={w - pad.r + 6} y1={lb.want} y2={lb.y} style:stroke={lb.benchmark ? 'var(--gold)' : seatColor(lb.id)} />
 				<text class={['lab', { bench: lb.benchmark, mine: lb.id === mySeatId }]} x={w - pad.r + 9} y={lb.y + 4} style:fill={lb.benchmark ? 'var(--gold)' : seatColor(lb.id)}>
 					<tspan class="lv">{valText(lb.val)}</tspan>
-					<tspan dx="5">{nameOf(lb.id).length > 15 ? `${nameOf(lb.id).slice(0, 14)}…` : nameOf(lb.id)}</tspan>
+					<tspan dx="5">{clip(nameOf(lb.id))}</tspan>
 				</text>
 			{/each}
 
@@ -177,7 +180,8 @@
 			{/if}
 			<text class="axis" x={pad.l} y={h - 5}>tasting</text>
 			{#if !drawn.length}
-				<text class="empty" x={(pad.l + w - pad.r) / 2} y={h / 2} text-anchor="middle">No model has been scored yet. The first tasting opens a slice.</text>
+				<text class="empty" x={(pad.l + w - pad.r) / 2} y={h / 2 - 8} text-anchor="middle">No model scored yet.</text>
+				<text class="empty small" x={(pad.l + w - pad.r) / 2} y={h / 2 + 10} text-anchor="middle">The first tasting opens a slice.</text>
 			{/if}
 		</svg>
 	</div>
@@ -362,7 +366,16 @@
 		font-variant-numeric: tabular-nums;
 	}
 	.empty {
-		font-size: 13px;
+		font-size: 14px;
+		font-weight: 750;
+		fill: var(--text-2);
+		paint-order: stroke;
+		stroke: var(--stage-panel);
+		stroke-width: 4px;
+	}
+	.empty.small {
+		font-size: 12px;
+		font-weight: 600;
 		fill: var(--text-3);
 	}
 </style>

@@ -75,6 +75,15 @@
 	let busy = $state(false);
 	let note = $state<{ text: string; tone: 'good' | 'bad' } | null>(null);
 	let input: HTMLInputElement | undefined = $state();
+	/** The upload this page last sent: once its check is done the note says how it went. */
+	let sentId = $state<number | null>(null);
+	const shown = $derived.by(() => {
+		const u = sentId == null ? null : list.find((x) => x.upload_id === sentId);
+		if (!u || u.status === 'pending') return note;
+		if (u.status === 'failed') return { text: `Upload #${u.upload_id} ${u.words}.${u.detail ? ` ${u.detail}` : ''}`, tone: 'bad' as const };
+		if (u.in_pit) return { text: `Upload #${u.upload_id} passed. It takes over when your stop ends, or at once if you press Return now.`, tone: 'good' as const };
+		return { text: `Upload #${u.upload_id} passed${u.val != null ? `: ${valText(u.val)} a slice so far` : '; it is scored at the next tasting'}.${u.current ? ' It is your current model.' : ''}`, tone: 'good' as const };
+	});
 
 	function choose(f: File | null | undefined) {
 		file = f ?? null;
@@ -86,9 +95,11 @@
 		if (!file || !upload || gate.why) return;
 		busy = true;
 		note = null;
+		sentId = null;
 		const r = await upload('model', file);
 		if (r.ok) {
 			const res = (r.result ?? {}) as { upload_id?: number };
+			sentId = res.upload_id ?? null;
 			note = { text: `Upload #${res.upload_id ?? '?'} received (${kib(file.size)}). It is being checked; its score comes with the tastings.`, tone: 'good' };
 			file = null;
 			if (input) input.value = '';
@@ -99,6 +110,7 @@
 	async function run(action: GameAction, done: (r: Record<string, unknown>) => string) {
 		busy = true;
 		note = null;
+		sentId = null;
 		// With the seat's own token the refusal is said here in plain words; otherwise (an organizer
 		// looking at a seat) `act` reports it.
 		const held = seatFor(matchId);
@@ -202,7 +214,7 @@
 			{#if !upload && enabled}<p class="why">This page cannot upload for you: open your seat's own page.</p>{/if}
 		</div>
 	{/if}
-	{#if note}<p class={['note', note.tone]} role="status">{note.text}</p>{/if}
+	{#if shown}<p class={['note', shown.tone]} role="status">{shown.text}</p>{/if}
 
 	<div class="block files">
 		<h4>Files</h4>

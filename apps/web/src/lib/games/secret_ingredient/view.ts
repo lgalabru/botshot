@@ -971,7 +971,8 @@ export function siMoment(e: DocEvent, ctx: MomentCtx): Moment | null {
 		case 'upload_failed':
 			return { id, kind: 'info', title: 'Failed upload', subtitle: `${who} · upload #${num(d.upload_id)} is ${checkWords(strOrNull(d.code))}`, seatId, ms: 2400 };
 		case 'buzzer':
-			return { id, kind: 'stage', title: 'Buzzer', subtitle: e.text, seatId: null, ms: 3200 };
+			// The event's text starts with the word the title already says.
+			return { id, kind: 'stage', title: 'Buzzer', subtitle: e.text.replace(/^Buzzer\.\s*/, ''), seatId: null, ms: 3200 };
 		case 'pit_called':
 			return { id, kind: 'think', title: 'Pit stop', subtitle: `${who} goes dark at ${signedCredits(num(d.profit))}`, seatId, ms: 2800 };
 		case 'pit_ended':

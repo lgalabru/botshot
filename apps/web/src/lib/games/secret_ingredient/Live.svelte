@@ -88,6 +88,7 @@
 	const vmarks = $derived(uploadMarks(doc.events, vlines));
 	const tastings = $derived(tastingTimes(settings, pub.tasting.of));
 	const trainFrom = $derived(settings.reveal_ms);
+	const lockDone = $derived(pub.seats.some((s) => s.locked) || doc.events.some((e) => e.kind === 'buzzer'));
 	const trainTo = $derived(tastings.at(-1) ?? settings.reveal_ms + settings.training_ms);
 
 	// Service.
@@ -145,11 +146,11 @@
 					<ValChart lines={vlines} marks={vmarks} {tastings} seats={pub.seats} from={trainFrom} to={trainTo} {now} k={pub.tasting.k} nextInMs={pub.tasting.next_in_ms} over={phase !== 'training'} mySeatId={viewer.seat_id} />
 				</div>
 				<div class="cardmini"><CardMini {pub} {settings} /></div>
-				<div class="board"><TrainingBoard rows={trows} {settings} locked={phase === 'buzzer'} mySeatId={viewer.seat_id} {dense} /></div>
+				<div class="board"><TrainingBoard rows={trows} {settings} locked={phase === 'buzzer'} {lockDone} mySeatId={viewer.seat_id} {dense} /></div>
 				<div class="pool"><Pool {pub} rows={pool} payout={null} max={dense ? 6 : 8} /></div>
 			</div>
 		{:else}
-			<div class="service">
+			<div class="dining">
 				<div class="market"><MarketChart points={marks} steps={pub.market?.steps ?? settings.service_steps} {pits} {trades} {twist} mark={pub.market?.mark ?? 100} fair={pub.market?.fair ?? 100} {seatName} {over} /></div>
 				<div class="profit"><ProfitChart lines={plines} from={serviceFrom} to={serviceTo} {twistAt} {seatName} mySeatId={viewer.seat_id} /></div>
 				<div class="feeds"><Feeds rows={feeds} card={pub.card} now={pub.market?.feeds ?? []} {used} /></div>
@@ -230,7 +231,7 @@
 		gap: 0.6rem;
 		min-height: 0;
 	}
-	.service {
+	.dining {
 		display: grid;
 		grid-template-columns: minmax(0, 1fr) minmax(0, 41rem);
 		grid-template-rows: minmax(0, 1.25fr) minmax(0, 1fr) auto;
@@ -242,7 +243,7 @@
 		min-height: 0;
 	}
 	.kitchen > div,
-	.service > div {
+	.dining > div {
 		display: grid;
 		min-height: 0;
 		min-width: 0;
@@ -268,10 +269,10 @@
 	.feeds {
 		grid-area: feeds;
 	}
-	.service .feeds {
+	.dining .feeds {
 		height: 8.4rem;
 	}
-	.service .pool {
+	.dining .pool {
 		height: 8.4rem;
 	}
 	.kitchen .cardmini,
@@ -295,7 +296,7 @@
 		.si:not(.broadcast) .kitchen {
 			grid-template-columns: minmax(0, 1fr) minmax(0, 40rem);
 		}
-		.si:not(.broadcast) .service {
+		.si:not(.broadcast) .dining {
 			grid-template-columns: minmax(0, 1fr) minmax(0, 35rem);
 		}
 	}
@@ -309,15 +310,15 @@
 			grid-template-rows: 22rem auto auto auto;
 			grid-template-areas: 'chart' 'board' 'pool' 'card';
 		}
-		.si:not(.broadcast) .service {
+		.si:not(.broadcast) .dining {
 			grid-template-columns: minmax(0, 1fr);
 			grid-template-rows: auto 16rem 13rem auto auto;
 			grid-template-areas: 'board' 'market' 'profit' 'feeds' 'pool';
 		}
 		.si:not(.broadcast) .kitchen .cardmini,
 		.si:not(.broadcast) .kitchen .pool,
-		.si:not(.broadcast) .service .pool,
-		.si:not(.broadcast) .service .feeds {
+		.si:not(.broadcast) .dining .pool,
+		.si:not(.broadcast) .dining .feeds {
 			height: auto;
 		}
 	}
@@ -328,7 +329,7 @@
 		.si:not(.broadcast) .kitchen {
 			grid-template-rows: 17rem auto auto auto;
 		}
-		.si:not(.broadcast) .service {
+		.si:not(.broadcast) .dining {
 			grid-template-rows: auto 13rem 11rem auto auto;
 		}
 	}

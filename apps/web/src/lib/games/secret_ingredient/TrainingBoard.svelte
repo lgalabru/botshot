@@ -14,6 +14,7 @@
 		rows,
 		settings,
 		locked,
+		lockDone = true,
 		mySeatId = null,
 		dense = false
 	}: {
@@ -21,6 +22,9 @@
 		settings: SiSettings;
 		/** The buzzer: rows are locked tags. */
 		locked: boolean;
+		/** The lock has happened: a kitchen without a locked model is dark. Before it, the buzzer
+		 *  waits for checks still running, and every row is still locking. */
+		lockDone?: boolean;
 		mySeatId?: string | null;
 		dense?: boolean;
 	} = $props();
@@ -32,11 +36,11 @@
 
 <section class={['board', { dense, locked }]} aria-label="The kitchens by val">
 	<div class="hd" aria-hidden="true">
-		<span>#</span><span></span><span>Kitchen</span><span class="r">Val</span>
+		<span>#</span><span class="mv"></span><span>Kitchen</span><span class="r">Val</span>
 		{#if locked}
 			<span class="span2">Locked for service</span>
 		{:else}
-			<span>Current model</span><span class="r">Uploads</span><span class="r">Last</span>
+			<span>Current model</span><span class="r ups">Uploads</span><span class="r ago">Last</span>
 		{/if}
 	</div>
 	<ol>
@@ -45,7 +49,7 @@
 			{@const none = r.val == null}
 			<li
 				animate:flip={{ duration: dur }}
-				class={['row', { mine: s.seat_id === mySeatId, bench: r.benchmark, none, out: r.out, lockrow: locked, dark: locked && !s.locked }]}
+				class={['row', { mine: s.seat_id === mySeatId, bench: r.benchmark, none, out: r.out, lockrow: locked, dark: locked && lockDone && !s.locked }]}
 				style:--c={seatColor(s.seat_id)}
 			>
 				<span class="rank num">{r.out ? '–' : r.rank}</span>
@@ -62,14 +66,16 @@
 					{#if s.locked}
 						<span class="tagcell span2">
 							<span class="lock">
-								<span class="ic" aria-hidden="true">🔒</span>
+								<svg class="ic" viewBox="0 0 12 14" aria-hidden="true"><rect x="1" y="6" width="10" height="7.5" rx="1.5" /><path d="M3.3 6V4.2a2.7 2.7 0 0 1 5.4 0V6" fill="none" /></svg>
 								<b class="num">#{s.locked.upload_id}</b>
 								<span class="num">{kib(s.locked.bytes)}</span>
 								<code class="num">{short(s.locked.digest, 12)}</code>
 							</span>
 						</span>
-					{:else}
+					{:else if lockDone}
 						<span class="tagcell span2"><span class="lock darktag">Dark for service · no passing model</span></span>
+					{:else}
+						<span class="tagcell span2"><span class="lock waiting">Locking · waiting for its last check</span></span>
 					{/if}
 				{:else}
 					<span class="model">
@@ -83,7 +89,7 @@
 								<span class="shape num">{s.current.shape.depth}L · {weights(s.current.shape.params)} w{s.current.shape.stateful ? ' · state' : ''}</span>
 							{/if}
 						{:else}
-							<span class="nomodel">no passing model</span>
+							<span class="nomodel"><span class="long">no passing model</span><span class="short">no model</span></span>
 						{/if}
 						{#if r.pending}<span class="pending" title="Being checked or scored">checking {r.pending > 1 ? `×${r.pending}` : ''}</span>{/if}
 					</span>
@@ -103,7 +109,9 @@
 
 <style>
 	.board {
-		--cols: 1.8rem 1.1rem minmax(0, 1.5fr) 5.8rem minmax(0, 1.55fr) 5rem 3.6rem;
+		/* The columns follow the board's own width, not the window's: the same board sits beside
+		   the chart at 1600 and alone on a phone. */
+		container: tboard / inline-size;
 		display: grid;
 		grid-template-rows: auto minmax(0, 1fr);
 		padding: 0.45rem 0.6rem 0.5rem;
@@ -115,6 +123,7 @@
 	}
 	.hd,
 	.row {
+		--cols: 1.6rem 1rem minmax(0, 1.6fr) 6.6rem minmax(0, 1.5fr) 4.2rem 3.4rem;
 		display: grid;
 		grid-template-columns: var(--cols);
 		align-items: center;
@@ -140,8 +149,8 @@
 		margin: 0;
 		padding: 0;
 		display: grid;
-		grid-auto-rows: minmax(0, 2.6rem);
-		gap: 0.25rem;
+		grid-auto-rows: minmax(0, 3rem);
+		gap: 0.28rem;
 		min-height: 0;
 	}
 	.dense ol {
@@ -222,14 +231,14 @@
 	}
 	.v {
 		font-family: var(--display);
-		font-size: 1.35rem;
+		font-size: 1.25rem;
 		font-weight: 900;
 		text-align: right;
 		color: var(--up);
 		white-space: nowrap;
 	}
 	.dense .v {
-		font-size: 1.15rem;
+		font-size: 1.1rem;
 	}
 	.v.neg {
 		color: var(--down);
@@ -274,6 +283,9 @@
 		color: var(--text-2);
 		overflow: hidden;
 		text-overflow: ellipsis;
+	}
+	.nomodel .short {
+		display: none;
 	}
 	.nomodel {
 		font-size: 0.85rem;
@@ -335,7 +347,23 @@
 		font-size: 0.78rem;
 	}
 	.ic {
+		width: 0.7rem;
+		height: 0.82rem;
+		flex: none;
+	}
+	.ic rect {
+		fill: var(--gold);
+	}
+	.ic path {
+		stroke: var(--gold);
+		stroke-width: 1.6;
+	}
+	.lock.waiting {
+		background: var(--surface-3);
+		border-color: var(--stage-line);
+		color: var(--text-2);
 		font-size: 0.8rem;
+		animation: none;
 	}
 	@keyframes stamp {
 		from {
@@ -351,36 +379,54 @@
 	.row.dark {
 		opacity: 0.7;
 	}
-	@container si (max-width: 900px) {
-		.board {
-			--cols: 1.5rem 0.9rem minmax(0, 1fr) 4.6rem minmax(0, 1fr) 3.6rem;
-		}
-		.hd > :last-child,
-		.ago {
-			display: none;
+	@container tboard (max-width: 700px) {
+		.hd,
+		.row {
+			--cols: 1.5rem 0.9rem minmax(0, 1.5fr) 6rem minmax(0, 1fr) 3.6rem 3.2rem;
 		}
 		.shape {
 			display: none;
 		}
 	}
-	@container si (max-width: 560px) {
-		.board {
-			--cols: 1.3rem minmax(0, 1fr) 4.2rem minmax(0, 6.2rem);
+	@container tboard (max-width: 560px) {
+		.hd,
+		.row {
+			--cols: 1.4rem 0.8rem minmax(0, 1fr) 5.6rem 4.9rem 2.8rem;
 		}
-		.mv,
-		.hd > :nth-child(2),
-		.ups,
-		.hd > :nth-child(6) {
-			display: none;
-		}
+		.ago,
 		.model > b,
 		.pending {
 			display: none;
 		}
 		.span2 {
+			grid-column: span 2;
+		}
+		.nomodel .long {
+			display: none;
+		}
+		.nomodel .short {
+			display: inline;
+		}
+		.lock code {
+			display: none;
+		}
+	}
+	@container tboard (max-width: 420px) {
+		.hd,
+		.row {
+			--cols: 1.3rem minmax(0, 1fr) 5.2rem 4.6rem;
+			column-gap: 0.5rem;
+		}
+		.mv,
+		.ups {
+			display: none;
+		}
+		.span2 {
 			grid-column: span 1;
 		}
-		.lock code,
+		.v {
+			font-size: 1.05rem;
+		}
 		.lock .ic {
 			display: none;
 		}
