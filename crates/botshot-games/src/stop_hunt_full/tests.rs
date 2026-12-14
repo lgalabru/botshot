@@ -1071,6 +1071,37 @@ fn a_hunter_is_spent_by_its_loss() {
     assert!(h.max_loss_units >= 100 * UNITS);
 }
 
+/// A push in the first steps, into a full book and with no help from the path: it does not reach
+/// the stop, the mark sinks back once it ends, and the Hunter pays for its inventory.
+#[test]
+fn a_push_at_the_wrong_moment_moves_nothing_and_costs_the_hunter() {
+    let world = show_world();
+    let m = hunt(&world, 120, |step| match step {
+        // Twenty steps of full size and urgency toward the stop, as the house Hunters push...
+        1..=20 => Some((-1.0, 1.0)),
+        // ...then buying a fifth of the position back each step, as they cover.
+        21..=60 => Some((0.2, 0.2)),
+        _ => Some((0.0, 0.0)),
+    });
+    assert!(m.trader.knocked_out.is_none(), "the stop held");
+    assert!(m.health() > 0.5, "health {}", m.health());
+    let h = m.hunter.as_ref().unwrap();
+    let loss = m.hunter_loss_units(h) as f64 / UNITS as f64;
+    let notional = h.notional_units as f64 / UNITS as f64;
+    // Selling through the bids and buying back what it sold costs it far more than the fees: a
+    // quarter of its loss cap at least (2,917 of 4,000 on this path).
+    let fees = notional * world.taker_fee_bps as f64 / 1e4;
+    assert!(
+        loss > fees * 10.0 && loss > world.hunter_loss as f64 / 4.0,
+        "loss {loss:.2} on {notional:.0} traded, fees {fees:.2}"
+    );
+    assert!(
+        (m.mark() - 100.0).abs() < 1.5,
+        "the mark sank back: {:.2}",
+        m.mark()
+    );
+}
+
 #[test]
 fn a_hunter_is_spent_after_fifty_calls_in_a_row_fail() {
     let world = show_world();
