@@ -19,7 +19,8 @@
 		seatName,
 		toggleDiff = null,
 		unpin = null,
-		live = true
+		live = true,
+		fitMax = 28
 	}: {
 		card: PromptCard;
 		seat: SeatView | null;
@@ -29,6 +30,8 @@
 		unpin?: (() => void) | null;
 		/** False once the match is over: nothing looks live. */
 		live?: boolean;
+		/** The largest text size, in pixels: smaller on a phone, where the box grows instead. */
+		fitMax?: number;
 	} = $props();
 
 	const v = $derived(card.version);
@@ -50,21 +53,19 @@
 			<div class="line1">
 				<span class={['why', card.why]}>{whyWord[card.why]}</span>
 				{#if card.copyOf}<span class="copytag">Copy</span>{/if}
+				{#if v}
+					<span class="ver num">v{v.version} · {bytesText(bytes)}</span>
+					<span class="state">{playing ? (live ? 'playing' : 'played last') : 'plays next heat'} · {byWords(v.by)}</span>
+				{/if}
+				{#if toggleDiff || unpin}
+					<span class="tools">
+						{#if toggleDiff}<button type="button" class="tool" onclick={toggleDiff} aria-pressed={rows != null}>{rows != null && !fresh ? 'Hide changes' : 'Changes'}</button>{/if}
+						{#if unpin}<button type="button" class="tool" onclick={unpin} aria-label="Unpin">Unpin</button>{/if}
+					</span>
+				{/if}
 			</div>
 			<h3 dir="auto">{seatName(card.seat_id)}</h3>
 		</div>
-		<div class="meta">
-			{#if v}
-				<span class="ver num">v{v.version} · {bytesText(bytes)}</span>
-				<span class="state">{playing ? (live ? 'playing' : 'played last') : 'plays next heat'} · {byWords(v.by)}</span>
-			{/if}
-		</div>
-		{#if toggleDiff || unpin}
-			<div class="tools">
-				{#if toggleDiff}<button type="button" class="tool" onclick={toggleDiff} aria-pressed={rows != null}>{rows != null && !fresh ? 'Hide changes' : 'Changes'}</button>{/if}
-				{#if unpin}<button type="button" class="tool" onclick={unpin} aria-label="Unpin">Unpin</button>{/if}
-			</div>
-		{/if}
 	</header>
 
 	{#if card.copyOf}
@@ -81,11 +82,11 @@
 	{/if}
 
 	<div class="box">
-		<div class="inner" use:fit={{ max: 28, min: 10, key: [text, rows, card.copyOf, card.diffFrom?.version] }}>
+		<div class="inner" use:fit={{ max: fitMax, min: rows ? 8 : 10, key: [text, rows, card.copyOf, card.diffFrom?.version] }}>
 			{#if text == null}
 				<p class="withheld">{v?.copy_of ? 'This prompt is a copy of the crowd’s lines as they stood; its text is not repeated here.' : 'No text yet.'}</p>
 			{:else if rows}
-				<DiffLines {rows} />
+				<DiffLines {rows} clampDel />
 			{:else}
 				<ol class="lines">
 					{#each lines as l (l.no)}
@@ -116,7 +117,7 @@
 	}
 	header {
 		display: grid;
-		grid-template-columns: auto minmax(0, 1fr) auto auto;
+		grid-template-columns: auto minmax(0, 1fr);
 		align-items: center;
 		gap: 0.55rem;
 		padding: 0.5rem 0.7rem 0.45rem;
@@ -129,8 +130,10 @@
 	}
 	.line1 {
 		display: flex;
-		gap: 0.35rem;
-		align-items: center;
+		flex-wrap: wrap;
+		gap: 0.1rem 0.45rem;
+		align-items: baseline;
+		min-width: 0;
 	}
 	.why,
 	.copytag {
@@ -167,26 +170,26 @@
 		line-height: 1.1;
 		min-width: 0;
 		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-	}
-	.meta {
-		display: grid;
-		justify-items: end;
-		gap: 0.1rem;
-		white-space: nowrap;
+		overflow-wrap: break-word;
+		display: -webkit-box;
+		-webkit-box-orient: vertical;
+		-webkit-line-clamp: 2;
+		line-clamp: 2;
 	}
 	.ver {
 		font-weight: 850;
-		font-size: 0.95rem;
+		font-size: 0.85rem;
+		white-space: nowrap;
 	}
 	.state {
-		font-size: 0.7rem;
+		font-size: 0.72rem;
 		color: var(--text-2);
+		white-space: nowrap;
 	}
 	.tools {
 		display: flex;
 		gap: 0.3rem;
+		margin-left: auto;
 	}
 	.tool {
 		font-size: 0.72rem;
@@ -227,8 +230,8 @@
 		padding: 0.35rem 0.75rem 0.4rem;
 		background: color-mix(in srgb, var(--fp-window) 12%, transparent);
 		border-bottom: 1px solid color-mix(in srgb, var(--fp-window) 30%, transparent);
-		white-space: nowrap;
-		overflow: hidden;
+		flex-wrap: wrap;
+		row-gap: 0.1rem;
 	}
 	.label {
 		font-size: 0.72rem;

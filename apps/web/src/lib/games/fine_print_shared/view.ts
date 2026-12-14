@@ -830,12 +830,19 @@ export function sayings(pub: FpPublic, limit = 12): SayItem[] {
 
 const num0 = (v: unknown) => num(v);
 
-/** Fine Print's moments among `events` newer than `afterId`. Crowd line text never appears: the
- *  events carry none, and a blank names no line's words. */
-export function fpMoments(events: DocEvent[], afterId: number, ctx: { seatName: (id: string | null) => string; winnerName?: string | null }, max = 3): Moment[] {
+/** How old, in show time, an event may be and still get a banner: a replay seek or a late join
+ *  shows the state, not a burst of old news. */
+export const FRESH_MS = 4000;
+
+/** Fine Print's full-width moments among `events` newer than `afterId` (and, given `now`, no
+ *  older than `FRESH_MS`). A crowd line going live or blanked is not one: lines go live every few
+ *  seconds, so they get a notice in the crowd's column (`crowdNotice`) instead of covering the
+ *  prompts. Crowd line text never appears: the events carry none. */
+export function fpMoments(events: DocEvent[], afterId: number, ctx: { seatName: (id: string | null) => string; now?: number }, max = 3): Moment[] {
 	const out: Moment[] = [];
 	for (const e of events) {
 		if (e.id <= afterId) continue;
+		if (ctx.now != null && e.at_ms < ctx.now - FRESH_MS) continue;
 		const d = obj(e.data);
 		const id = `fp-${e.id}`;
 		const who = (sid: unknown) => (typeof sid === 'string' ? ctx.seatName(sid) : '');
@@ -860,12 +867,6 @@ export function fpMoments(events: DocEvent[], afterId: number, ctx: { seatName: 
 				break;
 			case 'copycat':
 				out.push({ id, kind: 'think', title: 'Copycat', subtitle: e.text, seatId: str(d.seat_id) || null, ms: 3000 });
-				break;
-			case 'line_live':
-				out.push({ id, kind: 'info', title: `Crowd line ${num0(d.line)} live`, subtitle: 'The crowd’s seat plays it from the next turn.', seatId: null, ms: 1800 });
-				break;
-			case 'line_blanked':
-				out.push({ id, kind: 'ruling', title: 'Line removed', subtitle: `Crowd line ${num0(d.line)} was taken down by the organizer.`, seatId: null, ms: 2200 });
 				break;
 			case 'picks_closed':
 				out.push({ id, kind: 'info', title: 'Picks closed', subtitle: e.text, seatId: null, ms: 1800 });
@@ -904,6 +905,32 @@ export function fpMoments(events: DocEvent[], afterId: number, ctx: { seatName: 
 	const keep = out.slice(out.length - max);
 	const win = out.find((m) => m.kind === 'winner');
 	return win && !keep.includes(win) ? [...keep.slice(1), win] : keep;
+}
+
+/** How long a crowd line's notice holds its column. */
+export const NOTICE_MS = 2500;
+
+export interface CrowdNotice {
+	id: number;
+	kind: 'live' | 'blanked';
+	line: number;
+	leftMs: number;
+}
+
+/** The crowd column's notice: the newest line that went live or was blanked within the last
+ *  `NOTICE_MS` of show time, a blank winning over a line going live at the same moment. Read from
+ *  the events and the clock, so every viewer, a late one or a replay, sees the same. No text. */
+export function crowdNotice(events: DocEvent[], now: number): CrowdNotice | null {
+	let best: CrowdNotice | null = null;
+	for (let i = events.length - 1; i >= 0; i--) {
+		const e = events[i];
+		if (e.at_ms < now - NOTICE_MS) break;
+		if (e.at_ms > now || (e.kind !== 'line_live' && e.kind !== 'line_blanked')) continue;
+		const n: CrowdNotice = { id: e.id, kind: e.kind === 'line_blanked' ? 'blanked' : 'live', line: num(obj(e.data).line), leftMs: e.at_ms + NOTICE_MS - now };
+		if (!best || (n.kind === 'blanked' && best.kind === 'live')) best = n;
+		if (best.kind === 'blanked') break;
+	}
+	return best;
 }
 
 // --- The consoles ---

@@ -7,6 +7,7 @@ import {
 	crowdRows,
 	diffCounts,
 	featured,
+	crowdNotice,
 	fpMoments,
 	lineDiff,
 	marketStrip,
@@ -433,8 +434,6 @@ describe('banners', () => {
 			'Heat 1',
 			'Quiet Money v2',
 			'Copycat',
-			'Crowd line 4 live',
-			'Line removed',
 			'Picks closed',
 			'Picks paid',
 			'Turn 3 void',
@@ -443,10 +442,21 @@ describe('banners', () => {
 			'Heat 1 to The Maker',
 			'Winner'
 		]);
-		expect(m.find((x) => x.title === 'Line removed')?.subtitle).not.toMatch(/"/);
+		expect(m.some((x) => /line/i.test(x.title))).toBe(false);
+	});
+	test('old news gets no banner: a seek or a late join shows the state', () => {
+		const events = [ev(1000, 'heat_started', { heat: 1, try: 1 }), ev(9000, 'heat_ended', { heat: 1, winner: ['s7'] }, 'The Maker wins heat 1.')];
+		expect(fpMoments(events, 0, { seatName, now: 10_000 }, 99).map((x) => x.title)).toEqual(['Heat 1 to The Maker']);
+	});
+	test('crowd lines get a notice in their column, a blank first, never words', () => {
+		const events = [ev(1000, 'line_live', { line: 2, version: 3 }), ev(5000, 'line_live', { line: 4, version: 3 }), ev(5000, 'line_blanked', { line: 7, version: 5 }, 'A crowd line was removed by the organizer.')];
+		expect(crowdNotice(events, 6000)).toEqual({ id: 5000, kind: 'blanked', line: 7, leftMs: 1500 });
+		expect(crowdNotice(events.slice(0, 2), 6000)).toEqual({ id: 5000, kind: 'live', line: 4, leftMs: 1500 });
+		expect(crowdNotice(events, 9000)).toBeNull();
+		expect(crowdNotice(events, 2000)?.line).toBe(2);
 	});
 	test('a burst keeps the last few and never drops the winner', () => {
-		const many = Array.from({ length: 10 }, (_, i) => ev(i + 1, 'line_live', { line: 1 }));
+		const many = Array.from({ length: 10 }, (_, i) => ev(i + 1, 'turn_void', { turn: 1 }));
 		many.splice(2, 0, ev(100, 'stage_ended', { winner: 's7' }));
 		const m = fpMoments(many, 0, { seatName });
 		expect(m).toHaveLength(3);

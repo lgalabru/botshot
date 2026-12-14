@@ -43,7 +43,8 @@
 		return steps.length;
 	});
 	const span = $derived(pub.clock.phase === 'heat' ? settings.heat_ms : pub.clock.phase === 'window' ? settings.window_ms : settings.opening_ms);
-	const label = $derived(pub.clock.phase === 'heat' ? 'left' : pub.clock.phase === 'window' ? 'to rewrite' : 'to heat 1');
+	// The ring is small: the title beside it already says which phase the time is left in.
+	const label = 'left';
 	const pickMs = $derived(pub.heat?.picks_open && pub.heat.picks_close_in_ms != null ? Math.max(0, pub.heat.picks_close_in_ms - since) : null);
 </script>
 

@@ -1,7 +1,7 @@
 <script lang="ts">
-	// Fine Print's banners: heats starting and ending, windows, rewrites, the Copycat, crowd lines
-	// going live or blanked (never their words), picks, void turns, outages, voided heats, rulings
-	// and the winner, with confetti for the winner.
+	// Fine Print's banners: heats starting and ending, windows, rewrites, the Copycat, picks, void
+	// turns, outages, voided heats, rulings and the winner, with confetti for the winner. Crowd
+	// lines get their notices in the crowd's column.
 	import { untrack } from 'svelte';
 	import type { DocEvent } from '../../api/types.ts';
 	import Banner from '../../show/Banner.svelte';
@@ -9,7 +9,7 @@
 	import type { Moment } from '../../show/moments.ts';
 	import { fpMoments } from './view.ts';
 
-	let { events, stage, seatName }: { events: DocEvent[]; stage: number; seatName: (id: string | null) => string } = $props();
+	let { events, stage, seatName, now }: { events: DocEvent[]; stage: number; seatName: (id: string | null) => string; now: number } = $props();
 
 	let banner: ReturnType<typeof Banner> | undefined = $state();
 	let fire = $state(0);
@@ -32,7 +32,7 @@
 				seen = last;
 				return;
 			}
-			for (const m of fpMoments(list, seen, { seatName })) banner?.push(m);
+			for (const m of fpMoments(list, seen, { seatName, now })) banner?.push(m);
 			seen = last;
 		});
 	});

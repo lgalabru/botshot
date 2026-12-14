@@ -134,7 +134,7 @@
 			</table>
 			{#if admin.regimes.length}
 				<h4>This heat's market <span class="tiny muted">hidden until the heat ends</span></h4>
-				<p class="small num">{#each admin.regimes as r, i (i)}{i ? ' → ' : ''}<b>{r.kind}</b> {countdownText(Math.max(0, r.at_ms))}{/each}</p>
+				<p class="small num">{#each admin.regimes as r, i (i)}{i ? ' → ' : ''}<b>{r.kind}</b> at {countdownText(Math.max(0, r.at_ms))}{/each} <span class="muted">on the show clock</span></p>
 			{/if}
 		</div>
 	</div>
@@ -325,6 +325,10 @@
 	.row label {
 		min-width: 9rem;
 		font-weight: 650;
+	}
+	.row select {
+		flex: 0 1 14rem;
+		min-width: 0;
 	}
 	.row input[type='text'] {
 		flex: 1 1 14rem;

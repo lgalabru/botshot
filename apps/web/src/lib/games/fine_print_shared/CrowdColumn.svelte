@@ -7,7 +7,7 @@
 	import { seatColor } from '../../show/seats.ts';
 	import { fit } from './fit.ts';
 	import type { CrowdView, SeatView } from './types.ts';
-	import { bytesText, chips, multiple, pct, points, type CrowdRow, type PickRow } from './view.ts';
+	import { bytesText, chips, multiple, pct, points, type CrowdNotice, type CrowdRow, type PickRow } from './view.ts';
 
 	let {
 		crowd,
@@ -19,7 +19,9 @@
 		over,
 		chosen = null,
 		onchoose = null,
-		compactPicks = false
+		compactPicks = false,
+		fitMax = 21,
+		notice = null
 	}: {
 		crowd: CrowdView;
 		seat: SeatView | null;
@@ -32,6 +34,9 @@
 		chosen?: number | null;
 		onchoose?: ((line: number) => void) | null;
 		compactPicks?: boolean;
+		fitMax?: number;
+		/** A line that just went live or was blanked: a strip over the lines, that line lit. */
+		notice?: CrowdNotice | null;
 	} = $props();
 
 	const shownPicks = $derived([...picks].sort((a, b) => b.stake - a.stake || a.name.localeCompare(b.name)).slice(0, compactPicks ? 4 : 6));
@@ -54,10 +59,17 @@
 	</header>
 
 	<div class="box">
-		<ol class="lines" use:fit={{ max: 21, min: 10, key }}>
+		{#if notice}
+			{#key notice.id}
+				<p class={['notice', notice.kind]} role="status">
+					{#if notice.kind === 'live'}<b>Line {notice.line} live</b> · the crowd's seat plays it from the next turn{:else}<b>Line {notice.line} removed</b> · taken down by the organizer{/if}
+				</p>
+			{/key}
+		{/if}
+		<ol class="lines" use:fit={{ max: fitMax, min: 10, key }}>
 			{#each rows as r (r.line)}
 				{@const choosable = onchoose != null}
-				<li class={{ newest: r.newest, removed: r.removed, empty: r.empty, pending: r.pending != null, mine: r.mine, chosen: chosen === r.line }}>
+				<li class={{ flash: notice?.line === r.line, blanked: notice?.kind === 'blanked' && notice.line === r.line, newest: r.newest, removed: r.removed, empty: r.empty, pending: r.pending != null, mine: r.mine, chosen: chosen === r.line }}>
 					{#if choosable}
 						<button type="button" class="row" aria-pressed={chosen === r.line} onclick={() => onchoose?.(r.line)}>{@render lineRow(r)}</button>
 					{:else}
@@ -155,6 +167,8 @@
 		text-transform: uppercase;
 		color: var(--fp-crowd);
 		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
 	}
 	.label {
 		color: var(--text-2);
@@ -182,6 +196,7 @@
 		color: var(--text-2);
 	}
 	.box {
+		position: relative;
 		min-height: 0;
 		overflow: hidden;
 		padding: 0.35rem 0.4rem;
@@ -316,6 +331,52 @@
 			opacity: 0.3;
 		}
 	}
+	/* A line's notice: a strip across the top of the lines, and the line itself lit. */
+	.notice {
+		position: absolute;
+		z-index: 2;
+		left: 0.4rem;
+		right: 0.4rem;
+		top: 0.3rem;
+		margin: 0;
+		padding: 0.35rem 0.6rem;
+		border-radius: 5px;
+		font-size: 0.8rem;
+		color: var(--text);
+		background: color-mix(in srgb, var(--fp-crowd) 85%, #000);
+		box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		animation: drop 0.25s ease-out;
+	}
+	.notice b {
+		text-transform: uppercase;
+		letter-spacing: 0.06em;
+	}
+	.notice.blanked {
+		background: color-mix(in srgb, var(--bad) 80%, #000);
+	}
+	@keyframes drop {
+		from {
+			transform: translateY(-120%);
+			opacity: 0;
+		}
+	}
+	.flash .row {
+		box-shadow: inset 0 0 0 2px var(--fp-crowd);
+	}
+	.flash.blanked .row {
+		box-shadow: inset 0 0 0 2px var(--bad);
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.notice {
+			animation: none;
+		}
+		.dot {
+			animation: none;
+		}
+	}
 	.legend {
 		margin: 0;
 		padding: 0 0.75rem 0.3rem;
@@ -329,6 +390,9 @@
 		padding: 0.5rem 0.65rem 0.55rem;
 		border-top: 1px solid var(--stage-line);
 		background: color-mix(in srgb, var(--surface-2) 50%, transparent);
+	}
+	.pot .label {
+		flex: none;
 	}
 	.pot {
 		display: flex;

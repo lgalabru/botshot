@@ -21,6 +21,7 @@
 	import TopBar from './TopBar.svelte';
 	import {
 		boardLines,
+		crowdNotice,
 		crowdRows,
 		featured,
 		marketStrip,
@@ -85,6 +86,7 @@
 	const me = $derived(mine?.kind === 'spectator' ? mine : null);
 	const rows = $derived(pub.crowd ? crowdRows(pub.crowd, now + since, names, me?.spectator_id ?? null) : []);
 	const picks = $derived(pickRows(pub));
+	const notice = $derived(crowdNotice(doc.events, now + since));
 	const strip = $derived(marketStrip(doc.series, pub.heat?.n ?? null));
 	const said = $derived(sayings(pub));
 	const crowdSeat = $derived(pub.crowd ? (pub.seats.find((s) => s.seat_id === pub.crowd!.seat_id) ?? null) : null);
@@ -96,9 +98,12 @@
 	// pointer.
 	const choosing = $derived(!broadcast);
 	let chosenLine = $state<number | null>(null);
+	// On a phone the boxes grow with their text, so text stays at reading size instead of filling.
+	let width = $state(1600);
+	const narrow = $derived(!broadcast && width < 700);
 </script>
 
-<div class={['frame', { broadcast }]}>
+<div class={['frame', { broadcast }]} bind:clientWidth={width}>
 	<div class={['fp', { broadcast, over, nocrowd: !pub.crowd, dense: pub.seats.length > 9 }]}>
 		<TopBar {top} {pub} {settings} {ticking} {rate} {since} />
 
@@ -116,6 +121,7 @@
 						toggleDiff={choosing && card.version && card.version.version > 1 ? () => toggleDiff(card.seat_id) : null}
 						unpin={choosing && card.why === 'pinned' ? () => (pinned = null) : null}
 						live={!over}
+						fitMax={narrow ? 17 : 28}
 					/>
 				{:else}
 					<p class="none">The prompts appear when the match starts.</p>
@@ -138,13 +144,15 @@
 						{over}
 						chosen={me ? chosenLine : null}
 						onchoose={me && controls ? (l) => (chosenLine = l) : null}
+						fitMax={narrow ? 16 : 21}
+						{notice}
 					/>
 				</div>
 			{/if}
 		</div>
 
 		<SayStrip items={said} {over} />
-		<Moments events={doc.events} stage={doc.stage} {seatName} />
+		<Moments events={doc.events} stage={doc.stage} {seatName} {now} />
 	</div>
 </div>
 

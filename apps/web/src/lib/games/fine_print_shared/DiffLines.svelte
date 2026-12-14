@@ -4,10 +4,12 @@
 	// Numbers are the new text's; a struck line shows its old number. Plain text only.
 	import type { DiffRow } from './view.ts';
 
-	let { rows }: { rows: DiffRow[] } = $props();
+	// `clampDel`: a struck line keeps its first two lines only, so a rewrite that strikes a whole
+	// long prompt still leaves room for what replaced it.
+	let { rows, clampDel = false }: { rows: DiffRow[]; clampDel?: boolean } = $props();
 </script>
 
-<ol class="diff">
+<ol class={['diff', { clamp: clampDel }]}>
 	{#each rows as r, i (i)}
 		<li class={r.kind}>
 			<span class="mark" aria-hidden="true">{r.kind === 'del' ? '−' : r.kind === 'add' ? '+' : r.kind === 'change' ? '~' : ''}</span>
@@ -92,6 +94,13 @@
 	.change del {
 		background: color-mix(in srgb, var(--down) 22%, transparent);
 		border-radius: 2px;
+	}
+	.clamp del.t {
+		display: -webkit-box;
+		-webkit-box-orient: vertical;
+		-webkit-line-clamp: 2;
+		line-clamp: 2;
+		overflow: hidden;
 	}
 	ins {
 		text-decoration: none;

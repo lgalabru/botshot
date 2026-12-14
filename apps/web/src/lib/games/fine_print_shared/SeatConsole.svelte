@@ -87,7 +87,7 @@
 		<h3 id="{uid}-h">Your prompt{#if seat} · {seat.name}{/if}</h3>
 		<div class="state">
 			{#if inWindow && leftMs != null}
-				<Countdown ms={leftMs} label="window" running={ticking} {rate} size={54} urgentBelow={15_000} />
+				<Countdown ms={leftMs} label="left" running={ticking} {rate} size={54} urgentBelow={15_000} />
 				<span class="posts num"><b>{mine.posts_left}</b> {mine.posts_left === 1 ? 'post' : 'posts'} left</span>
 			{:else}
 				<span class="closed">{pub.clock.phase === 'over' ? 'The match is over.' : 'Rewrites open in the next window. You can draft now.'}</span>

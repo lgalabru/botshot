@@ -55,7 +55,11 @@
 	const problem = $derived(overwriteProblem(pub, { ...me, cooldown_in_ms: cooldown }, settings, chosen, text, lineCap ?? Infinity));
 	const picks = $derived(pickRows(pub));
 	const pickFor = $derived(pickHeat(pub));
-	const myPicks = $derived(me.picks.filter((p) => p.heat === pickFor));
+	const myPicks = $derived.by(() => {
+		const by = new Map<string, number>();
+		for (const p of me.picks) if (p.heat === pickFor) by.set(p.seat_id, (by.get(p.seat_id) ?? 0) + p.stake);
+		return [...by].map(([seat_id, stake]) => ({ seat_id, stake }));
+	});
 	const pProblem = $derived(pickProblem(pub, me, pickSeat, stake));
 	const holdS = $derived(Math.round(settings.line_hold_ms / 1000));
 	const pendingLeft = $derived(me.pending ? Math.max(0, me.pending.live_at_ms - now - since) : 0);
@@ -168,7 +172,7 @@
 			</div>
 			<p class={['why', 'small', pickNote?.tone ?? 'muted']} role={pickNote?.tone === 'bad' ? 'alert' : 'status'}>{pickNote?.text ?? (enabled ? (pProblem ?? 'Ready.') : 'Picks work while the match is running.')}</p>
 			{#if myPicks.length}
-				<p class="small">Your picks on heat {pickFor}: {#each myPicks as p, i (p.pick_id)}{i ? ', ' : ''}<b class="num">{chips(p.stake)}</b> on <span dir="auto">{pub.seats.find((s) => s.seat_id === p.seat_id)?.name ?? p.seat_id}</span>{/each}</p>
+				<p class="small">Your picks on heat {pickFor}: {#each myPicks as p, i (p.seat_id)}{i ? ', ' : ''}<b class="num">{chips(p.stake)}</b> on <span dir="auto">{pub.seats.find((s) => s.seat_id === p.seat_id)?.name ?? p.seat_id}</span>{/each}</p>
 			{/if}
 		</div>
 	</div>
