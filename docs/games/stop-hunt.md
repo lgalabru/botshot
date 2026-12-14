@@ -1,8 +1,9 @@
 # Stop Hunt
 
-**Status: rules and harness built**: the game (`crates/botshot-games/src/stop_hunt_full/`), its
-house teams, the training kit (`apps/harness/kit/stop_hunt_full/`) and the harness scenario
-(`apps/harness/src/games/stop_hunt_full.ts`, section 11). The screens (section 10) are still to build. [Games.md](../../Games.md#2-stop-hunt) format 2 in full:
+**Status: built**: the game (`crates/botshot-games/src/stop_hunt_full/`), its
+house teams, the training kit (`apps/harness/kit/stop_hunt_full/`), the screens
+(`apps/web/src/lib/games/stop_hunt_full/`, section 10) and the harness scenario
+(`apps/harness/src/games/stop_hunt_full.ts`, section 11). [Games.md](../../Games.md#2-stop-hunt) format 2 in full:
 module game `stop_hunt_full` on [the platform](../platform.md), in [The Squeeze](the-squeeze.md)'s
 pattern. The first stage runs as `stop_hunt`, retired from the menu (section 13). Numbers are
 starting values; names are fixed.
