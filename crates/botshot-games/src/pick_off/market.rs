@@ -47,7 +47,8 @@ const FUNDS_FLOOR: f64 = 0.05;
 const BACKFILL_EVERY_MS: u64 = 10_000;
 /// Steps between two `po.checks` frames.
 const CHECKS_EVERY: u64 = 50;
-/// `pulled`: a side moved out by this many ticks in one step, at most once in this long a seat.
+/// `pulled`: a side moved out by this many ticks within two steps, at most once in this long a
+/// seat. Readers widen over a step or two as flow builds, so one step alone rarely shows it.
 const PULL_TICKS: i64 = 10;
 const PULL_GAP_MS: u64 = 10_000;
 /// `swarm`: a seat took this share of crowd gross over the last 10 s, at least this many lots
@@ -175,8 +176,8 @@ pub struct Maker {
     pub dark: bool,
     pub intent: Intent,
     pub posted: Posted,
-    /// Posted offsets of the step before, for `pulled`.
-    prev_d: Option<(i64, i64)>,
+    /// Posted offsets one and two steps before, for `pulled`.
+    prev_d: [Option<(i64, i64)>; 2],
     pub status: &'static str,
     pub faults: Faults,
     pub last: Option<LastCall>,
@@ -455,7 +456,7 @@ impl Engine {
                 policy: seed.policy,
                 intent: Intent::default_for(&rules),
                 posted: Posted::default(),
-                prev_d: None,
+                prev_d: [None; 2],
                 status: "default",
                 faults: Faults::default(),
                 last: None,
@@ -1305,7 +1306,14 @@ impl Engine {
                 && maker.posted.ask.is_some()
                 && within(maker.posted.d_bid)
                 && within(maker.posted.d_ask);
-            let pulled = maker.prev_d.and_then(|(pb, pa)| {
+            // The tightest each side stood over the two steps before.
+            let earlier = maker
+                .prev_d
+                .iter()
+                .flatten()
+                .copied()
+                .reduce(|(b0, a0), (b1, a1)| (b0.min(b1), a0.min(a1)));
+            let pulled = earlier.and_then(|(pb, pa)| {
                 let ready = maker
                     .last_pull_ms
                     .is_none_or(|at| at + PULL_GAP_MS <= now_ms);
@@ -1338,7 +1346,7 @@ impl Engine {
             let maker = &mut self.makers[i];
             maker.queue_first = queue_first;
             maker.best_off = best_off;
-            maker.prev_d = Some(d_now);
+            maker.prev_d = [Some(d_now), maker.prev_d[0]];
             if up {
                 maker.uptime_steps += 1;
             }
