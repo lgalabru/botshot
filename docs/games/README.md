@@ -200,3 +200,4 @@ first two games are in the
 | The Pit | [the-pit.md](the-pit.md) |
 | The Squeeze | [the-squeeze.md](the-squeeze.md) |
 | Paper Trail | [paper-trail.md](paper-trail.md) |
+| Last Call | [last-call.md](last-call.md) |

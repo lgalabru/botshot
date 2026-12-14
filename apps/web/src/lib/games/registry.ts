@@ -12,6 +12,7 @@ import GenericEntry from './generic/GenericEntry.svelte';
 import GenericLive from './generic/GenericLive.svelte';
 import GenericLobby from './generic/GenericLobby.svelte';
 import GenericResults from './generic/GenericResults.svelte';
+import lastCall from './last_call/index.ts';
 import { gameMeta } from './meta.ts';
 import { resolveUi, type Parts, type Resolved } from './resolve.ts';
 import sandbox from './sandbox/index.ts';
@@ -28,6 +29,7 @@ export const REGISTRY: Partial<Record<GameId, GameUi>> = {
 	sandbox,
 	burn_rate: burnRate,
 	earnings_call: earningsCall,
+	last_call: lastCall,
 	table_stakes: tableStakes,
 	the_pit: thePit,
 	the_squeeze: theSqueeze
