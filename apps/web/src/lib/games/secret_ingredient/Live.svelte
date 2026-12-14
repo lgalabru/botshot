@@ -158,7 +158,7 @@
 				<div class="pool"><Pool {pub} rows={pool} payout={null} max={dense ? 6 : 8} /></div>
 			</div>
 		{:else}
-			<div class="dining">
+			<div class={['dining', { ending: over && !!pub.opened }]}>
 				<div class="market"><MarketChart points={marks} steps={pub.market?.steps ?? settings.service_steps} {pits} {trades} {twist} mark={pub.market?.mark ?? 100} fair={pub.market?.fair ?? 100} {seatName} {over} /></div>
 				<div class="profit"><ProfitChart lines={plines} from={serviceFrom} to={serviceTo} {twistAt} {seatName} mySeatId={viewer.seat_id} /></div>
 				<div class="feeds"><Feeds rows={feeds} card={pub.card} now={pub.market?.feeds ?? []} {used} /></div>
@@ -282,6 +282,13 @@
 	}
 	.dining .pool {
 		height: 8.4rem;
+	}
+	/* The opened ingredient can run a line or two past the pool's height on a narrower stage: the
+	   row grows rather than cut off the twist. */
+	.dining.ending .feeds,
+	.dining.ending .pool {
+		height: auto;
+		min-height: 8.4rem;
 	}
 	.kitchen .cardmini,
 	.kitchen .pool {
