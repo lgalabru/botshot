@@ -348,6 +348,7 @@ fn the_crowd_pays_the_winner_pro_rata_and_refunds_a_pool_nobody_won() {
     assert_eq!(payout.refunded.get("a"), Some(&40));
     assert_eq!((crowd.balance("a"), crowd.balance("b")), (100, 100));
     assert_eq!(crowd.ledger.balance(HOUSE), 0);
+    assert_eq!((crowd.staked, crowd.refunded), (55, 55));
     assert_eq!(crowd.check()["ok"], true);
     // A disqualified seat's backers are refunded; a cancel refunds everyone.
     let mut crowd = Crowd::new(100);

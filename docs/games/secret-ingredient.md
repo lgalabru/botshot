@@ -446,7 +446,7 @@ idle_paid, volume, uploads, failed, locked { upload_id, digest, bytes, val }, pi
 end_step, upload_id, profit_before, profit_after } | null, faults, profit_at_twist, slowest_call_us,
 slowest_call_step }` (the last three for the commentary: a model call's time is wall time). `summary` `{ ingredient, twist,
 uploads { total, failed, by_seat }, val_vs_profit, pits { called, paid_off }, crowd { backers, staked,
-paid_out } }`: `val_vs_profit` the Spearman of locked val against profit; `paid_off` the stops after
+paid_out, refunded } }`: `val_vs_profit` the Spearman of locked val against profit; `paid_off` the stops after
 which profit per step beat the rate before.
 
 ## 9. Record frames

@@ -49,6 +49,8 @@ pub(crate) struct Crowd {
     pub backers: BTreeSet<String>,
     pub staked: i64,
     pub paid_out: i64,
+    /// Handed back at the end because nobody backed the winner.
+    pub refunded: i64,
 }
 
 impl Crowd {
@@ -154,7 +156,11 @@ impl Crowd {
             .iter()
             .any(|b| Some(b.seat_id.as_str()) == winner)
         {
+            // What was staked stays staked in the summary; what came back is `refunded`.
+            let staked = self.staked;
             let refunded = self.void();
+            self.staked = staked;
+            self.refunded += refunded.values().sum::<i64>();
             return Payout {
                 pool,
                 paid: BTreeMap::new(),
