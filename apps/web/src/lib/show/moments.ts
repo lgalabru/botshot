@@ -4,9 +4,10 @@
 
 import type { DocEvent, LiveEvent } from '../api/types.ts';
 
-/** `level`, `think`, `good` and `news` are for games' own moments: a price level going up, an
- *  agent's expensive decision, a bet that paid off, a news item that moved the market. */
-export type MomentKind = 'stage' | 'eliminated' | 'winner' | 'ruling' | 'info' | 'level' | 'think' | 'good' | 'news';
+/** `level`, `think`, `good`, `news`, `alert` and `hit` are for games' own moments: a price level
+ *  going up, an agent's expensive decision, a bet that paid off, a news item that moved the
+ *  market, a warning that something is about to happen, a seat that took a loss but plays on. */
+export type MomentKind = 'stage' | 'eliminated' | 'winner' | 'ruling' | 'info' | 'level' | 'think' | 'good' | 'news' | 'alert' | 'hit';
 
 export interface Moment {
 	/** Stable across re-renders, so a moment is never shown twice. */
@@ -43,10 +44,12 @@ const TITLE: Record<MomentKind, string> = {
 	level: 'Level up',
 	think: '',
 	good: '',
-	news: 'News'
+	news: 'News',
+	alert: '',
+	hit: ''
 };
 
-const HOLD: Record<MomentKind, number> = { stage: 2400, eliminated: 2600, winner: 4200, ruling: 2200, info: 2000, level: 2600, think: 2600, good: 2400, news: 2800 };
+const HOLD: Record<MomentKind, number> = { stage: 2400, eliminated: 2600, winner: 4200, ruling: 2200, info: 2000, level: 2600, think: 2600, good: 2400, news: 2800, alert: 2600, hit: 2800 };
 
 export function docMoment(event: DocEvent, seatName: (id: string | null) => string): Moment | null {
 	const kind = DOC_KINDS[event.kind];
