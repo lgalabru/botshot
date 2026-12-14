@@ -564,9 +564,20 @@ async function heckler(p: PuppetCtx): Promise<void> {
 	await send(b, 'ORCA 50 lots', 'ok', { type: 'trade', company: 'ORCA', side: 'buy', size: 50 });
 	await send(c, 'ORCA 50 lots', 'ok', { type: 'trade', company: 'ORCA', side: 'buy', size: 50 });
 	await send(a, 'ORCA 20 lots into an empty book', 'no_liquidity', { type: 'trade', company: 'ORCA', side: 'buy', size: 20 });
-	await ctx.sleep(4000);
-	await send(a, 'ORCA 20 lots once the book refills', 'ok', { type: 'trade', company: 'ORCA', side: 'buy', size: 20 });
-	await send(a, 'ORCA 20 lots past its cap', 'over_cap', { type: 'trade', company: 'ORCA', side: 'buy', size: 20 });
+	// Then 20 lots at a time until the cap refuses: a busy room fills less of each order. Two
+	// seconds apart, so the account stays inside its taps.
+	await ctx.sleep(5000);
+	let capped = 'never refused';
+	for (let i = 0; i < 6 && capped !== 'over_cap'; i++) {
+		try {
+			await ctx.api.act(ctx.matchId, a, { type: 'trade', company: 'ORCA', side: 'buy', size: 20 });
+		} catch (error) {
+			capped = failureOf(error);
+		}
+		await ctx.sleep(2000);
+	}
+	tried.push({ what: 'ORCA 20 lots at a time until past its cap', expect: 'over_cap', got: capped });
+	ctx.log.line(`heckler: ORCA past its cap: ${capped}`);
 	await send(a, 'VOLT 50 lots beyond its margin', 'insufficient', { type: 'trade', company: 'VOLT', side: 'buy', size: 50 });
 	// Eleven taps in ten seconds from one account.
 	await ctx.sleep(10_500);

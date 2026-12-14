@@ -239,6 +239,11 @@ human data before the first event, it trains on the game's own backfill.
   reader 5, Skeptic 3, Whale watcher 1, Hothead 1. Without a crowd (`--field houses`) the board is open in 7 of
   10.
 
+  A room of 300 (`--crowd 300`, demo, seeds 1–10) still busts a third of insiders (20 of 60, a bust and a
+  getaway in 10 of 10), but every house reader scores below the prior (Flow reader −163, Whale watcher −110,
+  Hothead −178, Skeptic −1.1) and the prior wins 6 of 10: the readers were fitted on a room of 30, and 300
+  tappers drown Whale watcher's 16 trader slots. Readers for a big room need training data from one.
+
 ## 5. The model loop
 
 **Contract `reader/1`**, all float32: inputs `tape` `[1, 128, 16]`, `context` `[1, 16]`, `case_file` `[1, 256]`;
