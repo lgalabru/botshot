@@ -989,12 +989,13 @@ async function matchChecks(ctx: Ctx, final: MatchAdminView): Promise<CheckResult
 			poolLog.push({ heat: h, pool, winners: winners.map(name), paid, carried: winning === 0 && h < heatsN ? pool : 0 });
 			carry = winning === 0 && h < heatsN ? pool : 0;
 		}
-		// The pot: floor(pot × (N − r) / (N − 1)), split by the line-turn shares.
+		// The pot: floor(pot × (N − 1 + 3(N − r)) / (4(N − 1))), a quarter however the crowd seat
+		// finishes and all of it if it wins, split by the line-turn shares.
 		const end = of('fp.end')[0]?.body;
 		const pot = charged.reduce((a, b) => a + b, 0);
 		const n = final.standings.length;
 		const r = final.standings.find((s) => s.seat_id === crowdSeat)?.rank ?? n;
-		const paidPart = n > 1 ? Math.floor((pot * (n - r)) / (n - 1)) : pot;
+		const paidPart = n > 1 ? Math.floor((pot * (n - 1 + 3 * (n - r))) / (4 * (n - 1))) : pot;
 		const shares = (end?.pot?.shares ?? {}) as Record<string, number>;
 		const total = Object.values(shares).reduce((a, b) => a + b, 0);
 		const potPaid = (end?.pot?.paid ?? {}) as Record<string, number>;

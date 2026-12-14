@@ -541,8 +541,10 @@ impl Crowd {
             .sum()
     }
 
-    /// Pays the pot: `floor(pot × (N − r) / (N − 1))` (all of it when N = 1), split by
-    /// line-turns; remainders and the unpaid part to the crowd house.
+    /// Pays the pot: `floor(pot × (N − 1 + 3(N − r)) / (4(N − 1)))` (all of it when N = 1),
+    /// split by line-turns; remainders and the unpaid part to the crowd house. A quarter is paid
+    /// however the crowd seat finishes, so the people who wrote its lines never go home with
+    /// nothing; the rest rides on its rank.
     pub fn pay_pot(&mut self, rank: Option<usize>, n: usize) -> PotPaid {
         let pot = self.ledger.balance(POT);
         let mut out = PotPaid {
@@ -553,7 +555,10 @@ impl Crowd {
             return out;
         }
         let paid_part = match rank {
-            Some(r) if n > 1 => (i128::from(pot) * (n - r.min(n)) as i128 / (n as i128 - 1)) as i64,
+            Some(r) if n > 1 => {
+                let (n, r) = (n as i128, r.min(n) as i128);
+                (i128::from(pot) * (n - 1 + 3 * (n - r)) / (4 * (n - 1))) as i64
+            }
             Some(_) => pot,
             None => 0,
         };

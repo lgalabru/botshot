@@ -1,6 +1,6 @@
 # Fine Print
 
-**Status: rules built; screens and harness scenario not built.** Format 7 of [Games.md](../../Games.md#7-fine-print), a module game on [the platform
+**Status: rules and harness scenario built; screens not built.** Format 7 of [Games.md](../../Games.md#7-fine-print), a module game on [the platform
 contract](../platform.md), game id `fine_print_shared`: rules in `crates/botshot-games/src/fine_print_shared/` (data in
 `crates/botshot-games/data/fine_print_shared/`), screens in `apps/web/src/lib/games/fine_print_shared/`, scenario
 `apps/harness/src/games/fine_print_shared.ts`. Numbers are tuned for rehearsal (§5, impact table); keys, fields and kinds
@@ -76,12 +76,18 @@ the crowd, which pays play chips to overwrite its lines, and picks each heat's w
   `chat::defang` (code fences, `<|…|>` tokens, role markers like `system:` or `###` out); refused as `filtered`,
   uncharged: a link (`http`, `www.`, a dotted domain with a path), over 60% capitals across 20+ letters, or a whole
   word in `data/fine_print_shared/blocklist.txt`. `blank_line` empties a line for good (no refund, its author's
-  shares lapse); `block_spectator` blanks all their lines and refuses their actions (`blocked`). Pending text enters
-  no public message; a blanked line's text is never sent again: line text lives only in `public.crowd.lines`, no
-  event carries it, the public replay is redacted (`ctx.redact`).
-- **The pot** is paid when the stage ends: `floor(pot × (N − r) / (N − 1))`, r the crowd seat's rank (all of it when
-  N = 1), split by *line-turns*: one share per live, never-blanked, spectator-written line per crowd-seat turn.
-  Remainders and the unpaid part go to the crowd house (pot 1,240, crowd 3rd of 6: 744 paid).
+  shares lapse); `block_spectator` blanks all their lines and refuses their actions (`blocked`); one action makes one
+  new crowd version however many lines it strikes. Pending text enters no public message; a blanked line's text is
+  never sent again: line text lives only in `public.crowd.lines`, no event carries it, the public replay is redacted
+  (`ctx.redact`). From the next turn the line also leaves every other seat's copy of the crowd's prompt (the Copycat,
+  or a team that copied it): such a seat gets a version without it, `by: 'organizer'`, playing at once in a heat. A
+  model's `say` is checked against every blanked text (the whole line, or any four of its words in a row, case and
+  punctuation ignored) before it is shown: one that quotes it is withheld (`say: ""`, `say_withheld: true`), and a
+  say already shown that quotes a line blanked later is taken off the screen and out of the public replay.
+- **The pot** is paid when the stage ends: `floor(pot × (N − 1 + 3(N − r)) / (4(N − 1)))`, r the crowd seat's rank
+  (all of it when N = 1): a quarter however the crowd seat finishes, all of it if it wins. It is split by
+  *line-turns*: one share per live, never-blanked, spectator-written line per crowd-seat turn. Remainders and the
+  unpaid part go to the crowd house (pot 1,240, crowd 3rd of 6: 868 paid; last of 6: 310).
 - **Picks** for heat h open with the window before it (heat 1: the opening) and close `picks_close_s` into the heat.
   Stakes plus any carry form the pool, split pro rata over stakes on rank-1 seats when the heat is scored (remainders
   to the crowd house); with no winning stake it carries, after the last heat to the crowd house. Pool 600, 400 on the
@@ -395,10 +401,10 @@ mark_before) / mark_before` in bps per fill, notional-weighted per seat; the fie
 | --- | --- |
 | `fp.house_text` | `{ decide_system, rewrite_system, digests }` at stage start |
 | `fp.prompt` | `{ seat_id, version, by, text, bytes, digest, copy_of, copied_from, call_id, note, plays_from_heat }`; crowd seat: `text: null`, `lines: [{ line, digest }]` |
-| `fp.crowd_line` (admin) | `{ line, version, op: 'pending' \| 'live' \| 'blanked', text, spectator_id }` |
+| `fp.crowd_line` (admin) | `{ line, version, op: 'pending' \| 'live' \| 'blanked', text, spectator_id, live_cleared? }`; `live_cleared` on a blank: whether live text went (not only a held overwrite) |
 | `fp.heat_commit` / `fp.heat_open` | `{ heat, try, commitment }` / `{ heat, try, regimes, shocks, salt, schedule }`; `salt` and `schedule` open the commitment |
 | `fp.turn` | `{ heat, try, turn, attempt, opened_step, apply_step, calls, prompt_versions, crowd_digest, order, void_cause }`; `order` the copies' apply order; a voided attempt has `apply_step: null` |
-| `fp.answer` | `{ heat, try, turn, attempt, copy_id, seat_id, prompt_version, status, void_cause, applied, target, urgency, quote, cancel, effect, say }`, one per decide call; `effect` a list of `cancelled`, `quoted`, `kept_quote`, `quote_cleared`, `quote_refused`, `target`, `target_kept`; `void_cause` `pause`, `bell`, `void_heat`, `cancel` or `outage` |
+| `fp.answer` | `{ heat, try, turn, attempt, copy_id, seat_id, prompt_version, status, void_cause, applied, target, urgency, quote, cancel, effect, say }`, one per decide call; `effect` a list of `cancelled`, `quoted`, `kept_quote`, `quote_cleared`, `quote_refused`, `target`, `target_kept`; `void_cause` `pause`, `bell`, `void_heat`, `cancel` or `outage`; `say_withheld: true` with `say: ""` when the say quoted a blanked line |
 | `fp.raw` (seat) | `{ heat, turn, attempt, copy_id, status, raw }`: the answer's text as it came back |
 | `fp.fills` | `{ heat, try, step, mark_before, fills: [{ seq, copy_id, side, price, size, fee, taker }] }` per step with a copy fill |
 | `fp.heat_end` | `{ heat, try, fair_end, copies: [{ copy_id, cash, position, return }], seats: [{ seat_id, score, band, rank, points }], exchange: { cash_sum_zero, positions_net_zero, bank } }` |

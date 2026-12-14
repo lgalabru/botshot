@@ -158,7 +158,21 @@ record says; one winner; no call late, invalid or failed; the over-cap and non-m
 refused and the fixed ladder passes; a pause in a ring holds the clock and writes no game frame; a
 heckler's deliberate mistakes get the errors it expects; the ruling is shown; and a second match
 with the same seed, entries, hand drops and bets writes the same ring, cut, action and fill frames,
-the same standings and the same payouts).
+the same standings and the same payouts; Fine Print, the full version (`fine_print_shared`): no
+prompt that played is over 1,024 bytes and every published text hashes to its digest; every
+prompt version a turn or answer played was recorded before it, and every crowd version rebuilt
+from the line frames is what its turns played; every copy's cash and position rebuilt from the
+fills match the heat's end and its return recomputes from fair value; heat scores, bands, points,
+ranks and match points recompute and agree with standings, results, the board and the end event;
+every seat's answers by status equal its answer frames and the host's decide calls, one per live
+copy per turn attempt; every heat's exchange balances and every regime schedule opens to its
+commitment; the crowd ledger balances at every heat, every overwrite paid the formula's rising
+fee, picks pay pro rata and close on time, and the pot recomputes from the crowd seat's rank and
+the line-turns; a blanked line's text is in no public message after its blank (none at all if
+blanked while held), no public record frame and not the public replay; a pause in heat 2 holds
+the clock and the mark, writes nothing and asks the caught turn again; the heckler's mistakes,
+the over-cap post and a collision on one line get the errors expected; the chain verifies; and
+answers stay in format with injection lines live in the crowd's prompt).
 
 `--model` means nothing to The Squeeze, whose entries are models already: the run notes it and
 goes on.
@@ -187,6 +201,16 @@ same command as the variables. Its room is the seven built-in characters and one
 crowd is sixteen backers, four posters (one posting a fake host notice) and a heckler. The run's
 `summary.json` has one line per round under `scenario.rounds`: deals, counters, seats done and when,
 points, claims and false claims, order-like lines, crowd posts and prices, calls, tokens and cost.
+
+Fine Print's full version plays the menu id `fast` when the server offers it; `--model test` plays
+the offline heuristic, with canned team prompts in place of the writer's. Its market follows
+`--seed`. Two more presets measure the design page's impact table on a real model:
+`--preset impact_alone` (a momentum seat, the Maker, the Fader and two drift seats) and `--preset
+impact_twin` (the same plus a second seat on the momentum prompt) trade the same market for the
+same seed, so a pair isolates what the twin costs; the summary's `scenario.impact` has the
+momentum seats' heat scores and slippage. With a model configured:
+`BOTSHOT_LLM_MENU='fast=deepseek/deepseek-v4-flash@none' bun run harness fine_print_shared --no-video`,
+in the same command as the variables.
 
 ## Adding a game
 

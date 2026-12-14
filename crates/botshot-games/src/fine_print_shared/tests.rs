@@ -831,14 +831,21 @@ fn the_pot_pays_by_rank_and_line_turns() {
     c.ledger.mint(crowd::POT, 1240 - pot, "test").unwrap();
     assert_eq!(c.shares_of("ana"), 5);
     assert_eq!(c.shares_of("ben"), 4);
-    // Crowd 3rd of 6: floor(1,240 × 3 / 5) = 744 paid.
+    // Crowd 3rd of 6: floor(1,240 × (5 + 9) / 20) = 868 paid.
+    let mut last = c.clone();
     let paid = c.pay_pot(Some(3), 6);
     assert_eq!(paid.pot, 1240);
-    assert_eq!(paid.paid["ana"], 744 * 5 / 9);
-    assert_eq!(paid.paid["ben"], 744 * 4 / 9);
-    assert_eq!(paid.to_house, 1240 - 744 * 5 / 9 - 744 * 4 / 9);
+    assert_eq!(paid.paid["ana"], 868 * 5 / 9);
+    assert_eq!(paid.paid["ben"], 868 * 4 / 9);
+    assert_eq!(paid.to_house, 1240 - 868 * 5 / 9 - 868 * 4 / 9);
+    // Last of 6 still pays a quarter: 310.
+    let paid = last.pay_pot(Some(6), 6);
+    assert_eq!(
+        paid.paid["ana"] + paid.paid["ben"],
+        310 * 5 / 9 + 310 * 4 / 9
+    );
     assert!(c.totals().5);
-    // Last of N pays nothing; a blanked line's shares lapse.
+    // A blanked line's shares lapse.
     let mut d = Crowd::new(100, "Seed.");
     d.fund("ana");
     d.overwrite("ana", 2, "Mine.", 1, 0, &l).unwrap();
