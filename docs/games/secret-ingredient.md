@@ -151,14 +151,18 @@ the stop's first step* (the step after the call): `not_in_pit`.
 | `max_model_bytes` / `deadline_ms` | int | 131072 / 20 | 4096–1048576 / 5–200 | 131072 / 20 | 131072 / 20 | 32768 / 20 |
 | `upload_gap_s` / `max_uploads` | int | 30 / 40 | 1–300 / 1–100 | 30 / 40 | 10 / 15 | 1 / 6 |
 | `start_equity` / `max_position` | int | 10000 / 400 | 1000–10⁶ / 10–10⁴ | 10000 / 400 | 10000 / 400 | 10000 / 400 |
-| `taker_fee_bps` / `idle_fee` / `min_exposure` | int / credits a min / float | 3 / 40 / 0.1 | 0–50 / 0–1000 / 0–0.5 | 3 / 40 / 0.1 | 3 / 160 / 0.1 | 3 / 40 / 0.1 |
+| `taker_fee_bps` / `idle_fee` / `min_exposure` | int / credits a min / float | 3 / 40 / 0.1 | 0–50 / 0–1000 / 0–0.5 | 3 / 40 / 0.1 | 1 / 160 / 0.1 | 3 / 40 / 0.1 |
 | `pit_stops` / `pit_s` / `pit_open` / `pit_close` | int / s / share of service | 1 / 240 / 0.2 / 0.75 | 0–3 / 2–600, under half of service / 0–1, open < close | 1 / 240 / 0.2 / 0.75 | 1 / 45 / 0.2 / 0.75 | 1 / 4 / 0.2 / 0.75 |
 | `house_sync` / `crowd_start` | bool / crowd chips | false / 1000 | / 0–10⁵ | false / 1000 | false / 1000 | true / 200 |
 | `seed` | text | empty | any | | | |
 
 Lengths: show ≈ 77 min; demo 400 s (720 steps); quick_test 43 s (180 steps). The demo's idle fee is
 the show's per step (its steps are a quarter as long). At 5 bps a learner's turnover cost more
-than its edge once the twist came, and doing nothing won a third of the demo matches. Seats 3–12, one stage
+than its edge once the twist came, and doing nothing won a third of the demo matches; at 3 bps,
+on the real server with the harness's ten kitchens, the dark seat still won 3 of 10 demos, each
+after a flip where every kitchen was ahead at the twist and then paid its turnover on a reversed
+lead. The demo trades at 1 bp, and over twenty demos (section 4) the winner then ended in profit
+19 times and the dark seat never won. Seats 3–12, one stage
 "Match". Blockers: under three seats; a seat without an entry; no `Env.loader`.
 
 ## 4. The entry
@@ -177,7 +181,9 @@ note · no model`, `#17 · 9.2 KiB · val +12.0`, or `House: Line cook`.
 
 **The check**, on a scorer thread: at most `max_model_bytes` (`over_cap`); loads with `Env.loader`
 (`not_a_model`, the runner's message); the runner's 300-call qualification, every call under
-`deadline_ms / 5` (`slow`); then the **shape**: `params` (float weights in initializers), `ops`
+`deadline_ms / 5` (`slow`; a run that misses is run once more before the file is called slow,
+since a busy host now and then holds a thread for milliseconds: in one rehearsal a file failed
+while the same file from another seat passed); then the **shape**: `params` (float weights in initializers), `ops`
 (count by op type), `depth` (MatMul, Gemm and Conv nodes), `stateful` (`state_out` is neither an
 `Identity` of `state` nor a constant). Size and shape are public at once: they are the commentary.
 
@@ -268,42 +274,41 @@ model left alone against one retrained on the pit tape.
 Twenty whole `demo` matches (the study `twenty_demo_matches` in the rules' tests: training cut to
 36 s, the five house seats and one dark seat) back the rest of section 2's demands. Before the
 harness round's tuning (a full flip, a clean move, the retrain at λ 10⁻³ × rows on a quarter of the
-tape ×5) and after it:
+tape ×5, the demo at 3 bps) and after it:
 
-| seed | twist before / after | winner before | profit | winner after | profit |
+| seed | twist | winner before | profit | winner after | profit |
 | --- | --- | --- | --- | --- | --- |
-| 1 | vanish@254 / vanish@254 | line_cook | +5453 | line_cook | +5452 |
-| 2 | move@329 / move@329 | taster | +3453 | taster | +3721 |
-| 3 | flip@343 / flip@343 | sous_chef | +4284 | sous_chef | +4364 |
-| 4 | vanish@265 / vanish@265 | line_cook | +1022 | line_cook | +1030 |
-| 5 | vanish@344 / vanish@344 | taster | +3167 | taster | +3152 |
-| 6 | vanish@384 / vanish@384 | forager | +6527 | forager | +6523 |
-| 7 | move@245 / move@245 | sous_chef | -135 | line_cook | +141 |
-| 8 | vanish@219 / vanish@219 | forager | +3847 | forager | +3847 |
-| 9 | vanish@240 / vanish@240 | sous_chef | +1785 | taster | +1779 |
-| 10 | move@243 / move@243 | forager | +845 | forager | +1445 |
-| 11 | flip@229 / flip@229 | dark | -480 | dark | -480 |
-| 12 | move@260 / move@260 | old_recipe | +3919 | old_recipe | +4255 |
-| 13 | vanish@348 / vanish@348 | taster | -287 | taster | -285 |
-| 14 | flip@249 / flip@249 | taster | -407 | taster | +203 |
-| 15 | flip@362 / flip@362 | sous_chef | +1170 | sous_chef | +2100 |
-| 16 | flip@364 / flip@364 | forager | +5078 | forager | +5368 |
-| 17 | flip@287 / flip@287 | line_cook | -229 | line_cook | +326 |
-| 18 | move@341 / move@341 | forager | +10725 | forager | +12116 |
-| 19 | vanish@231 / vanish@231 | forager | +2042 | forager | +2031 |
-| 20 | move@287 / move@287 | sous_chef | -339 | line_cook | -193 |
+| 1 | vanish@254 | line_cook | +5453 | taster | +6230 |
+| 2 | move@329 | taster | +3453 | taster | +4687 |
+| 3 | flip@343 | sous_chef | +4284 | sous_chef | +5217 |
+| 4 | vanish@265 | line_cook | +1022 | line_cook | +1901 |
+| 5 | vanish@344 | taster | +3167 | taster | +4288 |
+| 6 | vanish@384 | forager | +6527 | forager | +7817 |
+| 7 | move@245 | sous_chef | -135 | sous_chef | +1288 |
+| 8 | vanish@219 | forager | +3847 | forager | +4927 |
+| 9 | vanish@240 | sous_chef | +1785 | taster | +2477 |
+| 10 | move@243 | forager | +845 | forager | +2774 |
+| 11 | flip@229 | dark | -480 | line_cook | -114 |
+| 12 | move@260 | old_recipe | +3919 | old_recipe | +5395 |
+| 13 | vanish@348 | taster | -287 | taster | +734 |
+| 14 | flip@249 | taster | -407 | taster | +1026 |
+| 15 | flip@362 | sous_chef | +1170 | sous_chef | +3041 |
+| 16 | flip@364 | forager | +5078 | forager | +6481 |
+| 17 | flip@287 | line_cook | -229 | line_cook | +1475 |
+| 18 | move@341 | forager | +10725 | forager | +13563 |
+| 19 | vanish@231 | forager | +2042 | forager | +3365 |
+| 20 | move@287 | sous_chef | -339 | forager | +741 |
 
-- the winner ended in profit 17 of 20 times (14 before); the spread between the first and last
-  kitchen had a median of 4,000 (3,620) and was never under 547
-- the winner was `forager` 6 times, `line_cook` 5, `taster` 5, `sous_chef` 2, `old_recipe` 1 and
-  the dark seat 1 (seed 11, before and after: an early flip on a seed with a weak storm and fade,
-  where every kitchen lost over 1,100 and the dark seat lost its idle fee, 480); every trading seat
-  that made money ranked above the dark seat (68 of 68)
-- val at the buzzer ranked with profit before the twist at a mean Spearman of +0.57; the lead on
+- the winner ended in profit 19 of 20 times (14 before); the spread between the first and last
+  kitchen had a median of 3,515 (3,620) and was never under 599
+- the winner was `forager` 7 times, `taster` 6, `line_cook` 3, `sous_chef` 3 and `old_recipe` 1;
+  the dark seat never won (once before, on seed 11, where every kitchen lost more than its idle
+  fee), and every trading seat that made money ranked above it (87 of 87)
+- val at the buzzer ranked with profit before the twist at a mean Spearman of +0.60; the lead on
   the training board changed hands in 19 of 20 matches, and last year's recipe was below every
   trained seat at the buzzer in all 20
-- of the sous-chef's own stops, 5 of 9 made after the twist paid against `forager` and 7 of 11
-  made before it cost (9 of 11 before the tuning): its trigger, a fall of 150, is a crude rule
+- of the sous-chef's own stops, 7 of 10 made after the twist paid against `forager` (5 of 9
+  before) and all 5 made before it cost (9 of 11)
 
 **The pit study** (`secret_ingredient_market pits --seeds 1-40`, the demo's sizes): the forager's
 network at 128 units paper-trades the quiet service with the idle fee, left alone, or stopped at
@@ -311,9 +316,10 @@ half of service or at the window's opening, flat for 12 steps (a tape fetched, a
 checked), then running the sous-chef's retrain on the tape so far. Before the tuning a stop at half
 after the twist paid 9 of 32 (mean −659 against staying), one before it cost 8 of 8, and never
 stopping was best on 31 of 40 seeds. After it: a stop at half after the twist paid 21 of 32 (mean
-+62), one before the twist cost 5 of 8 (mean −130), a stop at the window's opening, always before
-the twist, cost 28 of 40 (mean −165), and never stopping was best on 12 of 40. A weaker retrain
-(λ 30) paid as often after the twist but cost three times as much before it.
++39), one before the twist cost 5 of 8 (mean −136), a stop at the window's opening, always before
+the twist, cost 27 of 40 (mean −172), and never stopping was best on 12 of 40. A weaker retrain
+(λ 30) paid as often after the twist but cost three times as much before it. The study charges
+the preset's fee, 1 bp for the demo; at 3 bps the counts were within one of these.
 
 The `show` preset (`the_show_preset_plays_a_full_training_and_service`, four seeds on the
 in-memory host): forty tastings, 102 uploads, the twist between steps 741 and 1,004 of 2,100,

@@ -1586,7 +1586,8 @@ async function determinism(ctx: Ctx): Promise<CheckResult[]> {
 			const y = b.frames.filter((f) => f.kind === kind).map((f) => JSON.stringify(f.body));
 			counts.push(`${x.length} ${kind}`);
 			const at = x.findIndex((v, i) => v !== y[i]);
-			if (!x.length || x.length !== y.length || at >= 0) bad.push(`${kind}: ${x.length} against ${y.length} frames${at >= 0 ? `, first difference at frame ${at + 1}` : ''}`);
+			// A quick_test may draw no stop (the sous-chef stops only on a fall), so pit frames may be none.
+			if ((!x.length && kind !== 'si.pit') || x.length !== y.length || at >= 0) bad.push(`${kind}: ${x.length} against ${y.length} frames${at >= 0 ? `, first difference at frame ${at + 1}` : ''}`);
 		}
 		if (JSON.stringify(a.view.standings) !== JSON.stringify(b.view.standings)) bad.push('the standings differ');
 		if (b.paused.length < 2) bad.push(`the second match paused only in ${b.paused.join(', ') || 'nothing'}`);

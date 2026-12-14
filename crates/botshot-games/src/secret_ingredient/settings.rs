@@ -264,7 +264,7 @@ pub(crate) fn presets() -> Vec<Preset> {
                 "reveal_s": 20, "lock_s": 10, "over_s": 10, "training_s": 180, "tasting_s": 20,
                 "service_s": 180, "step_ms": 250, "data_episodes": 8, "episode_steps": 1000,
                 "slice_steps": 300, "signal_strength": 1.2, "upload_gap_s": 10, "max_uploads": 15,
-                "pit_s": 45, "idle_fee": 160,
+                "pit_s": 45, "idle_fee": 160, "taker_fee_bps": 1,
             }),
         ),
         preset(

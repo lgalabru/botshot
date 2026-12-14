@@ -109,7 +109,10 @@ fn recipe(preset: &str, signal: Option<f64>) -> Recipe {
         structures,
         signal: signal.unwrap_or(s),
         twist: true,
-        rules: MarketRules { taker_fee_bps: 3 },
+        // The demo's preset trades at 1 bp, the others at 3.
+        rules: MarketRules {
+            taker_fee_bps: if preset == "demo" { 1 } else { 3 },
+        },
     }
 }
 
@@ -360,8 +363,13 @@ fn one_seed(seed: u64, recipe: &Recipe) -> SeedResult {
 
 /// Paper-trades a plan on service rows `from..to`: each part a model, or `None` for flat (the
 /// position closed at the part's first step, as a pit stop flattens), with the idle fee.
-fn paper_plan(parts: &[(Option<&[Dense]>, usize, usize)], rows: &[Row], total: usize) -> f64 {
-    let fee = paper_rules().taker_fee_bps as f64 / 10_000.0;
+fn paper_plan(
+    parts: &[(Option<&[Dense]>, usize, usize)],
+    rows: &[Row],
+    total: usize,
+    fee_bps: u32,
+) -> f64 {
+    let fee = f64::from(fee_bps) / 10_000.0;
     let (mut pos, mut equity) = (0i64, paper_rules().start_equity);
     let start = equity;
     for &(model, from, to) in parts {
@@ -414,6 +422,7 @@ fn pit_seed(seed: u64, recipe: &Recipe, window_open: f64) -> PitResult {
     let steps = recipe.layout.service_steps as usize;
     let w = WARMUP_STEPS as usize;
     let end = w + steps;
+    let fee = recipe.rules.taker_fee_bps as u32;
     let stop_at = |at: usize| -> f64 {
         let retrained = house::retrain(&data, &tape[..at], width);
         let back = (at + STOP_STEPS).min(end);
@@ -425,6 +434,7 @@ fn pit_seed(seed: u64, recipe: &Recipe, window_open: f64) -> PitResult {
             ],
             &tape,
             steps,
+            fee,
         )
     };
     let twist_step = pantry
@@ -440,7 +450,7 @@ fn pit_seed(seed: u64, recipe: &Recipe, window_open: f64) -> PitResult {
             .as_ref()
             .map_or("none".into(), |t| format!("{}@{}", t.kind.as_str(), t.step)),
         twist_step,
-        stay: paper_plan(&[(Some(&model), w, end)], &tape, steps),
+        stay: paper_plan(&[(Some(&model), w, end)], &tape, steps, fee),
         half: stop_at(w + steps / 2),
         open: stop_at(w + (window_open * steps as f64).ceil() as usize),
     }
