@@ -17,6 +17,7 @@ import lastCall from './last_call/index.ts';
 import { gameMeta } from './meta.ts';
 import { resolveUi, type Parts, type Resolved } from './resolve.ts';
 import sandbox from './sandbox/index.ts';
+import secretIngredient from './secret_ingredient/index.ts';
 import stopHuntFull from './stop_hunt_full/index.ts';
 import tableStakes from './table_stakes/index.ts';
 import theDesk from './the_desk/index.ts';
@@ -38,7 +39,8 @@ export const REGISTRY: Partial<Record<GameId, GameUi>> = {
 	table_stakes: tableStakes,
 	the_desk: theDesk,
 	the_pit: thePit,
-	the_squeeze: theSqueeze
+	the_squeeze: theSqueeze,
+	secret_ingredient: secretIngredient
 };
 
 type AnyComponent = GameUi['Live'] | NonNullable<GameUi['Entry']> | NonNullable<GameUi['Results']> | NonNullable<GameUi['Lobby']>;
