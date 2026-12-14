@@ -200,6 +200,11 @@
 		fill: var(--text-3);
 		font-variant-numeric: tabular-nums;
 	}
+	@container po (max-width: 600px) {
+		.sub {
+			display: none;
+		}
+	}
 	@media (prefers-reduced-motion: reduce) {
 		.chart {
 			transition: none;

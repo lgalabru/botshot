@@ -349,7 +349,8 @@ export const px = (n: number | null | undefined): string => (n == null ? '—' :
 /** "+3.6 %", "−2.5 %". */
 export function signedPct(pct: number): string {
 	const a = Math.abs(pct).toFixed(1);
-	return pct > 0 ? `+${a} %` : pct < 0 ? `−${a} %` : `${a} %`;
+	// Signed by what is shown: −0.04 % reads "0.0 %", not "−0.0 %".
+	return Number(a) === 0 ? `${a} %` : pct > 0 ? `+${a} %` : `−${a} %`;
 }
 
 /** "+5", "−12", "0": lots. */
@@ -999,7 +1000,8 @@ export interface TradeButtons {
 
 export function tradeButtons(me: PoSpectatorMine, pub: PoPublic, qty: number, coolingMs: number, enabled: boolean): TradeButtons {
 	const closed = !enabled || pub.clock.phase !== 'trading' || me.kicked;
-	const cooling = coolingMs > 0;
+	// The last few milliseconds are not worth a greyed button that reads "wait 0.0 s".
+	const cooling = coolingMs >= 50;
 	const closedWhy = me.kicked ? 'removed' : pub.clock.phase === 'warmup' ? 'opens soon' : pub.clock.phase === 'over' ? 'closed' : 'closed';
 	const one = (room: number, price: number | null): ButtonState => {
 		const n = Math.max(0, Math.min(qty, room));

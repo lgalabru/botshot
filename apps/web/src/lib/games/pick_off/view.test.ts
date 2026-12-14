@@ -107,6 +107,7 @@ describe('words and numbers', () => {
 		expect(signedCredits(-1234.5)).toBe('−1,234.50');
 		expect(signedCredits(-0.001)).toBe('0.00');
 		expect(signedPct(-4.96)).toBe('−5.0 %');
+		expect(signedPct(-0.04)).toBe('0.0 %');
 	});
 	test('a long team name shortens to its first word', () => {
 		expect(shortName('Northern Lights Liquidity Laboratory')).toBe('Northern');

@@ -182,7 +182,7 @@
 			>
 				<span class="verb">{side === 'buy' ? 'Buy' : 'Sell'} {b.qty}</span>
 				<span class="at num">{b.price != null ? `@ ${px(b.price)}` : 'no quote'}</span>
-				{#if b.why}<span class="why">{b.why === 'cooldown' ? `wait ${(cooling / 1000).toFixed(1)} s` : b.why}</span>{/if}
+				{#if b.why}<span class="why">{b.why === 'cooldown' ? `wait ${(Math.ceil(cooling / 100) / 10).toFixed(1)} s` : b.why}</span>{/if}
 			</button>
 		{/each}
 	</div>
@@ -330,9 +330,9 @@
 	.trade.cool::before {
 		content: '';
 		position: absolute;
-		inset: -5px;
+		inset: 0;
 		padding: 3px;
-		border-radius: 16px;
+		border-radius: 12px;
 		background: conic-gradient(#fff var(--ring), rgba(255, 255, 255, 0.12) 0);
 		-webkit-mask:
 			linear-gradient(#000 0 0) content-box,

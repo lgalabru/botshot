@@ -26,7 +26,7 @@
 	};
 	const asks = $derived(pad(book.asks, true));
 	const bids = $derived(pad(book.bids, false));
-	const chipText = (c: AwayChip) => (c.why === 'full' ? 'FULL' : c.why === 'none' ? 'no quote' : c.why === 'pulled' ? `pulled to ${px(c.price)}` : px(c.price));
+	const chipText = (c: AwayChip) => (c.why === 'full' ? 'FULL' : c.why === 'none' ? 'no quote' : c.why === 'pulled' ? `pulled ${px(c.price)}` : px(c.price));
 </script>
 
 <section class={['book', { over }]} aria-label="The order book">
@@ -55,7 +55,7 @@
 	{@const chips = book.away[sd]}
 	<div class={['away', sd]}>
 		<span class="aw">{sd === 'ask' ? 'asks away' : 'bids away'}</span>
-		{#each chips.slice(0, 5) as c (c.seat_id)}
+		{#each chips.slice(0, 3) as c (c.seat_id)}
 			<span class={['chip', c.why]} style:--c={seatColor(c.seat_id)} title="{seatName(c.seat_id)}: {chipText(c)}">
 				<SeatAvatar seatId={c.seat_id} size={13} />
 				<span class="cn">{shortName(seatName(c.seat_id), 8)}</span>
@@ -64,7 +64,7 @@
 		{:else}
 			<span class="none">every maker is in the ladder</span>
 		{/each}
-		{#if chips.length > 5}<span class="more num">+{chips.length - 5}</span>{/if}
+		{#if chips.length > 3}<span class="more num">+{chips.length - 3}</span>{/if}
 	</div>
 {/snippet}
 
@@ -312,6 +312,9 @@
 		color: var(--text-2);
 		white-space: nowrap;
 		min-width: 0;
+		flex-shrink: 1;
+	}
+	.cw {
 		flex-shrink: 0;
 	}
 	.cn {
@@ -335,6 +338,7 @@
 		color: var(--tip);
 	}
 	.more {
+		flex-shrink: 0;
 		font-size: 0.66rem;
 		color: var(--text-3);
 	}

@@ -62,16 +62,17 @@
 	<div class="head">
 		<span>#</span>
 		<span>Maker</span>
-		<span class="r">Quote<span class="wl"> · width</span></span>
+		<span class="r">Quote · width</span>
 		<span class="c">Inventory</span>
 		<span class="r">Profit</span>
 		<span class="r">Bonus</span>
 		<span class="r">Score</span>
 	</div>
 	<ol>
-		{#each shown as r (r.seat.seat_id)}
+		{#each shown as r, i (r.seat.seat_id)}
 			<li class={['row', r.state, { me: r.seat.seat_id === mySeatId, dark: r.seat.dark }]} style:--c={seatColor(r.seat.seat_id)} animate:flip={{ duration: prefersReducedMotion.current ? 0 : 450 }}>
-				<span class="rank num">{r.rank}</span>
+				<!-- The place on the board as shown: while the order is held it may trail the ranking by a moment. -->
+				<span class="rank num">{i + 1}</span>
 				<span class="who">
 					<SeatAvatar seatId={r.seat.seat_id} size={dense ? 24 : 30} out={r.state === 'out'} ring={r.state === 'winner' || r.seat.seat_id === mySeatId} />
 					<span class="nm">
@@ -462,39 +463,27 @@
 			min-width: 5.2rem;
 		}
 	}
+	/* A phone: name, state and score; the quote is in the book just below. */
 	@container po (max-width: 600px) {
 		.makers {
-			--cols: 1.2rem minmax(0, 1fr) 6.2rem 6rem;
+			--cols: 1.2rem minmax(0, 1fr) 6.6rem;
 			padding: 0.4rem;
 		}
 		.inv,
 		.money,
+		.quote,
+		.hitmark,
+		.head span:nth-child(3),
 		.head span:nth-child(4),
-		.head span:nth-child(5),
-		.wl,
-		.w {
-			display: none;
-		}
-		.quote {
-			grid-template-columns: 1fr 1fr;
-			font-size: 0.76rem;
-		}
-		.sz {
+		.head span:nth-child(5) {
 			display: none;
 		}
 		.row {
 			gap: 0.4rem;
 			padding: 0.3rem 0.35rem;
 		}
-		.hitmark {
-			right: 5.4rem;
-			min-width: 0;
-		}
-		.hitmark b {
-			font-size: 0.9rem;
-		}
-		.hitmark small {
-			display: none;
+		.score b {
+			font-size: 1.05rem;
 		}
 	}
 </style>

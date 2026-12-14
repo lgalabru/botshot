@@ -67,6 +67,19 @@
 		const ticks = [lo + (hi - lo) * 0.15, (lo + hi) / 2, hi - (hi - lo) * 0.15];
 		return { x, y, t0, t1, refPath, bandPath, ticks };
 	});
+	// A jump's label is left out when it would touch the previous one; its flag line stays.
+	const labelled = $derived.by(() => {
+		const out = new Set<number>();
+		let last = -Infinity;
+		for (const j of jumps) {
+			const x = view.x(j.t);
+			if (x - last >= 38) {
+				out.add(j.id);
+				last = x;
+			}
+		}
+		return out;
+	});
 	const dots = $derived(trades.filter((t) => t.taker === 'crowd' && t.at_ms >= view.t0).slice(-1200));
 	const last = $derived(points.at(-1));
 </script>
@@ -94,7 +107,7 @@
 			<path class="refline" d={view.refPath} />
 			{#each jumps as j (j.id)}
 				<line class={['flag', j.pct >= 0 ? 'up' : 'down']} x1={view.x(j.t)} x2={view.x(j.t)} y1={pad.t - 2} y2={h - pad.b} />
-				<text class={['flagtext', j.pct >= 0 ? 'up' : 'down']} x={view.x(j.t)} y={pad.t - 5} text-anchor="middle">{signedPct(j.pct).replace(' ', '')}</text>
+				{#if labelled.has(j.id)}<text class={['flagtext', j.pct >= 0 ? 'up' : 'down']} x={view.x(j.t)} y={pad.t - 5} text-anchor="middle">{signedPct(j.pct).replace(' ', '')}</text>{/if}
 			{/each}
 			{#each dots as t (t.id)}
 				<circle class="dot" cx={view.x(t.at_ms)} cy={view.y(t.price)} r={Math.min(4.5, 2 + t.size * 0.4)} style:fill={seatColor(t.seat_id)} />
