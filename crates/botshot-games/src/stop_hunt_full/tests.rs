@@ -2361,3 +2361,57 @@ fn twenty_demo_brackets() {
         "a budget stops a push in some matches"
     );
 }
+
+/// Sixteen different teams: the six house teams and ten uploads of other pairings.
+fn sixteen(g: TestMatch) -> TestMatch {
+    let houses = with_houses(
+        g,
+        &[
+            "fortress",
+            "brawler",
+            "counterpuncher",
+            "rider",
+            "patient",
+            "sitter",
+        ],
+    );
+    [
+        ("holder", "grind"),
+        ("holder", "sniper"),
+        ("defender", "burst"),
+        ("flipper", "burst"),
+        ("flipper", "grind"),
+        ("rider", "burst"),
+        ("rider", "sniper"),
+        ("holder", "idle"),
+        ("defender", "idle"),
+        ("rider", "idle"),
+    ]
+    .into_iter()
+    .fold(houses, |g, (t, h)| {
+        g.seat(&format!("{t} + {h}"), upload(t, h))
+    })
+}
+
+#[test]
+fn a_show_bracket_of_sixteen_ends_with_one_champion_after_knockouts_and_bells() {
+    let run = sixteen(game("show", 1)).run();
+    assert_bracket(&run);
+    assert_eq!(ended(&run).len(), 4);
+    let mut by: BTreeMap<String, usize> = BTreeMap::new();
+    for stage in ended(&run) {
+        for end in stage.records_of("hunt.match_end") {
+            *by.entry(end["by"].as_str().unwrap().into()).or_default() += 1;
+        }
+    }
+    assert_eq!(by.values().sum::<usize>(), 15, "{by:?}");
+    assert!(by.get("knockout").copied().unwrap_or(0) > 0, "{by:?}");
+    assert!(by.get("equity").copied().unwrap_or(0) > 0, "{by:?}");
+    assert_eq!(
+        run.standings.iter().filter(|s| s.rank == Some(1)).count(),
+        1
+    );
+    let champion = &run.standings[0].seat_id;
+    let name = &run.seats.iter().find(|s| &s.id == champion).unwrap().name;
+    assert_ne!(name, "Sitter");
+}
