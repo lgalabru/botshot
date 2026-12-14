@@ -403,7 +403,7 @@ fn load(
             ),
         );
     }
-    let qualification = match loader.qualify_layout(&file.bytes, &LAYOUT, deadline) {
+    let qualification = match entry::qualify(loader, &file.bytes, deadline) {
         Ok(measured) => measured,
         Err(error) => return (None, error),
     };

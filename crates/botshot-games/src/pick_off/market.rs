@@ -951,15 +951,20 @@ impl Engine {
         }
         // Called in the rotation too: the first call after the stage thread wakes pays for the
         // runtime's cold caches (ten times a warm call), so no seat is always first.
-        let n = self.makers.len();
-        for j in 0..n {
-            let i = (j + k as usize) % n;
+        let rotation = self.rotation(k);
+        for &i in &rotation {
             if !self.makers[i].out {
                 self.call(i, &observations[i]);
             }
         }
-        for j in 0..n {
-            let i = (j + k as usize) % n;
+        // Every quote comes down first, so each maker is clamped only against quotes posted this
+        // step, never against another's from before the move.
+        for i in 0..self.makers.len() {
+            if !self.makers[i].out {
+                let _ = self.ex.cancel_market(self.makers[i].account, self.market);
+            }
+        }
+        for &i in &rotation {
             if !self.makers[i].out {
                 self.requote(i);
             }
@@ -1113,6 +1118,16 @@ impl Engine {
             picked,
             tipped_take,
         });
+    }
+
+    /// The order the makers are called and requoted in at step `k`, a shuffle drawn from the
+    /// match seed: at one price the maker earlier in it fills first. Seat order shifted by `k`
+    /// would put every seat first equally often but not every pair in each order: the seat just
+    /// before a deep inside quote would be ahead of it in all but one step in n.
+    pub fn rotation(&self, k: u64) -> Vec<usize> {
+        let mut order: Vec<usize> = (0..self.makers.len()).collect();
+        Rng::new(self.base, &format!("rotation/{k}")).shuffle(&mut order);
+        order
     }
 
     /// Calls one maker's model. A late, invalid or failed call keeps its last intent.

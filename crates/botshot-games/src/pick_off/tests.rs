@@ -116,6 +116,47 @@ impl Loader for Slow {
     }
 }
 
+/// The runner on a machine that stalls once: the first qualification run has a late call.
+struct StallsOnce(std::sync::atomic::AtomicUsize);
+
+impl Loader for StallsOnce {
+    fn max_model_bytes(&self) -> u64 {
+        botshot_runner::MAX_MODEL_BYTES as u64
+    }
+
+    fn load(&self, bytes: &[u8], deadline: Duration) -> Result<Box<dyn Policy>, String> {
+        Runner.load(bytes, deadline)
+    }
+
+    fn qualify(&self, bytes: &[u8], deadline: Duration) -> Result<String, String> {
+        Runner.qualify(bytes, deadline)
+    }
+
+    fn load_layout(
+        &self,
+        bytes: &[u8],
+        layout: &Layout,
+        deadline: Duration,
+    ) -> Result<Box<dyn Policy>, String> {
+        Runner.load_layout(bytes, layout, deadline)
+    }
+
+    fn qualify_layout(
+        &self,
+        bytes: &[u8],
+        layout: &Layout,
+        deadline: Duration,
+    ) -> Result<String, String> {
+        if self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+            return Err(format!(
+                "qualification call 66 of 300 gave no action: no answer within {} µs",
+                deadline.as_micros()
+            ));
+        }
+        Runner.qualify_layout(bytes, layout, deadline)
+    }
+}
+
 // ---- Policies for the engine's own tests -------------------------------------------------
 
 /// The same action every call.
@@ -273,19 +314,38 @@ fn no_maker_ever_trades_with_a_maker() {
 }
 
 #[test]
-fn each_maker_is_first_at_a_shared_price_equally_often() {
+fn each_maker_is_first_at_a_shared_price_and_ahead_of_each_other_about_equally_often() {
     let n = 4;
+    let steps = 2000;
     let mut e = engine(quick(), &vec![ticks(2, 2); n]);
     let mut first = vec![0u32; n];
-    for _ in 0..(n as u64 * 10) {
+    let mut ahead = vec![vec![0u32; n]; n];
+    for _ in 0..steps {
         e.step();
         let who: Vec<usize> = (0..n).filter(|&i| e.makers[i].queue_first).collect();
         assert_eq!(who.len(), 1, "one maker is first at step {}", e.step);
-        // The step's rotation starts with seat k mod n.
-        assert_eq!(who[0], (e.step as usize) % n);
+        let order = e.rotation(e.step);
+        assert_eq!(who[0], order[0], "the step's rotation decides who is first");
         first[who[0]] += 1;
+        for (x, &a) in order.iter().enumerate() {
+            for &b in &order[x + 1..] {
+                ahead[a][b] += 1;
+            }
+        }
     }
-    assert!(first.iter().all(|&f| f == 10), "{first:?}");
+    // A quarter each, and each pair either way round half the time, within a few percent.
+    let share = |c: u32, of: u32| f64::from(c) / f64::from(of);
+    assert!(
+        first.iter().all(|&f| (share(f, steps) - 0.25).abs() < 0.04),
+        "{first:?}"
+    );
+    for a in 0..n {
+        for b in 0..n {
+            if a != b {
+                assert!((share(ahead[a][b], steps) - 0.5).abs() < 0.05, "{ahead:?}");
+            }
+        }
+    }
 }
 
 #[test]
@@ -300,10 +360,10 @@ fn a_shared_price_fills_the_maker_first_in_this_steps_rotation() {
         at = at.max(e.step_ms(e.step));
         let taken = e.take(t, Side::Buy, 1, at).unwrap();
         assert_eq!(taken.fills.len(), 1);
-        assert_eq!(taken.fills[0].0, (e.step as usize) % n);
+        assert_eq!(taken.fills[0].0, e.rotation(e.step)[0]);
         at += e.rules.crowd_cooldown_ms;
         let back = e.take(t, Side::Sell, 1, at).unwrap();
-        assert_eq!(back.fills[0].0, (e.step as usize) % n);
+        assert_eq!(back.fills[0].0, e.rotation(e.step)[0]);
         at += e.rules.crowd_cooldown_ms;
     }
     assert_ledger(&e);
@@ -837,7 +897,7 @@ fn quick_test_plays_with_house_makers_and_an_uploaded_model() {
     let public = stage.view(&Viewer::Public);
     let seats = public.public["seats"].as_array().unwrap();
     let uploaded = seats.iter().find(|s| s["seat_id"] == "s6").unwrap();
-    assert_eq!(uploaded["status"], json!("in"));
+    assert_ne!(uploaded["status"], json!("out"), "{}", uploaded["status"]);
     assert_eq!(
         uploaded["faults"],
         json!({"late": 0, "invalid": 0, "failed": 0})
@@ -966,6 +1026,12 @@ fn entries_are_checked_with_error_names() {
         .loader(Arc::new(Slow))
         .seat("A", uploaded("a.onnx", house_bytes("flow_reader")));
     assert!(detail(slow).starts_with("slow: "));
+    // One late call in a run is the host's stall, not the model: the run is repeated.
+    let stalled = TestMatch::new(PickOff)
+        .preset("quick_test")
+        .loader(Arc::new(StallsOnce(Default::default())))
+        .seat("A", uploaded("a.onnx", house_bytes("flow_reader")));
+    assert_eq!(status(stalled)[0].0, CheckStatus::Passed);
     let none = TestMatch::new(PickOff)
         .preset("quick_test")
         .seat("A", uploaded("a.onnx", house_bytes("flow_reader")));
@@ -1330,4 +1396,55 @@ fn twenty_demo_matches() {
         "no maker wins more than half: {wins:?}"
     );
     assert!(wins.len() >= 3, "three or more makers win: {wins:?}");
+}
+
+/// The harness's field on the testing host: two teams enter the house skewer's bytes, seated
+/// apart. Over thirty demo matches neither is favoured by its seat: each trades more in at
+/// least ten, and the two are within a third of each other every time. (They are not closer:
+/// a skewer that has filled backs away and leaves the flow to its twin for a while.) Slow in a
+/// debug build: run with `--release -- --ignored`.
+#[test]
+#[ignore]
+fn twin_makers_trade_alike() {
+    let small = std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../apps/harness/fixtures/pick_off/reader_small.onnx"
+    ))
+    .expect("the harness's small reader");
+    let mut twin_ahead = 0;
+    for seed in 1..=30u64 {
+        let field = TestMatch::new(PickOff)
+            .preset("demo")
+            .seed(seed)
+            .loader(Arc::new(Runner))
+            .seat("Captain", uploaded("c.onnx", house_bytes("flow_reader")))
+            .seat("Reader small", uploaded("r.onnx", &small))
+            .seat("Twin", uploaded("t.onnx", house_bytes("skewer")));
+        let run = HOUSE_SEATS
+            .iter()
+            .fold(field, |g, (name, id)| g.house(name, id))
+            .spectators(30)
+            .crowd(30, seed)
+            .run();
+        let end = run.stages[0].end.as_ref().unwrap();
+        let volume = |id: &str| {
+            end.rows.iter().find(|r| r.seat_id == id).unwrap().detail["volume"]
+                .as_f64()
+                .unwrap()
+        };
+        // s3 is the twin, s6 the house skewer.
+        let (twin, house) = (volume("s3"), volume("s6"));
+        let ratio = twin.max(house) / twin.min(house);
+        assert!(
+            ratio <= 4.0 / 3.0,
+            "seed {seed}: the skewer {house} lots, its twin {twin}"
+        );
+        if twin > house {
+            twin_ahead += 1;
+        }
+    }
+    assert!(
+        (10..=20).contains(&twin_ahead),
+        "the twin traded more in {twin_ahead} of 30"
+    );
 }

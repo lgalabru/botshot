@@ -475,11 +475,14 @@ async function heckler(p: PuppetCtx): Promise<void> {
 	people.set(joined.spectator_id, { name: 'Heckler', role: 'random' });
 	const feed = new Feed(p.ctx.api.base, p.ctx.matchId, { token: joined.token, label: 'heckler' });
 	await feed.whenReady();
-	const mine = () => feed.doc?.mine as SpectatorMine | null;
+	// The position after the last order that went through, from its reply: the feed may lag.
+	let position = 0;
 	const send = async (what: string, expect: string, action: ActionBody, token: string | null = joined.token) => {
 		let got = 'ok';
 		try {
-			await p.ctx.api.act(p.ctx.matchId, token, action);
+			const reply = await p.ctx.api.act(p.ctx.matchId, token, action);
+			const after = (reply.result as { position?: number } | null)?.position;
+			if (token === joined.token && typeof after === 'number') position = after;
 		} catch (error) {
 			got = errorName(error);
 		}
@@ -519,7 +522,7 @@ async function heckler(p: PuppetCtx): Promise<void> {
 		}
 		await p.ctx.sleep(1150);
 		await send('a trade past the position cap', 'position_limit', { type: 'trade', side: 'buy', qty: 1 });
-		while (!p.ctx.done() && (mine()?.position ?? 0) !== 0) {
+		while (!p.ctx.done() && position !== 0) {
 			await p.ctx.sleep(1150);
 			await send('a flatten back toward flat', 'ok', { type: 'flatten' });
 		}
@@ -554,13 +557,15 @@ async function bellRinger(p: PuppetCtx): Promise<void> {
 	p.ctx.notes.bell_id = joined.spectator_id;
 	const rings: Bell[] = [];
 	p.ctx.notes.bell = rings as unknown as Json;
-	// The show clock against the wall: the smallest gap seen is the closest to the true one.
+	// The show clock against the wall: the smallest gap seen is the closest to the true one. A
+	// pause stops the show clock and not the wall, so the gap is measured afresh after each.
 	let offset = Number.POSITIVE_INFINITY;
 	const feed = new Feed(p.ctx.api.base, p.ctx.matchId, {
 		token: joined.token,
 		label: 'bell',
 		onMessage: (msg, f) => {
-			if (msg.type === 'doc' && f.doc && f.match?.phase === 'running') offset = Math.min(offset, Date.now() - f.doc.clock_ms);
+			if (f.match && f.match.phase !== 'running') offset = Number.POSITIVE_INFINITY;
+			else if (msg.type === 'doc' && f.doc) offset = Math.min(offset, Date.now() - f.doc.clock_ms);
 		}
 	});
 	await feed.whenReady();
@@ -1012,7 +1017,8 @@ function pickOffChecks(ctx: Ctx, final: MatchAdminView): CheckResult[] {
 				else if (jump && told.at_ms >= Number(jump.step) * stepMs) bad.push(`tip ${j}: ${name(a)} told at ${told.at_ms} ms, after the jump`);
 			}
 			// The pool's people, recomputed from the orders.
-			const expected = [...people.keys()].filter((id) => id !== heckle.id || !heckle.kicked || false).filter((id) => traded(id, tipMs) && !tippedFor.get(id)?.has(j - 1));
+			const kickedBy = (id: string) => id === heckle.id && heckle.kicked && kickStep <= Number(t.step);
+			const expected = [...people.keys()].filter((id) => !kickedBy(id) && traded(id, tipMs) && !tippedFor.get(id)?.has(j - 1));
 			const theirs = pool.filter((a) => !/^bf\d+$/.test(a));
 			const missing = expected.filter((id) => !theirs.includes(id));
 			const extra = theirs.filter((id) => !expected.includes(id));
@@ -1070,7 +1076,10 @@ function pickOffChecks(ctx: Ctx, final: MatchAdminView): CheckResult[] {
 		const a = vol('Inventory skewer');
 		const b = vol('Twin skewer');
 		const ratio = Math.max(a, b) / Math.max(1, Math.min(a, b));
-		out.push(check('twin_rotation', a > 0 && b > 0 && ratio <= 1.25, `the skewer traded ${a} lots, its twin ${b}: within 25 %`, `the skewer traded ${a} lots, its twin ${b}`));
+		// Within a third, not closer: a skewer that has filled backs away and leaves the flow to
+		// its twin for a while, so two identical skewers trade unevenly in one match. That the
+		// rotation favours neither seat is the rules' test over thirty matches.
+		out.push(check('twin_rotation', a > 0 && b > 0 && ratio <= 4 / 3, `the skewer traded ${a} lots, its twin ${b}: within a third`, `the skewer traded ${a} lots, its twin ${b}`));
 	}
 
 	// 9. The show's moments: a pick-off of 10 lots or more, and a swarm.
@@ -1155,12 +1164,17 @@ function pickOffChecks(ctx: Ctx, final: MatchAdminView): CheckResult[] {
 			const j = tipPause.tip_id;
 			const tipEv = evs.find((e) => e.kind === 'tip_out' && Number(e.data.id) === j);
 			const jumpEv = evs.find((e) => e.kind === 'jump' && Number(e.data.id) === j);
+			const tipFrame = of('po.tip_open').find((f) => Number(f.body.jump_id) === j)?.body;
+			const jumpFrame = of('po.jump').find((f) => Number(f.body.id) === j)?.body;
 			const leadMs = leadSteps * stepMs;
-			if (!tipEv || !jumpEv || jumpEv.at_ms - tipEv.at_ms !== leadMs) bad.push(`tip ${j}: out at ${tipEv?.at_ms} ms, jump at ${jumpEv?.at_ms} ms of show time; the lead is ${leadMs} ms`);
+			// The steps are exact; an event's time is the show clock when it was sent, which may
+			// trail its step by the few milliseconds the host took to get to it.
+			if (!tipFrame || !jumpFrame || Number(jumpFrame.step) - Number(tipFrame.step) !== leadSteps) bad.push(`tip ${j} drawn at step ${tipFrame?.step}, its jump at step ${jumpFrame?.step}: not ${leadSteps} steps`);
+			if (!tipEv || !jumpEv || Math.abs(jumpEv.at_ms - tipEv.at_ms - leadMs) >= stepMs) bad.push(`tip ${j}: out at ${tipEv?.at_ms} ms, jump at ${jumpEv?.at_ms} ms of show time; the lead is ${leadMs} ms`);
 			const held = tipPause.after && tipPause.at ? tipPause.after.wall - tipPause.at.wall - (tipPause.after.clock_ms - tipPause.at.clock_ms) : 0;
 			const wall = tipPause.tip_wall !== null && tipPause.jump_wall !== null ? tipPause.jump_wall - tipPause.tip_wall : null;
 			if (wall === null || wall < leadMs + held - 1500) bad.push(`tip ${j}: on the wall the jump came ${wall} ms after the tip, with ${held} ms paused`);
-			tipLine = `the tip for jump ${j} was out through the second: its countdown held, and the jump came ${leadMs} ms of show time after the tip, ${wall} ms on the wall with about ${Math.round(held / 100) / 10} s paused`;
+			tipLine = `the tip for jump ${j} was out through the second: its countdown held, and the jump came ${leadSteps} steps after the tip (${jumpEv && tipEv ? jumpEv.at_ms - tipEv.at_ms : '?'} ms of show time), ${wall} ms on the wall with about ${Math.round(held / 100) / 10} s paused`;
 		} else bad.push(tipLine);
 		out.push(check('pause_holds', notes.length === 2 && bad.length === 0, `two pauses, one with no tip out and one with a tip out: clock, step, scores and the series held, no game frame while paused, it ran on after each resume; ${tipLine}`, bad.slice(0, 4).join('; ') || `${notes.length} pauses`));
 	}
@@ -1172,7 +1186,7 @@ function pickOffChecks(ctx: Ctx, final: MatchAdminView): CheckResult[] {
 		const names = [...new Set(tried.filter((t) => t.expect !== 'ok').map((t) => t.expect))];
 		const wanted = ['closed', 'bad_side', 'bad_qty', 'flat', 'unknown_action', 'forbidden', 'not_allowed', 'cooldown', 'position_limit', 'paused', 'kicked', 'bad_text', 'unknown_spectator', 'already_kicked', 'unknown_seat'];
 		const missing = wanted.filter((w) => !names.includes(w));
-		out.push(check('bad_actions_refused', wrong.length === 0 && missing.length === 0, `${tried.length} actions, each answered as expected: ${names.join(', ')}. Not reachable on a live demo: funds (equity under 5 % of the start needs a loss a 20-lot cap cannot make) and no_quote (makers always quote both sides)`, [...wrong.map((t) => `${t.what}: expected ${t.expect}, got ${t.got}`), ...missing.map((m) => `never tried: ${m}`)].slice(0, 4).join('; ')));
+		out.push(check('bad_actions_refused', wrong.length === 0 && missing.length === 0, `${tried.length} actions, each answered as expected: ${names.join(', ')}. Not reachable on a live demo: funds (equity under 5 % of a 1,000 start needs a loss of 950, and a 20-lot cap loses about 25 at a 5 % jump) and no_quote (with eight makers one always quotes each side); the rules' own tests draw both`, [...wrong.map((t) => `${t.what}: expected ${t.expect}, got ${t.got}`), ...missing.map((m) => `never tried: ${m}`)].slice(0, 4).join('; ')));
 		const ruling = evs.find((e) => e.kind === 'ruling' && e.text.startsWith('Welcome'));
 		out.push(check('ruling', !!ruling, `the organizer's ruling is on the record at ${clock(ruling?.at_ms ?? 0)}`, 'no organizer ruling in the record'));
 	}

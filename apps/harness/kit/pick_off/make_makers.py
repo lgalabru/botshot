@@ -61,9 +61,9 @@ FIXED = {
 
 # Fitted makers, in this order: the seed of a maker's random features is its `seed`.
 FITTED = [
-    {"id": "momentum_leaner", "inputs": [19, 20, 21], "seed": 3, "units": 64, "base": 1, "dead": 0.2, "lean": 0.15, "skew": 0.0,
+    {"id": "momentum_leaner", "inputs": [19, 20, 21], "seed": 3, "units": 64, "base": 2, "dead": 0.2, "lean": 0.15, "skew": 0.0,
      "data": "no_herds.bin"},
-    {"id": "flow_reader", "inputs": [19, 20, 21, 22], "seed": 4, "units": 64, "base": 1, "dead": 0.15, "lean": 0.15, "skew": 8 / MAX_OFFSET,
+    {"id": "flow_reader", "inputs": [19, 20, 21, 22], "seed": 4, "units": 64, "base": 1, "dead": 0.15, "lean": 0.05, "skew": 8 / MAX_OFFSET,
      "data": "observations.bin"},
 ]
 # Section 11's small reader: the flow reader's features, fewer of them.
