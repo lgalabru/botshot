@@ -541,7 +541,8 @@ one) and upload over HTTP with seat tokens. `--model` means nothing here and is 
   digest, its SHA-256, and the lock, taste and action frames naming it; the reveal's files, the
   validation slices, the service path and every pit tape hash to what was committed before the
   reveal, and the opening to the commitment; every `si.taste` recomputes with `chef.py taste` on
-  the opened slice to the credit, and each val in `si.tasting` is the mean of its rows; each
+  the opened slice to the credit (a target a hair from half a lot may round the other way in
+  one implementation: a lot or two of turnover), and each val in `si.tasting` is the mean of its rows; each
   `si.lock` is the latest passing upload received before the buzzer; after the buzzer only a
   seat's own stop takes uploads and what runs changes only at a stop's end; in a stop every fill
   of the seat carries `pit_flatten` and no call is counted, stops lie in the window, at most
