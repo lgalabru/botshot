@@ -138,7 +138,7 @@
 		{/if}
 
 		{#if error}<div class="notice bad" role="alert">{error}</div>{/if}
-		<p class="tiny muted">{match.name}{author === 'organizer' ? ' · entering for this seat' : ''}</p>
+		{#if author === 'organizer'}<p class="tiny muted">You are entering for this seat, as the organizer.</p>{/if}
 	</div>
 {/if}
 

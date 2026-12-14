@@ -161,7 +161,7 @@
 			{#each [10, 25, 50, 100] as q (q)}<button type="button" class="small" disabled={!enabled} onclick={() => (stake = q)}>{q}</button>{/each}
 			<button class="primary" disabled={!enabled || !!why || busy} onclick={pick}>{busy ? 'Sending…' : chosenSeat ? `Pick ${seatName(chosenSeat)} for ${chips(stake || 0)}` : 'Pick'}</button>
 		</div>
-		{#if chosenSeat && pays != null && !why}<p class="small">If {seatName(chosenSeat)} wins and nobody else picks, this returns <b class="num">{chips(pays)}</b>.</p>{/if}
+		{#if chosenSeat && pays != null && !why}<p class="small">If {seatName(chosenSeat)} wins, this returns <b class="num">{chips(pays)}</b> with the pool as it stands; later picks change it.</p>{/if}
 		{#if enabled && why}<p class="why">{why}</p>{/if}
 		{#if roundPicks.length || older.length}
 			<ul class="mine">

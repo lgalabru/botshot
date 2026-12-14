@@ -393,7 +393,8 @@ export const BY_SHORT: Record<DecidedBy, string> = {
 
 export const SPENT_WORDS: Record<SpentCause, string> = {
 	notional: 'out of budget',
-	loss: 'at its loss cap',
+	// Past tense: the loss can fall back below the cap after the Hunter stops.
+	loss: 'hit its loss cap',
 	liquidated: 'liquidated',
 	fault: 'stopped answering'
 };
@@ -979,6 +980,7 @@ export function payoutIf(pool: PoolView, seatId: string, stake: number): number 
 /** Why a match pick cannot go in, in plain words, or null when it can. */
 export function pickProblem(me: SpectatorMine, pub: HuntPublic, matchNo: number | null, seatId: string | null, stake: number): string | null {
 	if (pub.clock.phase === 'over' || pub.clock.phase === 'result') return 'Picks open again when the next round starts.';
+	if (!pub.crowd.picks.some((p) => p.open)) return 'Picks for this round have closed; they open again when the next round starts.';
 	if (matchNo == null) return 'Choose a match.';
 	const m = pub.matches.find((x) => x.match === matchNo);
 	if (!m) return 'That match is not in this round.';

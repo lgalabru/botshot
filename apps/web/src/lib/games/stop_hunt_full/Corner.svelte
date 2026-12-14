@@ -132,6 +132,7 @@
 		min-width: 0;
 		min-height: 0;
 		overflow: hidden;
+		container: corner / inline-size;
 	}
 	.corner.warn {
 		--tone: var(--warn);
@@ -396,6 +397,16 @@
 	}
 	.right .tension {
 		order: 4;
+	}
+	/* A phone: two stats a row, the distance to the stop first on both sides. */
+	@container corner (max-width: 26rem) {
+		.stats {
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+			row-gap: 0.35rem;
+		}
+		.right .tension {
+			order: 0;
+		}
 	}
 	.gv {
 		font-size: 1.75rem;

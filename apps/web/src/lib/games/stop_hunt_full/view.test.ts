@@ -307,6 +307,8 @@ describe('the crowd', () => {
 		expect(pickProblem(me, pub, 1, 's2', 50)).toBe('That team is not in this match.');
 		expect(pickProblem(me, pub, 1, 's1', 900)).toBe('You have 500 chips.');
 		expect(pickProblem(me, pub, 1, 's1', 1.5)).toMatch(/whole number/);
+		const shut = readPublic(doc({ crowd: { picks: [{ match: 1, open: false, pool: 0, stakes: {} }] } }));
+		expect(pickProblem(me, shut, null, null, 25)).toMatch(/closed/);
 	});
 
 	test('the game’s refusals read as plain words', () => {

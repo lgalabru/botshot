@@ -30,7 +30,7 @@
 
 <header class={['top', { over }]}>
 	<div class="title">
-		<div class="eyebrow">Stop Hunt · {pub.round_label}</div>
+		<div class="eyebrow"><span class="game">{'Stop Hunt · '}</span>{pub.round_label}</div>
 		<div class="what">
 			{#if matchNo != null && matchCount > 0}
 				Match {matchNo} <span class="of">of {matchCount}</span>
@@ -209,6 +209,14 @@
 		}
 		.ct {
 			font-size: 1.5rem;
+		}
+		/* The game's name is on the page already; the round is what a phone needs. */
+		.eyebrow {
+			white-space: normal;
+			letter-spacing: 0.1em;
+		}
+		.eyebrow .game {
+			display: none;
 		}
 	}
 </style>

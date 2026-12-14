@@ -109,6 +109,9 @@
 	const many = $derived(pub.matches.length > 4);
 	let frameWidth = $state(1600);
 	const wide = $derived(broadcast || frameWidth >= 900);
+	const docked = $derived(!broadcast && (mine != null || admin != null));
+	// The same width at which the layout below goes to one column.
+	const inline = $derived(frameWidth <= 1000);
 
 	const controls = $derived(!replay && !broadcast && match.phase === 'running');
 </script>
@@ -149,6 +152,11 @@
 				{/if}
 			</div>
 
+			{#if docked && inline}
+				<!-- On a phone the picks come straight after the fight, not below a long bracket. -->
+				<div class="dock inbody">{@render dockCards()}</div>
+			{/if}
+
 			<aside class="rail">
 				<Pools {pool} crowd={pub.crowd} {seatName} {over} settled={settled} leaders={others.length && view !== 'card' ? 3 : 6} />
 				{#if others.length && view !== 'card'}<Strip matches={others} {now} {over} />{/if}
@@ -161,17 +169,19 @@
 	</div>
 </div>
 
-{#if !broadcast && (mine || admin)}
-	<div class="dock">
-		{#if mine?.kind === 'spectator'}
-			<section class="card"><PickPanel me={mine} {pub} {settings} matchId={match.id} {act} enabled={controls} {seatName} /></section>
-		{:else if mine?.kind === 'seat'}
-			<section class="card"><SeatDock {mine} {pub} seatId={viewer.seat_id} timing={admin?.timing ?? null} {seatName} /></section>
-		{/if}
-		{#if admin}
-			<section class="card"><AdminPanel {admin} {pub} {settings} {act} enabled={controls} {seatName} /></section>
-		{/if}
-	</div>
+{#snippet dockCards()}
+	{#if mine?.kind === 'spectator'}
+		<section class="card"><PickPanel me={mine} {pub} {settings} matchId={match.id} {act} enabled={controls} {seatName} /></section>
+	{:else if mine?.kind === 'seat'}
+		<section class="card"><SeatDock {mine} {pub} seatId={viewer.seat_id} timing={admin?.timing ?? null} {seatName} /></section>
+	{/if}
+	{#if admin}
+		<section class="card"><AdminPanel {admin} {pub} {settings} {act} enabled={controls} {seatName} /></section>
+	{/if}
+{/snippet}
+
+{#if docked && !inline}
+	<div class="dock">{@render dockCards()}</div>
 {/if}
 
 <style>
@@ -270,6 +280,11 @@
 		gap: 1rem;
 		container: huntdock / inline-size;
 	}
+	.dock.inbody {
+		grid-area: dock;
+		margin-top: 0;
+		min-width: 0;
+	}
 	.dock > .card {
 		margin-top: 0;
 	}
@@ -287,8 +302,8 @@
 		}
 		.hunt:not(.broadcast) .body {
 			grid-template-columns: minmax(0, 1fr);
-			grid-template-rows: auto auto auto;
-			grid-template-areas: 'stage' 'rail' 'bracket';
+			grid-template-rows: auto;
+			grid-template-areas: 'stage' 'dock' 'rail' 'bracket';
 		}
 		.hunt:not(.broadcast) .stage {
 			min-height: 34rem;
