@@ -3,7 +3,7 @@
 // the server, the match lifecycle, feeds, the crowd, puppets, recording, common checks, artefacts.
 
 import type { Api } from './api.ts';
-import type { Catalog, Doc, GameInfo, Json, MatchAdminView, MatchView, Settings } from './contract.ts';
+import type { Catalog, Doc, FeedMessage, GameInfo, Json, MatchAdminView, MatchView, Settings } from './contract.ts';
 import type { Feed } from './feed.ts';
 import type { Llm } from './llm.ts';
 import type { Log } from './log.ts';
@@ -81,6 +81,10 @@ export interface CrowdBehaviour {
 	everyMs: number;
 	/** Zero or more actions to send now. */
 	act(view: SpectatorView): ActionBody[];
+	/** Optional: every message a spectator's feed receives, with the document after it. */
+	watch?(seen: { spectator_id: string; name: string; msg: FeedMessage; doc: Doc | null }): void;
+	/** Optional: how each action the crowd sent was answered (`error` holds the message). */
+	settled?(outcome: { spectator_id: string; name: string; action: ActionBody; ok: boolean; result: Json; error: string | null }): void;
 }
 
 /** A live role: a seat's human or the organizer acting during stages. */
@@ -99,6 +103,20 @@ export interface PuppetCtx {
 	/** The puppet's own feed connection, at its tier. */
 	feed: Feed;
 	act(action: ActionBody): Promise<Json>;
+}
+
+/** Another page to take stills of beside the broadcast: a player's phone, the organizer's
+ *  console. No video; a still of it is taken when `moment` names `<id>:<name>`, and once at the
+ *  end as `final-<id>`. */
+export interface StillView {
+	id: string;
+	/** The page's path on the web app, e.g. `/watch/<match>`. */
+	path: string;
+	viewport: { width: number; height: number };
+	/** localStorage entries set before the page loads (a held spectator token, for one). */
+	storage?: Record<string, string>;
+	/** Signed in with the organizer key. */
+	admin?: boolean;
 }
 
 /** A moment worth a still: the runner asks on every public feed message and phase change. */
@@ -126,8 +144,11 @@ export interface Scenario {
 	between?(ctx: Ctx, finishedStage: number): Promise<void>;
 	crowd?: CrowdBehaviour;
 	puppets?(ctx: Ctx): Puppet[];
-	/** A name for a still, or null. Each name is shot once. */
-	moment?(event: MomentEvent, ctx: Ctx): string | null;
+	/** A name for a still (or several), or null. Each name is shot once. `<view id>:<name>`
+	 *  shoots one of `views` instead of the broadcast. */
+	moment?(event: MomentEvent, ctx: Ctx): string | string[] | null;
+	/** Optional pages to take stills of beside the broadcast, opened after `setup`. */
+	views?(ctx: Ctx): StillView[];
 	/** How long one stage may take before the run gives up. */
 	stageTimeoutMs(settings: Settings): number;
 	/** When to take the poster after the middle stage starts. */

@@ -199,3 +199,4 @@ first two games are in the
 | Table Stakes | [table-stakes.md](table-stakes.md) |
 | The Pit | [the-pit.md](the-pit.md) |
 | The Squeeze | [the-squeeze.md](the-squeeze.md) |
+| Last Call | [last-call.md](last-call.md) |

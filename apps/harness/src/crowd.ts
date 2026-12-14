@@ -11,6 +11,11 @@ import type { CrowdBehaviour } from './scenario.ts';
 
 const NAMES = ['Ada', 'Bo', 'Cy', 'Dee', 'Eli', 'Fay', 'Gus', 'Hal', 'Ivy', 'Jo', 'Kai', 'Lux', 'Mo', 'Nia', 'Oz', 'Pip', 'Quin', 'Rae', 'Sol', 'Tam', 'Uma', 'Vic', 'Wren', 'Xan', 'Yul', 'Zed'];
 
+/** The name the crowd gives its spectator at `index`, so a scenario can give spectators roles. */
+export function crowdName(index: number): string {
+	return `${NAMES[index % NAMES.length]}${index >= NAMES.length ? Math.floor(index / NAMES.length) + 1 : ''}`;
+}
+
 export interface CrowdStats {
 	size: number;
 	joined: number;
@@ -20,6 +25,9 @@ export interface CrowdStats {
 	/** Refused actions by error code: a game refusing a bad stake is expected, a 500 is not. */
 	actions_refused: Record<string, number>;
 	feeds: number;
+	/** The slowest answer to one action, and the 95th percentile, in milliseconds. */
+	slowest_action_ms: number;
+	p95_action_ms: number | null;
 }
 
 interface Member {
@@ -35,6 +43,7 @@ export class Crowd {
 	readonly members: Member[] = [];
 	readonly stats: CrowdStats;
 	private stopped = false;
+	private latencies: number[] = [];
 
 	constructor(
 		readonly api: Api,
@@ -45,7 +54,7 @@ export class Crowd {
 		readonly rng: Rng,
 		readonly log: Log
 	) {
-		this.stats = { size, joined: 0, join_failures: 0, actions_sent: 0, actions_ok: 0, actions_refused: {}, feeds: 0 };
+		this.stats = { size, joined: 0, join_failures: 0, actions_sent: 0, actions_ok: 0, actions_refused: {}, feeds: 0, slowest_action_ms: 0, p95_action_ms: null };
 	}
 
 	async start(): Promise<void> {
@@ -59,7 +68,7 @@ export class Crowd {
 	}
 
 	private async add(index: number): Promise<void> {
-		const name = `${NAMES[index % NAMES.length]}${index >= NAMES.length ? Math.floor(index / NAMES.length) + 1 : ''}`;
+		const name = crowdName(index);
 		let token: string | null = null;
 		let spectatorId = `watcher-${index}`;
 		if (this.acts) {
@@ -73,7 +82,12 @@ export class Crowd {
 				return;
 			}
 		}
-		const feed = new Feed(this.api.base, this.matchId, { token, label: `crowd:${name}` });
+		const watch = this.behaviour?.watch;
+		const feed = new Feed(this.api.base, this.matchId, {
+			token,
+			label: `crowd:${name}`,
+			onMessage: watch ? (msg, f) => watch({ spectator_id: spectatorId, name, msg, doc: f.doc }) : undefined
+		});
 		try {
 			await feed.whenReady();
 		} catch (error) {
@@ -110,14 +124,25 @@ export class Crowd {
 		});
 		for (const action of actions) {
 			this.stats.actions_sent++;
+			const sent = performance.now();
 			try {
-				await this.api.act(this.matchId, m.token, action);
+				const answer = await this.api.act(this.matchId, m.token, action);
+				this.took(performance.now() - sent);
 				this.stats.actions_ok++;
+				this.behaviour.settled?.({ spectator_id: m.spectatorId, name: m.name, action, ok: true, result: answer.result, error: null });
 			} catch (error) {
+				this.took(performance.now() - sent);
 				const code = error instanceof ApiFailure ? error.code : 'network';
 				this.stats.actions_refused[code] = (this.stats.actions_refused[code] ?? 0) + 1;
+				const message = error instanceof Error ? error.message : String(error);
+				this.behaviour.settled?.({ spectator_id: m.spectatorId, name: m.name, action, ok: false, result: null, error: message });
 			}
 		}
+	}
+
+	private took(ms: number): void {
+		this.latencies.push(ms);
+		this.stats.slowest_action_ms = Math.max(this.stats.slowest_action_ms, Math.round(ms));
 	}
 
 	feeds(): Feed[] {
@@ -126,6 +151,10 @@ export class Crowd {
 
 	stop(): void {
 		this.stopped = true;
+		if (this.latencies.length) {
+			const sorted = [...this.latencies].sort((a, b) => a - b);
+			this.stats.p95_action_ms = Math.round(sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))]!);
+		}
 		for (const m of this.members) {
 			if (m.timer) clearTimeout(m.timer);
 			m.feed.close();
