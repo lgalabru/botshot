@@ -14,6 +14,7 @@ pub mod fine_print_shared;
 pub mod last_call;
 #[cfg(feature = "sandbox")]
 pub mod sandbox;
+pub mod stop_hunt_full;
 pub mod table_stakes;
 pub mod the_desk;
 pub mod the_pit;
@@ -28,6 +29,7 @@ pub fn games() -> Vec<Arc<dyn Game>> {
     games.push(Arc::new(burn_rate::BurnRate));
     games.push(Arc::new(earnings_call::EarningsCall));
     games.push(Arc::new(last_call::LastCall::default()));
+    games.push(Arc::new(stop_hunt_full::StopHuntFull));
     games.push(Arc::new(table_stakes::TableStakes));
     games.push(Arc::new(the_pit::ThePit));
     games.push(Arc::new(the_desk::TheDesk));

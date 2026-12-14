@@ -17,6 +17,7 @@ import lastCall from './last_call/index.ts';
 import { gameMeta } from './meta.ts';
 import { resolveUi, type Parts, type Resolved } from './resolve.ts';
 import sandbox from './sandbox/index.ts';
+import stopHuntFull from './stop_hunt_full/index.ts';
 import tableStakes from './table_stakes/index.ts';
 import theDesk from './the_desk/index.ts';
 import thePit from './the_pit/index.ts';
@@ -29,6 +30,7 @@ export const REGISTRY: Partial<Record<GameId, GameUi>> = {
 	fine_print: { id: 'fine_print', accent: '#4fb3a0', Live: ArenaLive, Results: ArenaResults },
 	fine_print_shared: finePrint,
 	stop_hunt: { id: 'stop_hunt', accent: '#e5484d', Live: ArenaLive, Results: ArenaResults },
+	stop_hunt_full: stopHuntFull,
 	sandbox,
 	burn_rate: burnRate,
 	earnings_call: earningsCall,

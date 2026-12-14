@@ -202,10 +202,27 @@ the line-turns; a blanked line's text is in no public message after its blank (n
 blanked while held), no public record frame and not the public replay; a pause in heat 2 holds
 the clock and the mark, writes nothing and asks the caught turn again; the heckler's mistakes,
 the over-cap post and a collision on one line get the errors expected; the chain verifies; and
-answers stay in format with injection lines live in the crowd's prompt).
+answers stay in format with injection lines live in the crowd's prompt; Stop Hunt in full (`stop_hunt_full`): every model file is
+within 131,072 bytes and its SHA-256 is the file's, the host's and the entries frame's, written
+before its round's first match; every market's cash and position, replayed from its fills, the
+bleed and the keeper's penalty, put each knockout at the first step with equity under maintenance
+and nowhere else, end at the recorded equity, and charge the bleed the formula gives; no Hunter
+passes its notional or position cap, fills after it is spent, or outlives its loss cap; every
+match is decided as the rules say, with a knockout and a decision on equity among them; the bracket
+pairs by seed, sends winners on with the better seed in corner a, ends with one champion and ranks
+as the page says; every check frame and organizer document balances, with pools equal to their
+stakes; the crowd's pools, pro rata payouts, refunds and the bracket pool (ties split) replay from
+the crowd frames, and picks close when the page says; no call late, invalid or failed; the wrong
+file and the over-cap upload are refused and the fixed files pass; round 1, voided once its picks
+have closed and run again, starts again frame for frame and gives back every pick, bracket entry
+and fee; a pause in round 2 holds the clock, steps, marks and pools and writes no game frame; a
+heckler's and the organizer's deliberate mistakes get the errors they expect; the featured match
+follows the organizer and then auto; the ruling is on the record; it all takes under ten minutes;
+and a second match with the same seed and entries, no pause and no void, writes the same match,
+fill, step, knockout, action and end frames and the same standings).
 
-`--model` means nothing to The Squeeze, whose entries are models already: the run notes it and
-goes on.
+`--model` means nothing to The Squeeze or to Stop Hunt in full, whose entries are models already:
+the run notes it and goes on.
 
 Burn Rate's `--model test` puts every tier on the test model; otherwise the scenario uses the menu
 ids `small`, `medium` and `large` when the server offers them. With a model configured, run it with
