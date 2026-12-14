@@ -85,7 +85,7 @@
 	// Training.
 	const trows = $derived(trainingRows(pub, doc.series, now, mySeat));
 	const vlines = $derived(valLines(doc.series, pub.seats));
-	const vmarks = $derived(uploadMarks(doc.events, vlines));
+	const vmarks = $derived(uploadMarks(doc.events, vlines, doc.series));
 	const tastings = $derived(tastingTimes(settings, pub.tasting.of));
 	const trainFrom = $derived(settings.reveal_ms);
 	const lockDone = $derived(pub.seats.some((s) => s.locked) || doc.events.some((e) => e.kind === 'buzzer'));

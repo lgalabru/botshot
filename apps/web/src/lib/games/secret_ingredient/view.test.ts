@@ -30,6 +30,7 @@ import {
 	trainingRows,
 	uploadGate,
 	uploadMarks,
+	ordinal,
 	usedFeeds,
 	valLines,
 	valText,
@@ -209,6 +210,24 @@ describe('training board and chart', () => {
 			{ seat_id: 'a', upload_id: 3, at_ms: 40000, y: 5, failed: true, code: 'slow', in_pit: false },
 			{ seat_id: 'b', upload_id: 4, at_ms: 41000, y: 9, failed: false, code: null, in_pit: false }
 		]);
+	});
+});
+
+describe('marks for a late page', () => {
+	test('dots come from the val series, one per upload, where its first burst ended', () => {
+		const seats = readPublic(training()).seats.slice(0, 1);
+		const series = { 'val:a': [[20000, 1, 3], [30000, 2, 4], [30400, 2, 5], [40000, 2, 6]] };
+		const lines = valLines(series, seats);
+		expect(uploadMarks([], lines, series)).toEqual([
+			{ seat_id: 'a', upload_id: 1, at_ms: 20000, y: 3, failed: false, code: null, in_pit: false },
+			{ seat_id: 'a', upload_id: 2, at_ms: 30400, y: 5, failed: false, code: null, in_pit: false }
+		]);
+		// An event for an upload the series already drew adds nothing.
+		expect(uploadMarks([ev(1, 30500, 'upload_scored', { seat_id: 'a', upload_id: 2, val: 5 })], lines, series)).toHaveLength(2);
+	});
+
+	test('ordinals', () => {
+		expect([1, 2, 3, 4, 11, 12, 13, 21, 22, 103].map(ordinal)).toEqual(['1st', '2nd', '3rd', '4th', '11th', '12th', '13th', '21st', '22nd', '103rd']);
 	});
 });
 

@@ -24,10 +24,14 @@
 	const over = $derived(pub.clock.phase === 'over');
 	const top = $derived(Math.max(1, ...rows.map((r) => r.stake)));
 	// As many rows as the panel has room for, whole: a row cut in half reads as a glitch.
+	// A wide, short panel (service) lays the rows out in columns.
 	let listH = $state(0);
+	let listW = $state(0);
 	const ROW = 22;
 	const GAP = 3.5;
-	const fits = $derived(listH > 0 ? Math.max(1, Math.floor((listH + GAP) / (ROW + GAP))) : max);
+	const COL = 260;
+	const cols = $derived(listW > 0 ? Math.max(1, Math.floor((listW + 16) / (COL + 16))) : 1);
+	const fits = $derived(listH > 0 ? Math.max(1, Math.floor((listH + GAP) / (ROW + GAP))) * cols : max);
 	const room = $derived(Math.min(max, fits));
 	const shown = $derived(rows.length > room ? rows.slice(0, Math.max(1, room - 1)) : rows);
 	const hidden = $derived(rows.length - shown.length);
@@ -43,9 +47,9 @@
 		<span class="total num"><TickNumber value={pub.crowd.pool} format={chips} /></span>
 	</header>
 	<div class={['state', { open: pub.crowd.open }]}>{stateWords}</div>
-	<div class="list" bind:clientHeight={listH}>
+	<div class="list" bind:clientHeight={listH} bind:clientWidth={listW}>
 	{#if shown.some((r) => r.stake > 0)}
-		<ol class="rows">
+		<ol class="rows" style:grid-template-columns="repeat({cols}, minmax(0, 1fr))">
 			{#each shown as r (r.seat.seat_id)}
 				<li style:--c={seatColor(r.seat.seat_id)} class={{ none: r.stake === 0 }}>
 					<SeatAvatar seatId={r.seat.seat_id} size={18} />
@@ -55,8 +59,8 @@
 					<span class="o num" title="What one chip pays back if this kitchen wins">{r.odds != null ? oddsText(r.odds) : ''}</span>
 				</li>
 			{/each}
+			{#if hidden > 0}<li class="more num">+{hidden} more {hidden === 1 ? 'kitchen' : 'kitchens'}</li>{/if}
 		</ol>
-		{#if hidden > 0}<p class="more num">+{hidden} more {hidden === 1 ? 'kitchen' : 'kitchens'}</p>{/if}
 	{:else}
 		<p class="empty">{pub.crowd.open ? 'No chips down yet.' : 'Nobody backed a kitchen.'}</p>
 	{/if}
@@ -121,15 +125,16 @@
 		margin: 0;
 		padding: 0;
 		display: grid;
-		gap: 3.5px;
+		gap: 3.5px 16px;
 	}
 	.list {
 		min-height: 0;
 		overflow: hidden;
 	}
-	.more {
-		margin: 0.2rem 0 0;
+	li.more {
+		display: block;
 		font-size: 0.75rem;
+		line-height: 22px;
 		color: var(--text-3);
 	}
 	li {

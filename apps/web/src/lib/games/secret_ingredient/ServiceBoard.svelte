@@ -9,7 +9,7 @@
 	import SeatAvatar from '../../show/SeatAvatar.svelte';
 	import { seatColor } from '../../show/seats.ts';
 	import TickNumber from '../../show/TickNumber.svelte';
-	import { signedCredits, valText, type ServiceRow } from './view.ts';
+	import { ordinal, signedCredits, valText, type ServiceRow } from './view.ts';
 
 	let {
 		rows,
@@ -56,7 +56,7 @@
 							{:else if r.out}
 								out
 							{:else if s.running}
-								<span class="num">#{s.running.upload_id}{r.retrained ? ' · retrained' : ''}</span>
+								<span class="num">model #{s.running.upload_id}{r.retrained ? ' · retrained' : ''}</span>
 								{#if s.faults.failed + s.faults.late + s.faults.invalid > 0}<span class="fault num">· {s.faults.late + s.faults.invalid + s.faults.failed} faults</span>{/if}
 							{/if}
 						</small>
@@ -65,7 +65,7 @@
 				<span class={['p', 'num', { neg: r.profit < 0 }]}><TickNumber value={r.profit} format={signedCredits} /></span>
 				<span class="lv num r">
 					{#if r.lockedVal != null}
-						{valText(r.lockedVal)}<small>val #{r.valRank}</small>
+						{valText(r.lockedVal)}<small>{ordinal(r.valRank ?? 0)} in training</small>
 					{:else}
 						<span class="muted">—</span>
 					{/if}
@@ -81,7 +81,7 @@
 
 <style>
 	.board {
-		--cols: 1.6rem 0.9rem minmax(0, 1fr) 5.6rem 5rem 5.4rem;
+		--cols: 1.6rem 0.9rem minmax(0, 1fr) 5.6rem 5.6rem 5.4rem;
 		display: grid;
 		grid-template-rows: auto minmax(0, 1fr);
 		padding: 0.45rem 0.6rem 0.5rem;

@@ -357,6 +357,13 @@ const WORDS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eig
 export const countWord = (n: number): string => WORDS[n] ?? String(n);
 
 /** The first `n` hex digits of a digest, for a tag. */
+/** 1st, 2nd, 3rd, 4th … */
+export function ordinal(n: number): string {
+	const t = n % 100;
+	const suffix = t >= 11 && t <= 13 ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' } as Record<number, string>)[n % 10] ?? 'th';
+	return `${n}${suffix}`;
+}
+
 export const short = (digest: string, n = 8): string => digest.slice(0, n);
 
 /** Why a check failed, in plain words. */
@@ -589,11 +596,27 @@ export function lineAt(line: ValLine | undefined, t: number): number | null {
 	return v;
 }
 
-/** A dot for each scored upload and a cross for each failed one, from the events
- *  (`upload_scored`, `upload_failed`). House checkpoints are dots like any other. */
-export function uploadMarks(events: DocEvent[], lines: ValLine[]): UploadMark[] {
+/** A dot for each scored upload and a cross for each failed one. The dots come from the
+ *  `val:<seat_id>` series, which the document keeps whole, so a page that joins late draws them
+ *  all: an upload's dot is where its first burst of tastings ended. Events (`upload_scored`) add
+ *  any the series lacks. Crosses come from `upload_failed` events only: the document keeps the
+ *  last 500 events, so a late page can miss the crosses of a long match's early failures. */
+export function uploadMarks(events: DocEvent[], lines: ValLine[], series: Record<string, Json[]> = {}, burstMs = 1500): UploadMark[] {
 	const byId = new Map(lines.map((l) => [l.seat_id, l]));
 	const out: UploadMark[] = [];
+	const seen = new Set<string>();
+	for (const l of lines) {
+		const raw = (series[`val:${l.seat_id}`] ?? []).filter((p): p is Json[] => Array.isArray(p) && typeof p[0] === 'number' && typeof p[2] === 'number');
+		for (let i = 0; i < raw.length; i++) {
+			const id = num(raw[i][1]);
+			const key = `${l.seat_id}-${id}`;
+			if (seen.has(key)) continue;
+			let j = i;
+			while (j + 1 < raw.length && num(raw[j + 1][1]) === id && (raw[j + 1][0] as number) - (raw[j][0] as number) <= burstMs) j++;
+			seen.add(key);
+			out.push({ seat_id: l.seat_id, upload_id: id, at_ms: raw[j][0] as number, y: raw[j][2] as number, failed: false, code: null, in_pit: false });
+		}
+	}
 	for (const e of events) {
 		if (e.kind !== 'upload_scored' && e.kind !== 'upload_failed') continue;
 		const d = obj(e.data);
@@ -602,6 +625,9 @@ export function uploadMarks(events: DocEvent[], lines: ValLine[]): UploadMark[] 
 		const failed = e.kind === 'upload_failed';
 		const val = numOrNull(d.val);
 		if (!failed && val == null) continue;
+		const key = `${seat}-${num(d.upload_id)}`;
+		if (!failed && seen.has(key)) continue;
+		seen.add(key);
 		out.push({
 			seat_id: seat,
 			upload_id: num(d.upload_id),
