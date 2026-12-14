@@ -674,10 +674,10 @@ export interface FlowBar {
 	bfSell: number;
 }
 
-/** The `flow` series summed into buckets of `bucketMs`, oldest first. The game's series has so
- *  far carried only backfill: people's orders arrive between steps and their count is reset
- *  before the step is published. While its people columns are all zero, people's lots come from
- *  the fills this page has seen (`seen`), which a late joiner lacks for the time before it came. */
+/** The `flow` series summed into buckets of `bucketMs`, oldest first. A match recorded before
+ *  the game counted people's orders in it carries only backfill there. While its people columns
+ *  are all zero, people's lots come from the fills this page has seen (`seen`), which a late
+ *  joiner lacks for the time before it came. */
 export function flowBars(series: Record<string, Json[]>, bucketMs: number, seen: Trade[] = []): FlowBar[] {
 	const out: FlowBar[] = [];
 	const size = Math.max(1, bucketMs);

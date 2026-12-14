@@ -198,7 +198,9 @@ impl Stage {
             "ref",
             json!([at, price(self.e.now_ref()), bid.map(price), ask.map(price)]),
         );
-        let f = self.e.step_flow;
+        // People's orders arrive between steps: the count runs from the last point published
+        // to this one, and starts again here.
+        let f = std::mem::take(&mut self.e.step_flow);
         ctx.doc().append(
             "flow",
             json!([at, f.crowd.0, f.crowd.1, f.backfill.0, f.backfill.1]),

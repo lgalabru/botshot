@@ -340,7 +340,9 @@ pub struct MakerSeed {
     pub policy: Option<Box<dyn Policy>>,
 }
 
-/// Per-step snapshot for the `flow` series: crowd buys and sells, backfill buys and sells.
+/// One point of the `flow` series: crowd buys and sells, backfill buys and sells, since the
+/// last point. The stage takes it when it publishes a step, so people's orders, which arrive
+/// between steps, are in the next point.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct StepFlow {
     pub crowd: (i64, i64),
@@ -936,7 +938,6 @@ impl Engine {
     pub fn step(&mut self) {
         self.step += 1;
         let k = self.step;
-        self.step_flow = StepFlow::default();
         self.ex.step();
         let fair = self
             .ex

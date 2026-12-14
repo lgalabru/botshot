@@ -1044,6 +1044,14 @@ fn a_demo_with_a_crowd_runs_whole_and_balanced() {
         })
         .sum();
     assert_eq!(sum, 0);
+    // People's orders arrive between steps, and the `flow` series counts them: its people
+    // columns hold lots, not only the backfill's.
+    let flow = &stage.view(&Viewer::Public).series["flow"];
+    let people: i64 = flow
+        .iter()
+        .map(|p| p[1].as_i64().unwrap() + p[2].as_i64().unwrap())
+        .sum();
+    assert!(people > 0, "the flow series counted no order from a person");
 }
 
 // ---- Entries ------------------------------------------------------------------------------
