@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::doc::{DocPatch, DocWriter, Visibility};
-use crate::game::{Loader, SeatBrief};
+use crate::game::{FileData, Loader, SeatBrief};
 use crate::models::Models;
 use crate::rng::Rng;
 use crate::wire::{ErrorCode, Settings};
@@ -52,6 +52,8 @@ pub struct Incoming {
     pub actor: Actor,
     /// The action as sent: `{ "type": "<name>", … }`.
     pub action: Value,
+    /// The file of an `upload`: a live slot's file sent while the stage runs.
+    file: Option<FileData>,
     reply: Option<ReplyFn>,
 }
 
@@ -64,8 +66,31 @@ impl Incoming {
         Self {
             actor,
             action,
+            file: None,
             reply: Some(Box::new(reply)),
         }
+    }
+
+    /// A live slot's file, sent while the stage runs: an action of type `upload`,
+    /// `{ type: "upload", slot, filename, bytes, digest }`, with the file at
+    /// [`Incoming::file`]. An organizer's upload names the seat it is for in `seat_id`.
+    pub fn upload(
+        actor: Actor,
+        seat_id: Option<&str>,
+        file: FileData,
+        reply: impl FnOnce(ActResult) + Send + 'static,
+    ) -> Self {
+        Self {
+            actor,
+            action: upload_action(seat_id, &file),
+            file: Some(file),
+            reply: Some(Box::new(reply)),
+        }
+    }
+
+    /// The file an `upload` carries; `None` for every other action.
+    pub fn file(&self) -> Option<&FileData> {
+        self.file.as_ref()
     }
 
     /// The action's `type`.
@@ -112,6 +137,18 @@ impl std::fmt::Debug for Incoming {
     }
 }
 
+/// The JSON an `upload` action carries: everything about the file but its bytes.
+pub fn upload_action(seat_id: Option<&str>, file: &FileData) -> Value {
+    let mut action = serde_json::json!({
+        "type": "upload", "slot": file.slot, "filename": file.filename,
+        "bytes": file.size, "digest": file.digest,
+    });
+    if let Some(seat_id) = seat_id {
+        action["seat_id"] = Value::from(seat_id);
+    }
+    action
+}
+
 /// Somebody in the crowd.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Spectator {
@@ -123,6 +160,36 @@ pub struct Spectator {
     /// no address, and always on the test host. The address itself is never kept.
     #[serde(default)]
     pub origin: String,
+}
+
+/// When a published file is served.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Release {
+    /// At once.
+    Now,
+    /// When the stage ends. A cancelled stage's held files are dropped with it.
+    AtEnd,
+}
+
+/// A file a game stores with the match, served with its media.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PublishedFile {
+    pub name: String,
+    pub bytes: Vec<u8>,
+    pub content_type: String,
+    pub release: Release,
+}
+
+/// Whether `name` can be a media file's name: 1 to 100 letters, digits, `.`, `_` or `-`, not
+/// starting with `.`.
+pub fn valid_file_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 100
+        && !name.starts_with('.')
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
 }
 
 /// What the host does for a running stage. The server implements it over a match; the test
@@ -147,6 +214,13 @@ pub trait Host: Send {
     /// this before and after a wait to learn that one happened.
     fn pauses(&self) -> u64 {
         0
+    }
+    /// Stores a file with the match, served by the media routes now or when the stage ends.
+    fn publish_file(&mut self, file: PublishedFile) -> Result<(), String> {
+        Err(format!(
+            "this host keeps no files ({} was not stored)",
+            file.name
+        ))
     }
 }
 
@@ -340,6 +414,29 @@ impl StageCtx {
     /// recorded for you.
     pub fn record(&mut self, kind: &str, body: Value, visibility: Visibility) {
         self.host.record(kind, body, visibility);
+    }
+
+    /// Stores a file with the match, served by the media routes (`GET
+    /// /api/matches/{id}/media/{name}`): at once with [`Release::Now`], when the stage ends with
+    /// [`Release::AtEnd`]. A file with the name of one already stored replaces it.
+    pub fn publish_file(
+        &mut self,
+        name: &str,
+        bytes: Vec<u8>,
+        content_type: &str,
+        release: Release,
+    ) -> Result<(), String> {
+        if !valid_file_name(name) {
+            return Err(format!(
+                "{name:?} is not a file name: 1 to 100 letters, digits, '.', '_' or '-'"
+            ));
+        }
+        self.host.publish_file(PublishedFile {
+            name: name.into(),
+            bytes,
+            content_type: content_type.into(),
+            release,
+        })
     }
 
     /// Takes `text` out of the public replay for good: a spectator's line an organizer removed.

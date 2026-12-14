@@ -21,7 +21,7 @@
 	import LiveView from '../live/LiveView.svelte';
 	import { promptsFor } from '../live/model.ts';
 	import { entriesOpen, gameName, isLivePhase, playerGuidance, stageName } from '../phase.ts';
-	import { makeAct } from '../games/act.ts';
+	import { makeAct, makeUpload } from '../games/act.ts';
 	import { isArenaGame } from '../games/meta.ts';
 	import { uiFor } from '../games/registry.ts';
 
@@ -81,6 +81,7 @@
 			: null
 	);
 	const gameAct = $derived(makeAct(held.match_id, held.token));
+	const gameUpload = $derived(makeUpload(held.match_id, held.token));
 	/** After a module entry change, fetch the seat's view again: it carries the entry and its check. */
 	async function refreshMe() {
 		const me = await getMe(held.token);
@@ -125,7 +126,7 @@
 		</div>
 		<div class="now notice info" role="status">
 			<Icon name="clock" />
-			<span>{playerGuidance(match, seat)}</span>
+			<span>{playerGuidance(match, seat, myEntry)}</span>
 		</div>
 	</header>
 
@@ -207,7 +208,7 @@
 				{/if}
 			</div>
 		{:else if shown === 'live' && feed}
-			<LiveView {feed} {match} {game} mySeatId={seatId} act={gameAct} showStatus={false} />
+			<LiveView {feed} {match} {game} mySeatId={seatId} act={gameAct} upload={gameUpload} showStatus={false} />
 		{:else if shown === 'results' && ui}
 			<ui.Results {match} mySeatId={seatId} />
 		{/if}

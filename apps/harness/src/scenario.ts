@@ -3,6 +3,7 @@
 // the server, the match lifecycle, feeds, the crowd, puppets, recording, common checks, artefacts.
 
 import type { Api } from './api.ts';
+import type { CrowdStats } from './crowd.ts';
 import type { Catalog, Doc, FeedMessage, GameInfo, Json, MatchAdminView, MatchView, Settings } from './contract.ts';
 import type { Feed } from './feed.ts';
 import type { Llm } from './llm.ts';
@@ -46,6 +47,8 @@ export interface Ctx {
 	llm: Llm | null;
 	log: Log;
 	matchId: string;
+	/** The run's folder, for files a scenario keeps beside the record (or works in and removes). */
+	dir: string;
 	/** The match settings the scenario asked for. */
 	settings: Settings;
 	joinCode: string | null;
@@ -63,6 +66,10 @@ export interface Ctx {
 	untilPhase(phases: string[], timeoutMs: number): Promise<MatchAdminView>;
 	/** True once the match is finished or cancelled, or the run is stopping. */
 	done(): boolean;
+	/** The simulated crowd's numbers, its answer times complete once the run has stopped it. */
+	crowd(): CrowdStats | null;
+	/** A still of one spectator's own page at phone width (390 px), when the run records video. */
+	phoneShot(name: string, spectator: { spectator_id: string; token: string; name: string }): Promise<void>;
 }
 
 /** What one spectator sees when its behaviour runs. */

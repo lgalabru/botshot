@@ -8,7 +8,7 @@
 	import FeedBadge from '../components/FeedBadge.svelte';
 	import Loading from '../components/Loading.svelte';
 	import type { FeedSource } from '../feed/feed.svelte.ts';
-	import { watchOnly, type Act } from '../games/act.ts';
+	import { watchOnly, type Act, type Upload } from '../games/act.ts';
 	import { isArenaGame } from '../games/meta.ts';
 	import { uiFor } from '../games/registry.ts';
 	import type { Viewer } from '../games/types.ts';
@@ -23,6 +23,7 @@
 		mySeatId = null,
 		showStatus = true,
 		act = watchOnly,
+		upload = undefined,
 		replay = false,
 		rate = 1,
 		broadcast = false,
@@ -35,6 +36,8 @@
 		showStatus?: boolean;
 		/** How this viewer acts; spectators outside the crowd get a hint instead. */
 		act?: Act;
+		/** How this viewer sends a file to a live slot; absent for anyone who cannot. */
+		upload?: Upload;
 		replay?: boolean;
 		/** Show time per wall second: a replay's speed (0 while paused). */
 		rate?: number;
@@ -77,7 +80,7 @@
 	{:else if showing}
 		{#key roster}
 			<div class={['stage-wrap', { stale: feed.status !== 'live' }]}>
-				<ui.Live {match} doc={data.doc ?? EMPTY_DOC} {viewer} {act} {replay} feed={data} {seatName} {rate} {broadcast} />
+				<ui.Live {match} doc={data.doc ?? EMPTY_DOC} {viewer} {act} {upload} {replay} feed={data} {seatName} {rate} {broadcast} />
 			</div>
 		{/key}
 	{:else if !arena && preStage}

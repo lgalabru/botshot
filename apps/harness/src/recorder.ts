@@ -12,6 +12,7 @@ import type { Log } from './log.ts';
 import type { StillView } from './scenario.ts';
 
 export const SIZE = { width: 1600, height: 900 };
+/** A phone, for a spectator's own page. */
 export const PHONE = { width: 390, height: 844 };
 
 /** Chromium's fonts: DejaVu from this package's dependencies, shared with the web app's own
@@ -155,6 +156,33 @@ export class Recorder {
 			} catch (error) {
 				this.log.warn(`still ${name}${suffix} failed: ${(error as Error).message}`);
 			}
+		}
+	}
+
+	/**
+	 * A still of one spectator's page on a phone: a page of its own at 390×844, signed in as that
+	 * spectator the way the web app keeps a crowd token (src/lib/credentials.ts), shot once it
+	 * has drawn and closed again. Its console errors and failed requests count as the main page's.
+	 */
+	async spectatorPhone(name: string, base: string, matchId: string, spectator: { spectator_id: string; token: string; name: string }): Promise<void> {
+		if (!this.browser || !this.main) return;
+		const file = join(this.runDir, 'shots', `${String(++this.numbered).padStart(2, '0')}-${name}.png`);
+		const context = await this.browser.newContext({ viewport: PHONE, colorScheme: 'dark', isMobile: true, hasTouch: true });
+		try {
+			const held = [{ match_id: matchId, spectator_id: spectator.spectator_id, token: spectator.token, name: spectator.name, saved_at: new Date().toISOString() }];
+			await context.addInitScript((value: string) => localStorage.setItem('botshot.crowd', value), JSON.stringify(held));
+			const page = await context.newPage();
+			const watched = new Recorded(context, page, 'phone');
+			await page.goto(`${base}/watch/${encodeURIComponent(matchId)}`, { waitUntil: 'domcontentloaded' });
+			await Bun.sleep(2500);
+			await page.screenshot({ path: file });
+			this.shots.push(file);
+			for (const key of ['console_errors', 'page_errors', 'failed_requests'] as const) this.main.problems[key].push(...watched.problems[key]);
+			this.log.line(`still: ${name} (phone, as ${spectator.name})`);
+		} catch (error) {
+			this.log.warn(`phone still ${name} failed: ${(error as Error).message}`);
+		} finally {
+			await context.close().catch(() => undefined);
 		}
 	}
 

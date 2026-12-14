@@ -24,7 +24,8 @@ use botshot_engine::segment::{Control, Env, EventDraft, SegmentStart, Sink, Tick
 use botshot_engine::stop_hunt::{self, RoundEnd, RoundPlan, TraderSource};
 use botshot_engine::trader::house_trader;
 use botshot_engine::util::now_iso;
-use botshot_kit::{ActResult, Actor, Incoming, StageSetup};
+use botshot_kit::ctx::upload_action;
+use botshot_kit::{ActResult, Actor, FileData, Incoming, StageSetup};
 use botshot_record::{Draft, Kind, Record, Recorder, Visibility, sha256_hex};
 use serde_json::{Value, json};
 use subtle::ConstantTimeEq;
@@ -87,6 +88,8 @@ pub struct Slot {
     /// dropped once it no longer matches.
     pub(crate) generation: AtomicU64,
     state_path: PathBuf,
+    /// Where the match's media is stored, for files a running game publishes.
+    pub(crate) media_dir: PathBuf,
     pub(crate) registry: Arc<Registry>,
     archive: Option<Arc<Archive>>,
 }
@@ -122,6 +125,7 @@ impl Slot {
             feed: Mutex::new(Feed::with_replay(replay)),
             control: Mutex::new(None),
             state_path: store.state_path(id),
+            media_dir: store.media_dir(id),
             registry,
             archive,
         });
@@ -679,6 +683,76 @@ impl Hub {
                 "An action is an object with a \"type\": { \"action\": { \"type\": \"…\" } }",
             ));
         }
+        let (who, what) = (actor.clone(), action.clone());
+        self.deliver(slot, actor, action, move |reply| {
+            Incoming::new(who, what, reply)
+        })
+        .await
+    }
+
+    /// Checks that a live upload to `slot_name` can go to the running stage now, before its
+    /// body is read: the slot's limit, for reading it.
+    pub fn live_slot(
+        &self,
+        slot: &Arc<Slot>,
+        seat_id: &str,
+        slot_name: &str,
+    ) -> ApiResult<botshot_engine::api::FileSlot> {
+        let state = slot.state();
+        if !state.is_module() {
+            return Err(ApiErr::conflict("This game takes no uploads"));
+        }
+        if state.seat(seat_id).is_none() {
+            return Err(ApiErr::not_found(format!("There is no seat {seat_id:?}")));
+        }
+        let spec = state.entry_spec(&self.registry)?;
+        let file_slot = spec
+            .files
+            .into_iter()
+            .find(|file| file.slot == slot_name)
+            .ok_or_else(|| {
+                ApiErr::not_found(format!("This game's entry has no file slot {slot_name:?}"))
+            })?;
+        if !file_slot.live {
+            return Err(ApiErr::bad_request(format!(
+                "The slot {slot_name:?} takes its file with the entry, not while a stage runs"
+            )));
+        }
+        match state.phase {
+            Phase::Running => Ok(file_slot),
+            Phase::Paused => Err(ApiErr::conflict("The stage is paused")),
+            _ => Err(ApiErr::conflict("No stage is running")),
+        }
+    }
+
+    /// A live slot's file: stored by its digest beside the match, then handed to the running
+    /// stage as an `upload` action. Waits up to [`ACT_WAIT`] for the game's answer.
+    pub async fn upload(
+        &self,
+        slot: &Arc<Slot>,
+        actor: Actor,
+        seat_id: &str,
+        file: EntryFile,
+    ) -> ApiResult<ActResponse> {
+        let path = self.store.files_dir(&slot.id).join(&file.digest);
+        let data = FileData::from_path(&file.slot, &file.filename, file.bytes, &file.digest, path);
+        let for_seat = matches!(actor, Actor::Organizer).then(|| seat_id.to_string());
+        let action = upload_action(for_seat.as_deref(), &data);
+        let who = actor.clone();
+        self.deliver(slot, actor, action, move |reply| {
+            Incoming::upload(who, for_seat.as_deref(), data, reply)
+        })
+        .await
+    }
+
+    /// Sends one action to the running stage, waits for the answer and records both.
+    async fn deliver(
+        &self,
+        slot: &Arc<Slot>,
+        actor: Actor,
+        action: Value,
+        make: impl FnOnce(Box<dyn FnOnce(ActResult) + Send>) -> Incoming,
+    ) -> ApiResult<ActResponse> {
         let (tx, rx) = std_mpsc::sync_channel::<ActResult>(1);
         {
             let state = slot.state();
@@ -690,9 +764,9 @@ impl Hub {
                 Phase::Paused => return Err(ApiErr::conflict("The stage is paused")),
                 _ => return Err(ApiErr::conflict("No stage is running")),
             }
-            let incoming = Incoming::new(actor.clone(), action.clone(), move |result| {
+            let incoming = make(Box::new(move |result| {
                 let _ = tx.send(result);
-            });
+            }));
             match lock(&slot.control).as_ref() {
                 Some(StageLink::Module(link)) => {
                     if link.send(HostMsg::Action(incoming)).is_err() {

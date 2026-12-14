@@ -26,6 +26,7 @@ pub(crate) fn spec(max_bytes: u64) -> EntrySpec {
             max_bytes,
             required: true,
             accept: ".onnx".into(),
+            live: false,
         }],
         rewrite_between_stages: false,
         public: false,

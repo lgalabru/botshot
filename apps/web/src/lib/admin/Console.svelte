@@ -14,7 +14,7 @@
 	import LiveView from '../live/LiveView.svelte';
 	import { ACTION_LABEL, actionConfirmation, DESTRUCTIVE, gameName, isLivePhase, stageName } from '../phase.ts';
 	import JsonInspector from '../components/JsonInspector.svelte';
-	import { makeAct } from '../games/act.ts';
+	import { makeAct, makeUpload } from '../games/act.ts';
 	import { uiFor } from '../games/registry.ts';
 	import ReplayPlayer from '../replay/ReplayPlayer.svelte';
 	import MediaPanel from '../watch/MediaPanel.svelte';
@@ -137,6 +137,7 @@
 	const ui = $derived(match ? uiFor(match.game) : null);
 	// Organizers act with their key; one recognised by identity sends none and the server knows them.
 	const gameAct = $derived(makeAct(matchId, session.via === 'key' ? adminKey : null));
+	const gameUpload = $derived(makeUpload(matchId, session.via === 'key' ? adminKey : null, { organizer: true }));
 	const resultCount = $derived(match ? match.results.length + (match.module_results?.length ?? 0) : 0);
 </script>
 
@@ -211,7 +212,7 @@
 		{:else if shown === 'entries'}
 			<EntriesPanel {match} {catalog} {adminKey} onchange={adopt} />
 		{:else if shown === 'live' && feed}
-			<LiveView {feed} {match} {game} act={gameAct} showStatus={false} />
+			<LiveView {feed} {match} {game} act={gameAct} upload={gameUpload} showStatus={false} />
 		{:else if shown === 'results' && ui}
 			<ui.Results {match} download={downloadRecord} />
 		{:else if shown === 'replay'}

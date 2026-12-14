@@ -32,6 +32,7 @@ bun run harness index                      # rebuild runs/index.html
 | --- | --- |
 | `BOTSHOT_SERVER_BIN` | The server binary. Defaults to `target/release/botshot-server` in the repository |
 | `BOTSHOT_WEB_DIR` | The built web app. Defaults to `apps/web/build`; without it the video shows the server's status page |
+| `BOTSHOT_SI_PYTHON` | The Python Secret Ingredient's script teams train with (numpy and onnx, kept outside the repository) |
 | `BOTSHOT_LLM_URL`, `BOTSHOT_LLM_API_KEY` | An OpenAI-compatible endpoint for writing briefs. Without it every team uses its persona's canned text |
 | `HARNESS_WRITER_MODEL` | The model that writes briefs. `deepseek/deepseek-v4-flash` unless set |
 | `BOTSHOT_LLM_MODEL`, `BOTSHOT_LLM_MENU` | Passed to the started server with the two above, so it offers its `configured` model (or its menu) to the game |
@@ -219,10 +220,51 @@ and fee; a pause in round 2 holds the clock, steps, marks and pools and writes n
 heckler's and the organizer's deliberate mistakes get the errors they expect; the featured match
 follows the organizer and then auto; the ruling is on the record; it all takes under ten minutes;
 and a second match with the same seed and entries, no pause and no void, writes the same match,
-fill, step, knockout, action and end frames and the same standings).
+fill, step, knockout, action and end frames and the same standings; Pick-Off: cash sums to zero and positions net to zero in
+every check frame, and maker profits plus people's extracted sum to zero at the end; every crowd
+order, replayed against the book rebuilt from each step's quotes and earlier fills, met the best
+opposite price and filled at it; profits recompute from the fills and the final reference, bonuses
+from the fills by the counting rule, then scores and the board; no seat is ever a taker and no taker
+counts over the cap for a maker in a window; every tip draw recomputes from the opened salt, its
+pool and its size, and each tipped spectator heard before the jump; the schedule opens to its
+commitment and every jump matches it; the people's board recomputes from the final balances; the
+skewer and its uploaded twin trade within a third of each other; at least one pick-off of 10 lots
+and one swarm; one winner everywhere; every maker is the file entered, none dark and no call late;
+the over-cap and text uploads are refused; two pauses, one while a tip is out, hold the clock,
+step, scores and series and leave the tip's jump as many steps away; the heckler's and the
+organizer's mistakes get the errors they expect, with `funds` and `no_quote` named as not reachable
+live; the ruling is on the record; orders arriving with the last step are answered `closed` and
+each has a `po.orders` row; spectators who never traded are in no tip pool; and 99 % of crowd
+actions are answered within 250 ms; Secret Ingredient: every upload is published under its
+digest, its SHA-256, and every lock, taste and action frame names that file; the reveal's files,
+the validation slices, the service path and every pit tape hash to the commitment made before the
+reveal, and the opening to it; every tasting recomputes with the kit's `chef.py taste` on the
+opened slice to the credit, and every val is the mean of its tastes; each lock is the seat's
+latest passing upload before the buzzer; after the buzzer only a seat's own stop takes uploads, a
+stop's fills are all host flattens, no model is called in a stop, and what runs changes only where
+a stop ends; the exchange and crowd ledgers balance in every check frame and organizer document;
+the standings recompute from the results frame; one winner; the crowd pool replays (pro rata, or
+every stake back when nobody backed the winner), the odds on screen are the pool over each seat's
+stakes, and paid backers see their winnings; a pause in training holds the clock, the tasting
+clock and the upload gap and refuses an upload, and one in service runs no step and refuses a pit
+stop; Burnt Toast's, the pitter's, No Show's, the heckler's and the organizer's mistakes get the
+errors they expect, and the check failures `over_cap`, `not_a_model` and `slow` all appear; the
+dark seat ranks below every kitchen that made money; the match's archive is under 60 MB; and two
+`quick_test` matches with one seed, one paused twice, write the same upload, taste, lock, pit, fill
+and action frames and the same standings).
 
-`--model` means nothing to The Squeeze or to Stop Hunt in full, whose entries are models already:
-the run notes it and goes on.
+`--model` means nothing to The Squeeze, Pick-Off or Stop Hunt in full, whose entries are models
+already: the run notes it and goes on. Pick-Off's team files come from its training kit
+(`apps/harness/kit/pick_off/make_makers.py --fixtures apps/harness/fixtures/pick_off`), which writes
+the same bytes every time; its load run is `bun run harness pick_off --crowd 300 --no-video`.
+
+Secret Ingredient's script teams really train, with the kit in `kit/secret_ingredient/`: set
+`BOTSHOT_SI_PYTHON` to a Python with its requirements, kept outside the repository (the kit's
+README says how to make one; `python3` is tried without it, and the run stops at once if neither
+has numpy and onnx). `--model` means nothing to it either: no language model is called. The
+summary's `scenario` lists every seat's uploads, val at the buzzer, profit at the twist and at the
+end, the pitter against its twin that never stopped, the crowd's stakes and payouts, the slowest
+check and model call, and the archive's size.
 
 Burn Rate's `--model test` puts every tier on the test model; otherwise the scenario uses the menu
 ids `small`, `medium` and `large` when the server offers them. With a model configured, run it with

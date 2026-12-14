@@ -277,6 +277,10 @@ pub struct FileSlot {
     pub required: bool,
     /// What a browser's file picker offers: `.onnx`, `application/json`, ….
     pub accept: String,
+    /// True: a seat may also send this slot's file while a stage runs, as an `upload`
+    /// [`crate::Incoming`] the game answers, as often as the game allows.
+    #[serde(default)]
+    pub live: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

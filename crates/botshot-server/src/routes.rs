@@ -62,6 +62,7 @@ pub fn router(app: App) -> Router {
         .route("/api/samples/{name}", get(sample))
         .route("/api/matches/{id}/crowd", post(join_crowd))
         .route("/api/matches/{id}/act", post(act))
+        .route("/api/matches/{id}/uploads/{slot}", put(my_upload))
         .route("/api/matches/{id}/replay", get(public_replay))
         .route("/api/matches/{id}/media", get(media_list))
         .route("/api/matches/{id}/media/{name}", get(media_get))
@@ -90,6 +91,10 @@ pub fn router(app: App) -> Router {
         .route(
             "/api/admin/matches/{id}/seats/{seat}/entry/files/{slot}",
             put(seat_entry_file).delete(seat_entry_file_delete),
+        )
+        .route(
+            "/api/admin/matches/{id}/seats/{seat}/uploads/{slot}",
+            put(seat_upload),
         )
         .route("/api/admin/matches/{id}/actions", post(action))
         .route("/api/admin/matches/{id}/record", get(record))
@@ -530,6 +535,76 @@ async fn act(
     let actor = actor_for(&app, &slot, &headers)?;
     let response = app.hub().act(&slot, actor, request.action).await?;
     Ok(no_store(Json(response)))
+}
+
+/// A live slot's file, sent while a stage runs: checked against the slot before its body is
+/// read, stored by its digest, then answered by the game as an `upload` action.
+async fn live_upload(
+    app: &App,
+    slot: &Arc<Slot>,
+    actor: Actor,
+    seat_id: &str,
+    slot_name: &str,
+    filename: Option<&str>,
+    body: Body,
+) -> ApiResult<Response> {
+    let file_slot = app.hub().live_slot(slot, seat_id, slot_name)?;
+    let bytes = read_body(body, file_slot.max_bytes as usize).await?;
+    if bytes.is_empty() {
+        return Err(ApiErr::bad_request("The file is empty"));
+    }
+    let filename = clean_filename(filename.unwrap_or(""), slot_name);
+    let file = app
+        .hub()
+        .store_entry_file(slot, bytes.to_vec(), slot_name, &filename)
+        .await?;
+    let response = app.hub().upload(slot, actor, seat_id, file).await?;
+    Ok(no_store(Json(response)))
+}
+
+async fn my_upload(
+    State(app): State<App>,
+    Path((id, slot_name)): Path<(String, String)>,
+    Query(query): Query<FileQuery>,
+    player: Player,
+    body: Body,
+) -> ApiResult<Response> {
+    if player.slot.id != id {
+        return Err(ApiErr::unauthorized(
+            "The token is not valid for this match",
+        ));
+    }
+    let seat_id = player.seat_id.clone();
+    live_upload(
+        &app,
+        &player.slot,
+        Actor::Seat(seat_id.clone()),
+        &seat_id,
+        &slot_name,
+        query.filename.as_deref(),
+        body,
+    )
+    .await
+}
+
+async fn seat_upload(
+    State(app): State<App>,
+    _: Admin,
+    Path((id, seat, slot_name)): Path<(String, String, String)>,
+    Query(query): Query<FileQuery>,
+    body: Body,
+) -> ApiResult<Response> {
+    let slot = app.hub().slot(&id)?;
+    live_upload(
+        &app,
+        &slot,
+        Actor::Organizer,
+        &seat,
+        &slot_name,
+        query.filename.as_deref(),
+        body,
+    )
+    .await
 }
 
 // --- Replay and media -----------------------------------------------------------------------

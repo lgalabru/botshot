@@ -62,10 +62,12 @@ use tract_onnx::data_resolver::ModelDataResolver;
 use tract_onnx::pb::ModelProto;
 use tract_onnx::prelude::*;
 
+mod mlp;
 mod reader;
 mod sweep;
 mod vet;
 
+pub use mlp::{Dense, Shape, describe, write_mlp};
 pub use reader::{OnnxReader, load_reader, qualify_reader};
 use vet::Contract;
 

@@ -34,7 +34,9 @@ pub mod chat;
 pub mod commit;
 pub mod ledger;
 
-pub use ctx::{ActResult, Actor, Flow, Host, Incoming, Spectator, StageCtx, StageSetup};
+pub use ctx::{
+    ActResult, Actor, Flow, Host, Incoming, PublishedFile, Release, Spectator, StageCtx, StageSetup,
+};
 pub use doc::{DocEventDraft, DocWriter, Viewer, Visibility};
 pub use game::{
     EntryCheck, EntryDraft, Env, FileData, Game, Layout, Loader, Policy, PolicyError,
