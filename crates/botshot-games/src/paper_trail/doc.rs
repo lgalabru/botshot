@@ -389,7 +389,13 @@ impl Stage {
                 let tr = &self.traders[s.trader];
                 let (pooled, over_ms) = s.choice.as_ref().map_or((0.0, 0), |c| {
                     let cell = OUTCOMES * c.company + c.event;
-                    (round3(self.pooled[cell]), self.round.holds[cell].over_ms(self.now))
+                    // A broken story's cell stops ticking, so its hold would only grow.
+                    let over = if s.bust.is_some() {
+                        0
+                    } else {
+                        self.round.holds[cell].over_ms(self.now)
+                    };
+                    (round3(self.pooled[cell]), over)
                 });
                 json!({
                     "slot": s.slot, "trader": code_text(tr.code),

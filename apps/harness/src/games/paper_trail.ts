@@ -1265,7 +1265,8 @@ function paperTrailChecks(ctx: Ctx, final: MatchAdminView): CheckResult[] {
 		}
 		const hold = pauses.find((p) => p.kind === 'hold');
 		const calmNote = pauses[0]?.kind === 'busy' ? '; the first with cells over the line, as this room was never calm in round 1' : '';
-		const holdNote = calmNote + (hold?.held ? `; the second while slot ${hold.held.insiders_over.find((x) => x.over_ms > 0)?.slot} had been over the line ${hold.held.insiders_over.find((x) => x.over_ms > 0)?.over_ms} ms, which held` : '; no insider was over the line with its hold counting at a time the organizer could pause, so only the first pause ran');
+		const counting = hold?.held?.insiders_over.find((x) => x.over_ms > 0 && x.over_ms < holdMs);
+		const holdNote = calmNote + (hold?.held ? `; the second while slot ${counting?.slot} had been over the line ${counting?.over_ms} ms of its ${holdMs / 1000} s hold, which held` : '; no insider was over the line with its hold counting at a time the organizer could pause, so only the first pause ran');
 		out.push(check('pt_pause_holds', pauses.length >= 1 && bad.length === 0,
 			`${pauses.length} pauses of about 6.5 s: the show clock, the time to the reveal, the tape and every hold held, no game frame while paused, the clock ran on after${holdNote}`,
 			bad.slice(0, 3).join('; ') || 'no pause ran'));
