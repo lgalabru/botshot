@@ -65,7 +65,7 @@
 						{#each rows as { row, d } (row.seat_id)}
 							<tr class={{ me: row.seat_id === mySeatId, out: row.eliminated, win: row.rank === 1 }}>
 								<td class="num">{row.rank ?? '–'}</td>
-								<td class="who"><SeatAvatar seatId={row.seat_id} size={22} out={row.eliminated} /> <span>{name(row.seat_id)}</span></td>
+								<td><div class="who"><SeatAvatar seatId={row.seat_id} size={22} out={row.eliminated} /> <span>{name(row.seat_id)}</span></div></td>
 								{#each Array.from({ length: rounds }, (_, i) => i) as i (i)}
 									{@const v = d.round_scores[i] ?? 0}
 									<td class={['r', 'num', v > 0 ? 'up' : v < 0 ? 'down' : '']}>{scoreText(v)}</td>
@@ -103,7 +103,7 @@
 							{/each}
 						</tbody>
 					</table>
-					<p class="small num">Pot: {credits(summary.pot.forfeited)} forfeited, {credits(summary.pot.paid)} paid to the crowd. {summary.ledger_ok ? 'Every ledger check balanced.' : 'A ledger check failed.'}</p>
+					<p class="small num pot">Pot: {credits(summary.pot.forfeited)} forfeited, {credits(summary.pot.paid)} paid to the crowd. {summary.ledger_ok ? 'Every ledger check balanced.' : 'A ledger check failed.'}</p>
 				</section>
 				<section class="panel" aria-label="The crowd">
 					<h3>The crowd <span class="muted">by final cash</span></h3>
@@ -208,6 +208,9 @@
 	.r {
 		text-align: right;
 	}
+	.pot {
+		margin: 0.6rem 0 0;
+	}
 	.who {
 		display: flex;
 		align-items: center;
@@ -217,6 +220,7 @@
 	.who span {
 		overflow: hidden;
 		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
 	tr.win td {
 		background: color-mix(in srgb, var(--gold) 10%, transparent);
