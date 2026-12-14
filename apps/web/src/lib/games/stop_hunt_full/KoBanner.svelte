@@ -14,12 +14,14 @@
 
 <div class={['ko', { landed, fading }]} role="status" style:--c={seatColor(ko.by_seat)}>
 	<div class="word">KNOCKOUT</div>
+	<div class="who">
+		<SeatAvatar seatId={ko.seat_id} size={30} out={landed} />
+		<b>{seatName(ko.seat_id)}</b>
+	</div>
 	<div class="line">
-		<SeatAvatar seatId={ko.seat_id} size={26} out={landed} />
-		<b title={seatName(ko.seat_id)}>{seatName(ko.seat_id)}</b>
-		<span>{landed ? 'liquidated at' : 'pushed toward the stop'}</span>
+		{landed ? 'liquidated at' : 'pushed toward its stop'}
 		{#if landed}<b class="num">{price(ko.mark)}</b>{/if}
-		{#if ko.by_seat}<span>by</span><b class="by" title="{seatName(ko.by_seat)}'s Hunter">{seatName(ko.by_seat)}’s Hunter</b>{/if}
+		{#if ko.by_seat}by <b class="by">{seatName(ko.by_seat)}’s Hunter</b>{/if}
 	</div>
 	<div class="sub num">
 		{#if landed}Equity {credits(ko.equity)} under maintenance {credits(ko.maintenance)} · step {ko.step} · {stepClock}{:else}The last twenty steps, replayed{/if}
@@ -31,7 +33,7 @@
 		display: grid;
 		justify-items: center;
 		gap: 0.3rem;
-		width: min(52rem, 94%);
+		width: min(38rem, 94%);
 		padding: 0.7rem 1.4rem 0.9rem;
 		border-radius: 12px;
 		background: color-mix(in srgb, var(--surface) 92%, transparent);
@@ -60,26 +62,27 @@
 		transform: scale(1.12);
 		text-shadow: 0 0 24px color-mix(in srgb, var(--bad) 55%, transparent);
 	}
-	.line {
+	.who {
 		display: flex;
 		align-items: center;
-		gap: 0.45rem;
+		gap: 0.55rem;
 		max-width: 100%;
-		font-size: 1.1rem;
-		white-space: nowrap;
-		min-width: 0;
+		font-size: 1.5rem;
+		line-height: 1.15;
+		text-align: center;
+	}
+	.line {
+		max-width: 100%;
+		font-size: 1.05rem;
+		color: var(--text-2);
+		text-align: center;
+		text-wrap: balance;
 	}
 	.line b {
-		overflow: hidden;
-		text-overflow: ellipsis;
-		min-width: 0;
+		color: var(--text);
 	}
 	.line .by {
 		color: var(--c);
-	}
-	.line span {
-		color: var(--text-2);
-		flex: none;
 	}
 	.sub {
 		font-size: 0.85rem;

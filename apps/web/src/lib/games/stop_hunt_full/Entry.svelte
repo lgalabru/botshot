@@ -103,7 +103,7 @@
 							{:else if r.state === 'ok' && r.message}
 								<span class="tiny ok">Passed · {passText(r.message)}</span>
 							{:else if r.state === 'pending'}
-								<span class="tiny muted">Checking…</span>
+								<span class="tiny muted">{entry?.check.status === 'pending' ? 'Checking…' : 'Not checked: the check stopped before this slot.'}</span>
 							{/if}
 						</span>
 						<span class="state" aria-label={r.state}>{r.state === 'ok' ? '✓' : r.state === 'pending' ? '…' : '✕'}</span>

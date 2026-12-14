@@ -36,25 +36,105 @@
 	// between the two games that feed them, joined by lines, so it reads as a bracket at any size.
 	// In a narrow container the rounds stack instead, each a short list. Teams carry their seat
 	// colour and glyph; a decided game strikes its loser; a live one shows both health bars.
+	// `mirror` draws it as a broadcast does across a wide, short space: the top half of the draw
+	// from the left, the bottom half from the right, the final and the champion in the middle.
 	import SeatAvatar from './SeatAvatar.svelte';
 	import { seatColor } from './seats.ts';
 
 	let {
 		rounds,
 		champion = null,
-		dense = false
+		dense = false,
+		mirror = false
 	}: {
 		rounds: BracketRound[];
 		/** Shown in a last column once the final is decided. */
 		champion?: { seatId: string; name: string } | null;
 		/** Tighter rows, for sixteen teams in a small panel. */
 		dense?: boolean;
+		/** Two halves facing the final in the middle. */
+		mirror?: boolean;
 	} = $props();
 
 	const rows = $derived(Math.max(1, (rounds[0]?.games.length ?? 1) * 2));
+	const sides = $derived.by(() => {
+		if (!mirror || rounds.length < 2) return null;
+		const early = rounds.slice(0, -1);
+		const half = (r: BracketRound, top: boolean) => {
+			const n = Math.ceil(r.games.length / 2);
+			return { ...r, games: top ? r.games.slice(0, n) : r.games.slice(n) };
+		};
+		return {
+			left: early.map((r) => half(r, true)),
+			right: early.map((r) => half(r, false)).reverse(),
+			final: rounds[rounds.length - 1],
+			rows: Math.max(1, rounds[0].games.length)
+		};
+	});
 </script>
 
+{#snippet box(game: BracketGame)}
+<div class={['game', { live: game.live, featured: game.featured }]}>
+	{#each [game.a, game.b] as team, i (i)}
+		<div class={['team', { won: team.won === true, lost: team.won === false, bye: team.bye, tbd: !team.seatId && !team.bye, mine: team.mine }]} style:--c={seatColor(team.seatId)}>
+			<span class="seed num">{team.seed ?? ''}</span>
+			{#if team.seatId}
+				<SeatAvatar seatId={team.seatId} size={dense ? 14 : 18} out={team.won === false} />
+			{:else}
+				<span class="ph" aria-hidden="true"></span>
+			{/if}
+			<span class="name" title={team.name}>{team.bye ? 'bye' : team.seatId ? team.name : '—'}</span>
+			{#if team.health != null && game.live}
+				<span class="hb" aria-label="health {Math.round(team.health * 100)} %"><i style:width="{Math.max(0, Math.min(1, team.health)) * 100}%" class:low={team.health < 0.25} class:mid={team.health >= 0.25 && team.health <= 0.5}></i></span>
+			{:else if team.won === true && game.tag}
+				<span class="tag">{game.tag}</span>
+			{/if}
+		</div>
+	{/each}
+</div>
+{/snippet}
+
+{#snippet crown(c: { seatId: string; name: string })}
+	<div class="crown" style:--c={seatColor(c.seatId)}>
+		<SeatAvatar seatId={c.seatId} size={dense ? 22 : 30} ring />
+		<span class="name" title={c.name}>{c.name}</span>
+	</div>
+{/snippet}
+
+{#snippet column(round: BracketRound, r: number, rowCount: number, rev: boolean)}
+	<div class={['round', { current: round.current, rev }]} role="list" aria-label={round.label}>
+		<div class="rlabel">{round.label}</div>
+		<div class="games" style:--rows={rowCount}>
+			{#each round.games as game, k (game.key)}
+				{@const span = 2 ** (r + 1)}
+				<div class={['slot', { first: r === 0 }]} style:grid-row="{k * span + 1} / span {span}" role="listitem">
+					{@render box(game)}
+				</div>
+			{/each}
+		</div>
+	</div>
+{/snippet}
+
 <div class="bwrap">
+{#if sides}
+	<div class={['bracket', 'mirror', { dense }]} style:--side={sides.left.length}>
+		{#each sides.left as round, r (r)}
+			{@render column(round, r, sides.rows, false)}
+		{/each}
+		<div class={['round', 'final', { current: sides.final.current }]} role="list" aria-label={sides.final.label}>
+			<div class="rlabel">{sides.final.label}</div>
+			<div class="center">
+				{#each sides.final.games as game (game.key)}
+					<div class="slot" role="listitem">{@render box(game)}</div>
+				{/each}
+				{#if champion}{@render crown(champion)}{/if}
+			</div>
+		</div>
+		{#each sides.right as round, i (i)}
+			{@render column(round, sides.right.length - 1 - i, sides.rows, true)}
+		{/each}
+	</div>
+{:else}
 <div class={['bracket', { dense }]} style:--rows={rows} style:--cols={rounds.length + (champion ? 1 : 0)}>
 	{#each rounds as round, r (r)}
 		<div class={['round', { current: round.current }]} role="list" aria-label={round.label}>
@@ -63,24 +143,7 @@
 				{#each round.games as game, k (game.key)}
 					{@const span = 2 ** (r + 1)}
 					<div class={['slot', { first: r === 0 }]} style:grid-row="{k * span + 1} / span {span}" role="listitem">
-						<div class={['game', { live: game.live, featured: game.featured }]}>
-							{#each [game.a, game.b] as team, i (i)}
-								<div class={['team', { won: team.won === true, lost: team.won === false, bye: team.bye, tbd: !team.seatId && !team.bye, mine: team.mine }]} style:--c={seatColor(team.seatId)}>
-									<span class="seed num">{team.seed ?? ''}</span>
-									{#if team.seatId}
-										<SeatAvatar seatId={team.seatId} size={dense ? 14 : 18} out={team.won === false} />
-									{:else}
-										<span class="ph" aria-hidden="true"></span>
-									{/if}
-									<span class="name" title={team.name}>{team.bye ? 'bye' : team.seatId ? team.name : '—'}</span>
-									{#if team.health != null && game.live}
-										<span class="hb" aria-label="health {Math.round(team.health * 100)} %"><i style:width="{Math.max(0, Math.min(1, team.health)) * 100}%" class:low={team.health < 0.25} class:mid={team.health >= 0.25 && team.health <= 0.5}></i></span>
-									{:else if team.won === true && game.tag}
-										<span class="tag">{game.tag}</span>
-									{/if}
-								</div>
-							{/each}
-						</div>
+						{@render box(game)}
 					</div>
 				{/each}
 			</div>
@@ -91,15 +154,13 @@
 			<div class="rlabel">Champion</div>
 			<div class="games">
 				<div class="slot" style:grid-row="1 / span {rows}">
-					<div class="crown" style:--c={seatColor(champion.seatId)}>
-						<SeatAvatar seatId={champion.seatId} size={dense ? 22 : 30} ring />
-						<span class="name" title={champion.name}>{champion.name}</span>
-					</div>
+					{@render crown(champion)}
 				</div>
 			</div>
 		</div>
 	{/if}
 </div>
+{/if}
 </div>
 
 <style>
@@ -297,6 +358,55 @@
 		max-width: 100%;
 		font-size: 0.85rem;
 	}
+	/* Mirrored: the right half's columns face left, the final has a line on each side. */
+	.bracket.mirror {
+		grid-template-columns: repeat(var(--side), minmax(0, 1fr)) minmax(0, 1.1fr) repeat(var(--side), minmax(0, 1fr));
+	}
+	.mirror .rlabel {
+		text-align: center;
+	}
+	.mirror .round.rev .slot:not(.first)::before {
+		left: auto;
+		right: calc(var(--gap) * -0.5);
+		border: 1.5px solid var(--stage-line-strong, rgba(255, 255, 255, 0.16));
+		border-right: none;
+		border-radius: 4px 0 0 4px;
+	}
+	.mirror .round.rev .slot .game::after {
+		right: auto;
+		left: calc(var(--gap) * -0.5);
+	}
+	.mirror .round.final .slot .game::after,
+	.mirror .round.final .slot .game::before {
+		content: '';
+		display: block;
+		position: absolute;
+		top: 50%;
+		width: calc(var(--gap) * 0.5);
+		border-top: 1.5px solid var(--stage-line-strong, rgba(255, 255, 255, 0.16));
+	}
+	.mirror .round.final .slot .game::after {
+		right: calc(var(--gap) * -0.5);
+		left: auto;
+	}
+	.mirror .round.final .slot .game::before {
+		left: calc(var(--gap) * -0.5);
+	}
+	.mirror .center {
+		display: grid;
+		align-content: center;
+		gap: 0.6rem;
+		min-height: 0;
+	}
+	.mirror .center .slot {
+		display: block;
+	}
+	.mirror .center .slot::before {
+		display: none;
+	}
+	.mirror .round.rev .slot .game::after {
+		display: block;
+	}
 	@media (prefers-reduced-motion: reduce) {
 		.hb i {
 			transition: none;
@@ -304,7 +414,8 @@
 	}
 	/* Narrow: each round is a list under the last, without the joining lines. */
 	@container bracket (max-width: 520px) {
-		.bracket {
+		.bracket,
+		.bracket.mirror {
 			grid-template-columns: minmax(0, 1fr);
 			height: auto;
 		}
@@ -319,6 +430,7 @@
 			grid-row: auto !important;
 		}
 		.slot::before,
+		.game::before,
 		.game::after {
 			display: none !important;
 		}

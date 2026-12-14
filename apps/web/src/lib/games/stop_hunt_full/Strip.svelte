@@ -1,6 +1,7 @@
 <script lang="ts">
-	// Every other match of the round as a mini bar: both Traders' health, who won and how. A
-	// knockout flashes the card for a few seconds, so a switch of the featured match makes sense.
+	// Every other match of the round, one line each: both Traders' health bars, then who won and
+	// how. A knockout flashes its line for a few seconds, so a switch of the featured match to it
+	// makes sense.
 	import SeatAvatar from '../../show/SeatAvatar.svelte';
 	import type { Corner, MatchView } from './types.ts';
 	import { BY_SHORT, flashing, healthTone } from './view.ts';
@@ -13,69 +14,111 @@
 	};
 </script>
 
-<div class="strip" style:--n={Math.max(1, matches.length)} aria-label="The other matches">
-	{#each matches as m (m.match)}
-		<div class={['card', { flash: flashing(m, now) && !over, done: m.status === 'over' }]}>
-			<span class="no num">{m.match}</span>
-			{#each ['a', 'b'] as const as c (c)}
-				{@const s = m.seats[c]}
-				{@const hp = health(m, c)}
-				{@const won = m.winner != null && s?.seat_id === m.winner}
-				{@const lost = m.winner != null && !won}
-				<div class={['side', c, { won, lost }]}>
-					{#if s}<SeatAvatar seatId={s.seat_id} size={16} out={lost} />{/if}
-					<span class="nm" title={s?.name ?? 'bye'}>{s?.name ?? 'bye'}</span>
-					{#if m.status === 'over'}
-						<span class="out num">{won ? (m.by ? BY_SHORT[m.by] : '✓') : m.markets?.[c]?.trader.knocked_out ? 'KO' : ''}</span>
-					{:else}
-						<span class="out num">{Math.round(hp * 100)}</span>
-					{/if}
-					<span class={['hb', healthTone(hp, lost && m.by === 'knockout')]}><i style:width="{hp * 100}%"></i></span>
-				</div>
-			{/each}
-		</div>
-	{/each}
-</div>
+<section class={['strip', { roomy: matches.length <= 4 }]} aria-label="The other matches">
+	<h3>Other matches</h3>
+	<ol style:--n={Math.max(1, matches.length)}>
+		{#each matches as m (m.match)}
+			{@const fl = flashing(m, now) && !over}
+			<li class={['card', { flash: fl, done: m.status === 'over', bye: !m.markets }]}>
+				<span class="no num">{m.match}</span>
+				{#each ['a', 'b'] as const as c (c)}
+					{@const s = m.seats[c]}
+					{@const hp = health(m, c)}
+					{@const won = m.winner != null && s?.seat_id === m.winner}
+					{@const lost = m.winner != null && !won}
+					<div class={['side', c, { won, lost }]}>
+						{#if s}<SeatAvatar seatId={s.seat_id} size={16} out={lost} />{:else}<span></span>{/if}
+						<span class="nm" title={s?.name ?? 'bye'}>{s?.name ?? 'bye'}</span>
+						{#if m.status === 'over'}
+							<span class="out num">{won ? `✓ ${m.by ? BY_SHORT[m.by] : ''}` : '✕'}</span>
+						{:else}
+							<span class="out num">{m.markets ? Math.round(hp * 100) : ''}</span>
+						{/if}
+						{#if m.markets}<span class={['hb', healthTone(hp, lost && !!m.markets[c].trader.knocked_out)]}><i style:width="{hp * 100}%"></i></span>{/if}
+					</div>
+				{/each}
+				{#if fl}<span class="kotag">KO</span>{/if}
+			</li>
+		{/each}
+	</ol>
+</section>
 
 <style>
 	.strip {
 		display: grid;
-		grid-template-columns: repeat(var(--n), minmax(0, 1fr));
-		gap: 0.5rem;
-		min-width: 0;
-	}
-	.card {
-		position: relative;
-		display: grid;
-		grid-template-columns: 1.2rem minmax(0, 1fr);
-		grid-template-rows: auto auto;
-		column-gap: 0.4rem;
-		row-gap: 0.3rem;
-		align-items: center;
-		padding: 0.4rem 0.55rem;
+		grid-template-rows: auto minmax(0, 1fr);
+		gap: 0.35rem;
+		padding: 0.55rem 0.65rem;
 		border-radius: var(--radius);
 		background: var(--stage-panel);
 		border: 1px solid var(--stage-line);
 		min-width: 0;
+		min-height: 0;
+	}
+	h3 {
+		margin: 0;
+		font-size: 0.75rem;
+		font-weight: 900;
+		letter-spacing: 0.14em;
+		text-transform: uppercase;
+	}
+	ol {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+		display: grid;
+		grid-template-rows: repeat(var(--n), minmax(0, 3.1rem));
+		align-content: start;
+		gap: 0.3rem;
+		min-height: 0;
+	}
+	.card {
+		position: relative;
+		display: grid;
+		grid-template-columns: 1.1rem minmax(0, 1fr) minmax(0, 1fr);
+		column-gap: 0.5rem;
+		align-items: center;
+		padding: 0.3rem 0.5rem;
+		border-radius: 6px;
+		background: var(--surface-2);
+		border: 1px solid var(--stage-line);
+		min-width: 0;
+		min-height: 0;
+	}
+	.card.bye {
+		opacity: 0.7;
+	}
+	/* A few matches: one team a line, so long names show whole. */
+	.roomy ol {
+		grid-template-rows: repeat(var(--n), minmax(0, 4.4rem));
+	}
+	.roomy .card {
+		grid-template-columns: 1.1rem minmax(0, 1fr);
+		row-gap: 0.3rem;
+	}
+	.roomy .side.b {
+		grid-column: 2;
+	}
+	.roomy .no {
+		grid-row: 1 / span 2;
 	}
 	.no {
-		grid-row: 1 / span 2;
-		font-size: 0.85rem;
+		font-size: 0.8rem;
 		font-weight: 900;
 		color: var(--text-3);
 		text-align: center;
 	}
 	.side {
 		display: grid;
-		grid-template-columns: auto minmax(0, 1fr) 1.9rem;
-		grid-template-rows: auto 0.28rem;
-		column-gap: 0.35rem;
-		row-gap: 0.12rem;
+		grid-template-columns: auto minmax(0, 1fr) 2.6rem;
+		grid-template-rows: auto 0.3rem;
+		column-gap: 0.3rem;
+		row-gap: 0.18rem;
 		align-items: center;
 		min-width: 0;
 	}
 	.nm {
-		font-size: 0.8rem;
+		font-size: 0.78rem;
 		font-weight: 700;
 		white-space: nowrap;
 		overflow: hidden;
@@ -99,7 +142,7 @@
 	}
 	.hb {
 		grid-column: 1 / -1;
-		height: 0.28rem;
+		height: 0.3rem;
 		border-radius: 99px;
 		background: var(--surface-3);
 		overflow: hidden;
@@ -121,36 +164,30 @@
 		animation: flash 0.5s ease-in-out 6 alternate;
 		border-color: var(--bad);
 	}
-	.flash::after {
-		content: 'KO';
+	.kotag {
 		position: absolute;
 		right: 0.4rem;
-		top: -0.55rem;
+		top: -0.45rem;
 		padding: 0 0.35rem;
 		border-radius: 4px;
 		background: var(--bad);
 		color: #fff;
-		font-size: 0.65rem;
+		font-size: 0.62rem;
 		font-weight: 900;
 		letter-spacing: 0.1em;
 	}
 	@keyframes flash {
 		to {
-			background: color-mix(in srgb, var(--bad) 30%, var(--stage-panel));
+			background: color-mix(in srgb, var(--bad) 30%, var(--surface-2));
 		}
 	}
 	@media (prefers-reduced-motion: reduce) {
 		.flash {
 			animation: none;
-			background: color-mix(in srgb, var(--bad) 22%, var(--stage-panel));
+			background: color-mix(in srgb, var(--bad) 22%, var(--surface-2));
 		}
 		.hb i {
 			transition: none;
-		}
-	}
-	@container hunt (max-width: 760px) {
-		.strip {
-			grid-template-columns: minmax(0, 1fr);
 		}
 	}
 </style>

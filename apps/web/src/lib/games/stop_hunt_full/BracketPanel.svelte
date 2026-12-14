@@ -3,18 +3,19 @@
 	// health bars on its games and the match on screen outlined.
 	import Bracket, { type BracketRound } from '../../show/Bracket.svelte';
 	import type { HuntPublic } from './types.ts';
-	import { BY_SHORT, bracketView, champion, shortRoundName } from './view.ts';
+	import { BY_SHORT, bracketView, champion, roundName, shortRoundName } from './view.ts';
 
 	let {
 		pub,
 		seatName,
 		mySeatId = null,
-		title = true
-	}: { pub: HuntPublic; seatName: (id: string | null) => string; mySeatId?: string | null; title?: boolean } = $props();
+		title = true,
+		mirror = false
+	}: { pub: HuntPublic; seatName: (id: string | null) => string; mySeatId?: string | null; title?: boolean; mirror?: boolean } = $props();
 
 	const rounds = $derived.by((): BracketRound[] =>
 		bracketView(pub).map((games, i) => ({
-			label: games.length > 1 || i < pub.rounds - 1 ? shortRoundName(i + 1, pub.rounds) : 'Final',
+			label: mirror ? roundName(i + 1, pub.rounds) : games.length > 1 || i < pub.rounds - 1 ? shortRoundName(i + 1, pub.rounds) : 'Final',
 			current: i + 1 === pub.round && pub.clock.phase !== 'over',
 			games: games.map((g) => ({
 				key: `${g.round}-${g.match}`,
@@ -33,7 +34,7 @@
 <section class="panel" aria-label="The bracket">
 	{#if title}<h3>Bracket <span class="muted">{pub.bracket.size} slots · {pub.rounds} rounds</span></h3>{/if}
 	<div class="b">
-		<Bracket {rounds} champion={champ ? { seatId: champ, name: seatName(champ) } : null} {dense} />
+		<Bracket {rounds} champion={champ ? { seatId: champ, name: seatName(champ) } : null} {dense} {mirror} />
 	</div>
 </section>
 

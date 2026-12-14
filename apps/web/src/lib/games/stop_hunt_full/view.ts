@@ -618,9 +618,45 @@ export interface MarketTrace {
 export function marketTrace(points: StepPoint[], allFills: Fill[], corner: Corner): MarketTrace {
 	return {
 		points: points.map((p) => ({ step: p.step, mark: p.mark[corner], stop: p.stop[corner], health: p.health[corner] })),
-		hunterFills: allFills.filter((f) => f.market === corner && f.who === 'hunter'),
-		traderFills: allFills.filter((f) => f.market === corner && f.who === 'trader' && f.step > 0)
+		hunterFills: mergeFills(allFills.filter((f) => f.market === corner && f.who === 'hunter')),
+		traderFills: mergeFills(allFills.filter((f) => f.market === corner && f.who === 'trader' && f.step > 0))
 	};
+}
+
+/** One mark per step and side: an order that takes several levels fills many times in a step, and
+ *  drawn one by one they pile into a smear. Size is summed, price weighted by size. */
+export function mergeFills(fs: Fill[]): Fill[] {
+	const out: Fill[] = [];
+	const at = new Map<string, number>();
+	for (const f of fs) {
+		const key = `${f.step}:${f.side}`;
+		const i = at.get(key);
+		if (i == null) {
+			at.set(key, out.length);
+			out.push({ ...f });
+			continue;
+		}
+		const g = out[i];
+		const size = g.size + f.size;
+		g.price = size > 0 ? (g.price * g.size + f.price * f.size) / size : f.price;
+		g.size = size;
+	}
+	return out;
+}
+
+/** The steps a market chart shows: from the start while the bout is young, then a window that
+ *  rolls with the price, so the latest fight keeps its detail. A little room is left ahead. */
+export function chartWindow(step: number, boutSteps: number, span = 240): { from: number; to: number } {
+	const total = Math.max(1, boutSteps);
+	const room = Math.max(4, Math.round(span * 0.06));
+	const to = Math.min(total, Math.max(step + room, Math.min(total, Math.round(span * 0.5))));
+	return { from: Math.max(0, to - span), to: Math.max(to, 1) };
+}
+
+/** Whether a stop belongs on the price scale: one far from the mark (a nearly flat position has
+ *  its stop at 20 or 900) would squash the price into a line, so it is drawn at the edge instead. */
+export function stopNear(stop: number | null, mark: number, within = 0.15): boolean {
+	return stop != null && mark > 0 && Math.abs(stop - mark) / mark <= within;
 }
 
 /** Where a knockout replay is: the step it has reached, a little ahead of the hold's end so the
@@ -638,6 +674,18 @@ export function healthAtStep(trace: MarketTrace, step: number): number {
 		h = p.health;
 	}
 	return h;
+}
+
+/** The distance to the stop a trace shows at a step, for a replay: the side is read from which
+ *  way the stop lies, since the series carries no position. */
+export function gapAtStep(trace: MarketTrace, step: number): StopGap | null {
+	let at: MarketTrace['points'][number] | null = null;
+	for (const p of trace.points) {
+		if (p.step > step) break;
+		at = p;
+	}
+	if (!at || at.stop == null) return null;
+	return stopGap(at.mark, at.stop, at.stop < at.mark ? 1 : -1);
 }
 
 /** The Hunter's notional in a window of steps, from the fills: how hard the last push was. */
@@ -716,14 +764,20 @@ export interface BellMoment {
 	progress: number;
 }
 
+/** How long the bell holds: half the result phase at most, so the round's results get the rest. */
+export function bellHold(resultMs: number): number {
+	return Math.max(2000, Math.min(HOLD.bell, resultMs / 2));
+}
+
 /** The bell of match m, while it holds: a match decided at the end of the bout, not by a knockout. */
-export function bellAt(m: MatchView | null, points: StepPoint[], now: number): BellMoment | null {
+
+export function bellAt(m: MatchView | null, points: StepPoint[], now: number, hold: number = HOLD.bell): BellMoment | null {
 	if (!m || m.status !== 'over' || !m.markets || m.ended_step == null) return null;
 	if (m.by !== 'equity' && m.by !== 'tiebreak') return null;
 	const at = timeOfStep(points, m.ended_step) ?? points.at(-1)?.t ?? null;
 	if (at == null) return null;
 	const age = now - at;
-	if (age < 0 || age >= HOLD.bell) return null;
+	if (age < 0 || age >= hold) return null;
 	return {
 		kind: 'bell',
 		match: m.match,
@@ -732,7 +786,7 @@ export function bellAt(m: MatchView | null, points: StepPoint[], now: number): B
 		by: m.by,
 		equity: { a: m.markets.a.trader.equity, b: m.markets.b.trader.equity },
 		e0: m.markets.a.trader.e0,
-		progress: Math.min(1, age / HOLD.bell)
+		progress: Math.min(1, age / hold)
 	};
 }
 
@@ -781,10 +835,10 @@ export function roundEndedAt(pub: HuntPublic, series: Record<string, Json[]>): n
 }
 
 /** Whether the round's results take the featured area: after the last bell has had its moment. */
-export function showResults(pub: HuntPublic, endedAt: number | null, now: number): boolean {
+export function showResults(pub: HuntPublic, endedAt: number | null, now: number, hold: number = HOLD.bell): boolean {
 	if (pub.clock.phase === 'over') return true;
 	if (pub.clock.phase !== 'result') return false;
-	return endedAt == null || now - endedAt >= HOLD.bell;
+	return endedAt == null || now - endedAt >= hold;
 }
 
 /** The champion, once the final is decided. */
@@ -818,7 +872,10 @@ export interface BracketMatch {
 	featured: boolean;
 }
 
-/** Every round's matches, later slots filled from their feeders' winners as soon as they are known. */
+/** Every round's matches, later slots filled from their feeders' winners as soon as they are known.
+ *  A later round's top slot is always its first feeder's team: the game fills a slot with the
+ *  first winner it learns of and seeds the match's corners by rank, so neither says where a team
+ *  came from. */
 export function bracketView(pub: HuntPublic): BracketMatch[][] {
 	const b = pub.bracket;
 	const seedOf = (id: string | null) => (id ? b.seeds.indexOf(id) + 1 || null : null);
@@ -827,24 +884,34 @@ export function bracketView(pub: HuntPublic): BracketMatch[][] {
 		const prev = out[ri - 1];
 		out.push(
 			r.matches.map((s, k) => {
-				const fromA = prev?.[2 * k];
-				const fromB = prev?.[2 * k + 1];
-				const a = s.a ?? (fromA ? winnerOf(fromA) : null);
-				const bb = s.b ?? (fromB ? winnerOf(fromB) : null);
+				const known = [s.a, s.b].filter((x): x is string => x != null);
+				const from = (feeder: BracketMatch | undefined, fallback: string | null) => {
+					if (!feeder) return fallback;
+					const teams = [feeder.a.seat_id, feeder.b.seat_id];
+					return known.find((id) => teams.includes(id)) ?? winnerOf(feeder);
+				};
+				const a = from(prev?.[2 * k], s.a);
+				const bb = from(prev?.[2 * k + 1], s.b);
 				const current = r.round === pub.round;
 				const live = current ? pub.matches.find((m) => m.match === s.match) : undefined;
-				const cell = (id: string | null, c: Corner): BracketCell => ({
+				const healthOf = (id: string | null): number | null => {
+					if (!id || !live || live.status === 'waiting' || !live.markets) return null;
+					const c: Corner = live.seats.a?.seat_id === id ? 'a' : 'b';
+					const t = live.markets[c].trader;
+					return t.knocked_out ? 0 : t.health;
+				};
+				const cell = (id: string | null): BracketCell => ({
 					seat_id: id,
 					seed: seedOf(id),
 					won: s.winner ? id != null && s.winner === id : null,
-					health: live && live.status !== 'waiting' && live.markets ? (live.markets[c].trader.knocked_out ? 0 : live.markets[c].trader.health) : null,
+					health: healthOf(id),
 					bye: ri === 0 && id == null
 				});
 				return {
 					round: r.round,
 					match: s.match,
-					a: cell(a, 'a'),
-					b: cell(bb, 'b'),
+					a: cell(a),
+					b: cell(bb),
 					by: s.by,
 					live: live?.status === 'live',
 					current,
@@ -891,6 +958,15 @@ export function poolOf(pub: HuntPublic, m: MatchView | null): PoolView | null {
 		return { seat_id: id, stake, share: p.pool > 0 ? stake / p.pool : 0, odds: stake > 0 ? p.pool / stake : null };
 	};
 	return { match: m.match, open: p.open, closesInMs: p.closes_in_ms, pool: p.pool, a: side('a'), b: side('b') };
+}
+
+/** How a match's pool was settled, from its `picks_paid` event: the game's own sentence. */
+export function payoutText(events: DocEvent[], match: number): string | null {
+	for (let i = events.length - 1; i >= 0; i--) {
+		const e = events[i];
+		if (e.kind === 'picks_paid' && num(obj(e.data).match) === match) return e.text;
+	}
+	return null;
 }
 
 /** What a stake would pay if its corner wins, with the stake itself in the pool. */
@@ -1107,14 +1183,14 @@ const FAIL = /^(over_cap|not_a_model|slow|invalid|missing_trader|missing_hunter|
 
 export function slotRows(spec: EntrySpec, entry: ModuleEntry | null): SlotRow[] {
 	const lines = checkLines(entry?.house_id ? null : entry?.check.detail);
-	const pending = entry?.check.status === 'pending';
 	return spec.files.map((f) => {
 		const file = entry?.files.find((x) => x.slot === f.slot) ?? null;
 		const line = lines.get(f.slot) ?? '';
 		let state: SlotState;
 		if (FAIL.test(line)) state = file ? 'failed' : 'missing';
 		else if (!file) state = 'missing';
-		else if (pending && !line) state = 'pending';
+		// A failed check can stop before it reaches a slot: no line is not a pass.
+		else if (!line && entry && entry.check.status !== 'passed') state = 'pending';
 		else state = 'ok';
 		return {
 			slot: f.slot,

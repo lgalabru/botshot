@@ -12,16 +12,27 @@
 		crowd,
 		seatName,
 		over,
+		settled = null,
 		leaders = 3
-	}: { pool: PoolView | null; crowd: CrowdView; seatName: (id: string | null) => string; over: boolean; leaders?: number } = $props();
+	}: {
+		pool: PoolView | null;
+		crowd: CrowdView;
+		seatName: (id: string | null) => string;
+		over: boolean;
+		/** The game's sentence for how this match's pool was paid, once it is. */
+		settled?: string | null;
+		leaders?: number;
+	} = $props();
 </script>
 
 <section class="panel" aria-label="The crowd's picks">
 	<h3>
 		Picks
-		{#if pool}<span class="muted">match {pool.match} · {chips(pool.pool)} in the pool</span>{/if}
+		{#if pool}<span class="muted">match {pool.match} · {pool.pool > 0 || !settled ? `${chips(pool.pool)} in the pool` : 'settled'}</span>{/if}
 	</h3>
-	{#if pool}
+	{#if pool && settled && pool.pool === 0}
+		<p class="paid">{settled}</p>
+	{:else if pool}
 		<div class="split" aria-hidden="true">
 			<i style:flex-grow={Math.max(0.0001, pool.a.stake)} style:background={seatColor(pool.a.seat_id)}></i>
 			<i style:flex-grow={Math.max(0.0001, pool.b.stake)} style:background={seatColor(pool.b.seat_id)}></i>
@@ -35,7 +46,9 @@
 			</div>
 		{/each}
 		<div class="foot">
-			{#if over}
+			{#if settled}
+				{settled}
+			{:else if over}
 				Picks are settled.
 			{:else if pool.open}
 				Open{pool.closesInMs != null ? ` · close in ${countdownText(pool.closesInMs)}` : ''} · {crowd.bettors} picking
@@ -124,6 +137,11 @@
 	.od {
 		font-weight: 900;
 		color: var(--warn);
+	}
+	.paid {
+		margin: 0;
+		font-size: 0.85rem;
+		color: var(--text-2);
 	}
 	.foot {
 		margin: 0;

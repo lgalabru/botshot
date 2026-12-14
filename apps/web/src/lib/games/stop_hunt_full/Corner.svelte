@@ -7,7 +7,7 @@
 	import { seatColor } from '../../show/seats.ts';
 	import HuntChart from './HuntChart.svelte';
 	import type { CornerTag, CornerView, KnockoutMoment, MarketTrace } from './view.ts';
-	import { SPENT_WORDS, credits, healthAtStep, pct, positionText, price, replayStep, wholeCredits } from './view.ts';
+	import { SPENT_WORDS, critical, gapAtStep, healthAtStep, healthTone, pct, positionText, price, replayStep, wholeCredits } from './view.ts';
 
 	let {
 		v,
@@ -41,11 +41,17 @@
 		const at = replayStep(ko);
 		return at >= ko.step ? 0 : healthAtStep(trace, at);
 	});
+	// The replay's own distance to the stop, step by step, while it runs.
+	const replayGap = $derived(ko ? gapAtStep(trace, replayStep(ko)) : null);
+	const gap = $derived(ko ? replayGap : v.gap);
+	// During the replay the bar's colour follows the health it shows, not the knockout's.
+	const tone = $derived(ko ? healthTone(shownHealth) : v.tone);
+	const crit = $derived(ko ? critical(shownHealth) : v.critical);
 	const lossMax = $derived(h ? h.loss_cap * 1.25 : 1);
 	const resultWord = $derived(v.result === 'won' ? 'Winner' : v.result === 'ko' ? 'Knocked out' : v.result === 'lost' ? 'Lost' : null);
 </script>
 
-<section class={['corner', side, v.tone, { crit: v.critical, compact, done: over, ko: v.result === 'ko' }]} style:--c={seatColor(v.seat?.seat_id)} aria-label="{name}'s corner">
+<section class={['corner', side, tone, { crit, compact, done: over, ko: v.result === 'ko' }]} style:--c={seatColor(v.seat?.seat_id)} aria-label="{name}'s corner">
 	<header>
 		{#if v.seat}<SeatAvatar seatId={v.seat.seat_id} size={compact ? 30 : 40} out={v.result === 'ko' || v.result === 'lost'} ring={v.result === 'won'} />{/if}
 		<div class="who">
@@ -60,6 +66,22 @@
 	</div>
 
 	<dl class="stats">
+		<div class="tension">
+			{#if v.result === 'ko' && t?.knocked_out && (!ko || ko.progress >= 0.72)}
+				<dt>Liquidated</dt>
+				<dd class="num gv ko">{price(t.knocked_out.mark)}</dd>
+			{:else if gap}
+				<dt>To the stop</dt>
+				<dd class="num gv">{gap.pct.toFixed(2)}<small>%</small></dd>
+				<dd class="gs num">stop {price(gap.stop)} {gap.toward === 'down' ? '▼' : '▲'}</dd>
+			{:else if t && t.position === 0}
+				<dt>No stop</dt>
+				<dd class="gs flat">flat</dd>
+			{:else}
+				<dt>No stop</dt>
+				<dd class="gs flat">too small to stop out</dd>
+			{/if}
+		</div>
 		<div><dt>Position</dt><dd class="num">{t ? positionText(t.position) : '—'}</dd></div>
 		<div><dt>Equity</dt><dd class="num">{t ? wholeCredits(t.equity) : '—'}</dd></div>
 		<div><dt>Bleed</dt><dd class="num bleed">{t && t.bleed_paid > 0 ? `−${wholeCredits(t.bleed_paid)}` : '0'}</dd></div>
@@ -87,20 +109,6 @@
 
 	<div class="chartbox">
 		<HuntChart {trace} {boutSteps} {step} fair={v.market?.fair ?? null} gap={v.gap} traderSeat={v.seat?.seat_id ?? null} {replay} {over} {compact} />
-		<div class="gapread" aria-live="off">
-			{#if v.gap}
-				<span class="gk">To the stop</span>
-				<span class="gv num">{v.gap.pct.toFixed(2)}<small>%</small></span>
-				<span class="gs num">{price(v.market?.mark)} → {price(v.gap.stop)} {v.gap.toward === 'down' ? '▼' : '▲'}</span>
-			{:else if v.result === 'ko' && t?.knocked_out}
-				<span class="gk">Liquidated</span>
-				<span class="gv num ko">{price(t.knocked_out.mark)}</span>
-				<span class="gs num">step {t.knocked_out.step} · equity {credits(t.knocked_out.equity)}</span>
-			{:else if t && t.position === 0}
-				<span class="gk">Flat</span>
-				<span class="gs">No stop: nothing to hunt, but it pays the bleed</span>
-			{/if}
-		</div>
 		{#if tag}
 			{#key tag.id}
 				<div class={['tagline', tag.kind]}><b>{tag.title}</b><span>{tag.text}</span></div>
@@ -261,7 +269,7 @@
 	}
 	.stats {
 		display: grid;
-		grid-template-columns: repeat(3, minmax(0, 1fr));
+		grid-template-columns: minmax(0, 1.25fr) repeat(3, minmax(0, 1fr));
 		gap: 0.5rem;
 		margin: 0;
 	}
@@ -382,28 +390,12 @@
 		border-radius: 6px;
 		background: color-mix(in srgb, var(--stage-bg) 55%, transparent);
 	}
-	.gapread {
-		position: absolute;
-		left: 0.6rem;
-		top: 0.4rem;
-		display: grid;
-		gap: 0;
-		padding: 0.3rem 0.55rem;
-		border-radius: 6px;
-		background: color-mix(in srgb, var(--stage-bg) 78%, transparent);
-		pointer-events: none;
-	}
-	.right .gapread {
-		left: auto;
-		right: 3.6rem;
-		text-align: right;
-	}
-	.gk {
-		font-size: 0.62rem;
-		font-weight: 900;
-		letter-spacing: 0.12em;
-		text-transform: uppercase;
+	.tension dt {
 		color: var(--bad);
+		white-space: nowrap;
+	}
+	.right .tension {
+		order: 4;
 	}
 	.gv {
 		font-size: 1.75rem;
@@ -422,6 +414,13 @@
 	.gv.ko {
 		color: var(--bad);
 	}
+	dd.flat {
+		font-size: 0.85rem;
+		font-weight: 700;
+		color: var(--text-2);
+		white-space: normal;
+		line-height: 1.2;
+	}
 	.gs {
 		font-size: 0.72rem;
 		color: var(--text-2);
@@ -436,7 +435,8 @@
 		display: flex;
 		gap: 0.5rem;
 		align-items: baseline;
-		max-width: calc(100% - 1.5rem);
+		width: max-content;
+		max-width: calc(100% - 5rem);
 		padding: 0.35rem 0.75rem;
 		border-radius: 6px;
 		background: var(--surface);
@@ -453,9 +453,11 @@
 	}
 	.tagline span {
 		min-width: 0;
-		white-space: nowrap;
+		display: -webkit-box;
+		-webkit-line-clamp: 2;
+		line-clamp: 2;
+		-webkit-box-orient: vertical;
 		overflow: hidden;
-		text-overflow: ellipsis;
 	}
 	.tagline.push b,
 	.tagline.danger b {
