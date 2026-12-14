@@ -84,7 +84,7 @@
 					>
 						{#if share >= 0.07 || s.hit > 0}<SeatAvatar seatId={s.seat_id} size={14} />{/if}
 						{#if share >= 0.34}<span class="sn">{shortName(seatName(s.seat_id), 10)}</span>{/if}
-						{#if share >= 0.1}<span class="ss num">{s.size}</span>{/if}
+						{#if share >= 0.17}<span class="ss num">{s.size}</span>{/if}
 						{#if s.hit > 0 && !over}<span class="zap num">⚡{s.hit}</span>{/if}
 					</span>
 				{/each}

@@ -411,6 +411,25 @@
 	.dense .score b {
 		font-size: 1.05rem;
 	}
+	/* Ten makers or more: one line of quote and no per-minute change, so rows stay apart. */
+	.dense .w,
+	.dense .sz,
+	.dense .score small {
+		display: none;
+	}
+	.dense ol {
+		gap: 3px;
+	}
+	.dense .nm {
+		line-height: 1.1;
+	}
+	.dense .hitmark {
+		padding: 0 0.4rem;
+		line-height: 1;
+	}
+	.dense .hitmark small {
+		font-size: 0.6rem;
+	}
 	.dense .rank {
 		font-size: 0.9rem;
 	}

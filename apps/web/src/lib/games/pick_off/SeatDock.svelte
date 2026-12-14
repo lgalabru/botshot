@@ -73,7 +73,7 @@
 				<span>rank <b>{seat.rank}</b></span>
 				<span>score <b class={seat.score >= 0 ? 'up' : 'down'}>{signedCredits(seat.score)}</b></span>
 				<span>profit {signedCredits(seat.profit)} · bonus {credits(seat.bonus)}</span>
-				<span>inventory {seat.inventory} of ±{settings.max_inventory} · picked off {seat.picked_off.lots} lots, −{credits(seat.picked_off.loss)}</span>
+				<span>inventory {seat.inventory} of ±{settings.max_inventory} · {seat.picked_off.lots > 0 ? `picked off ${seat.picked_off.lots} lots, −${credits(seat.picked_off.loss)}` : 'never picked off'}</span>
 			</div>
 		{/if}
 	</header>
@@ -86,7 +86,7 @@
 				<span class="a">ask {seat?.ask ? `${px(seat.ask.price)} ×${seat.ask.size}` : seat?.full === 'ask' ? 'FULL' : '—'}</span>
 			</p>
 			<p class="small num">
-				{mine.quote.d_bid} ticks under ref, {mine.quote.d_ask} over · sizes {mine.quote.bid_size} / {mine.quote.ask_size}{mine.quote.clamped ? ' · moved so it does not cross another maker' : ''}
+				{mine.quote.d_bid} tick{Math.abs(mine.quote.d_bid) === 1 ? '' : 's'} under ref, {mine.quote.d_ask} over · sizes {mine.quote.bid_size} / {mine.quote.ask_size}{mine.quote.clamped ? ' · moved so it does not cross another maker' : ''}
 			</p>
 			<h4>Last call</h4>
 			{#if mine.last}
@@ -187,7 +187,7 @@
 		font-size: 0.8rem;
 	}
 	.act {
-		grid-template-columns: repeat(4, minmax(0, 1fr));
+		grid-template-columns: repeat(2, minmax(0, 1fr));
 	}
 	.obs {
 		grid-template-columns: repeat(2, minmax(0, 1fr));
