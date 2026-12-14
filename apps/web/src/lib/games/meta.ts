@@ -20,6 +20,9 @@ export interface GameMeta {
 	accent: string;
 	/** Inner markup of a 24×24 stroked SVG. Static, written here. */
 	glyph: string;
+	/** A first version kept so its recorded matches still open and replay; a later version of
+	 *  the same format under another id takes its place on the slate. */
+	retired?: boolean;
 }
 
 export const GAMES: readonly GameMeta[] = [
@@ -98,6 +101,18 @@ export const GAMES: readonly GameMeta[] = [
 		family: 'shared',
 		engine: 'arena',
 		accent: '#4fb3a0',
+		glyph: '<path d="M6 3h9l4 4v14H6z"/><path d="M9 10h7M9 13h7M9 16h4"/>',
+		retired: true
+	},
+	{
+		id: 'fine_print_shared',
+		number: 7,
+		name: 'Fine Print',
+		tagline: 'The whole entry is a 1 KB prompt, public once posted, rewritten between heats.',
+		brings: 'Teams bring a prompt; the crowd writes one seat’s lines',
+		family: 'shared',
+		engine: 'module',
+		accent: '#4fb3a0',
 		glyph: '<path d="M6 3h9l4 4v14H6z"/><path d="M9 10h7M9 13h7M9 16h4"/>'
 	},
 	{
@@ -170,8 +185,8 @@ export const GAMES: readonly GameMeta[] = [
 
 const BY_ID = new Map(GAMES.map((g) => [g.id, g]));
 
-/** The twelve formats, in Games.md order: the sandbox is left out. */
-export const SLATE: readonly GameMeta[] = GAMES.filter((g) => g.family !== 'dev');
+/** The twelve formats, in Games.md order: the sandbox and retired versions are left out. */
+export const SLATE: readonly GameMeta[] = GAMES.filter((g) => g.family !== 'dev' && !g.retired);
 
 export function gameMeta(id: string): GameMeta | null {
 	return BY_ID.get(id as GameId) ?? null;

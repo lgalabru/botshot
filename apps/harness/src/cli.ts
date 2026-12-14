@@ -1,5 +1,5 @@
 // bun run harness <game_id> [--preset demo] [--model <id>] [--seats N] [--crowd N] [--no-video]
-//                           [--pov seat|admin] [--seed N] [--server <url>] [--keep]
+//                           [--pov seat|admin] [--phone] [--seed N] [--server <url>] [--keep]
 // bun run harness list
 // bun run harness index
 
@@ -11,7 +11,7 @@ import type { RunOptions } from './scenario.ts';
 
 const USAGE = `usage:
   bun run harness <game_id> [--preset demo] [--model <id>] [--seats N] [--crowd N] [--no-video]
-                            [--pov seat|admin] [--seed N] [--server <url>] [--keep]
+                            [--pov seat|admin] [--phone] [--seed N] [--server <url>] [--keep]
   bun run harness list      the games with a scenario
   bun run harness index     rebuild runs/index.html`;
 
@@ -26,7 +26,7 @@ function parse(argv: string[]): { positional: string[]; flags: Map<string, strin
 		}
 		const [key, inline] = arg.slice(2).split('=', 2) as [string, string | undefined];
 		if (inline !== undefined) flags.set(key, inline);
-		else if (['no-video', 'keep', 'help'].includes(key)) flags.set(key, true);
+		else if (['no-video', 'phone', 'keep', 'help'].includes(key)) flags.set(key, true);
 		else {
 			const value = argv[++i];
 			if (value === undefined) throw new Error(`--${key} needs a value`);
@@ -63,7 +63,7 @@ async function main(): Promise<number> {
 		console.error(`no scenario for ${command}; known: ${Object.keys(SCENARIOS).join(', ')}`);
 		return 2;
 	}
-	const known = new Set(['preset', 'model', 'seats', 'crowd', 'no-video', 'pov', 'seed', 'server', 'keep']);
+	const known = new Set(['preset', 'model', 'seats', 'crowd', 'no-video', 'pov', 'phone', 'seed', 'server', 'keep']);
 	for (const key of flags.keys()) if (!known.has(key)) throw new Error(`unknown option --${key}`);
 	const pov = flags.get('pov');
 	if (pov !== undefined && pov !== 'seat' && pov !== 'admin') throw new Error('--pov is seat or admin');
@@ -75,6 +75,7 @@ async function main(): Promise<number> {
 		crowd: int(flags.get('crowd'), 'crowd'),
 		video: !flags.has('no-video'),
 		pov: (pov as 'seat' | 'admin' | undefined) ?? null,
+		phone: flags.has('phone'),
 		seed: int(flags.get('seed'), 'seed') ?? Math.floor(Math.random() * 1e9),
 		writerModel: process.env.HARNESS_WRITER_MODEL || DEFAULT_WRITER_MODEL
 	};

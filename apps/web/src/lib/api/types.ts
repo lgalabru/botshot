@@ -24,6 +24,7 @@ export type GameId =
 	| 'secret_ingredient'
 	| 'paper_trail'
 	| 'fine_print'
+	| 'fine_print_shared'
 	| 'the_desk'
 	| 'burn_rate'
 	| 'earnings_call'
@@ -40,6 +41,7 @@ export const GAME_IDS: readonly GameId[] = [
 	'secret_ingredient',
 	'paper_trail',
 	'fine_print',
+	'fine_print_shared',
 	'the_desk',
 	'burn_rate',
 	'earnings_call',
@@ -155,6 +157,9 @@ export interface GameInfo {
 	crowd: CrowdSpec | null;
 	/** Built-in entries an organizer can seat. */
 	house: HouseOption[];
+	/** A version kept so its recorded matches still open and replay, no longer offered when a
+	 *  match is created: a later version under another id replaces it. Missing means false. */
+	retired?: boolean;
 }
 
 /** `prompt` and `model` are the arena games'. */
@@ -162,7 +167,15 @@ export type EntryKind = 'prompt' | 'model' | 'module' | 'none';
 
 /** What a module game's entry is made of (docs/platform.md, section 3). */
 export interface EntrySpec {
-	text: { label: string; help: string; max_bytes: number; placeholder: string } | null;
+	text: {
+		label: string;
+		help: string;
+		max_bytes: number;
+		placeholder: string;
+		/** The fixed text the game wraps around every entry (what every seat's model reads before
+		 *  it), shown wherever an entry is written or read. Missing or null: the game shows none. */
+		house_text?: string | null;
+	} | null;
 	/** Knobs sent with the entry; the same field type as match settings. */
 	options: SettingField[];
 	files: FileSlot[];
