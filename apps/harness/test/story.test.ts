@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { storyOf } from '../src/story.ts';
+import { storyOf } from '../../web/src/lib/runs/story.ts';
 import type { RunSummary } from '../src/summary.ts';
 
 function run(game: string, names: string[], points: number[], extra: Partial<RunSummary> = {}): RunSummary {

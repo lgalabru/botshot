@@ -1,6 +1,6 @@
-// What each game is, in a few sentences, for the gallery's section headings. The rules
-// themselves are in docs/games/; this is only enough for someone opening the gallery cold to
-// know what they are about to watch.
+// What each game is, in a few sentences, for the section headings of the Recorded runs page and
+// the harness's gallery. The rules themselves are in docs/games/; this is only enough for
+// someone opening the page cold to know what they are about to watch.
 
 export interface GameAbout {
 	title: string;

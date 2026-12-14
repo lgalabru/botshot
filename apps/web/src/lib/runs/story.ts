@@ -1,9 +1,18 @@
-// What happened in a run, in a few sentences, for the gallery. Everything here is read from
-// summary.json alone: the standings, each stage's rows and summary, and the notes the game's
+// What happened in a run, in a few sentences: for the Recorded runs page and the harness's own
+// gallery (apps/harness/src/gallery.ts). Everything here is read from the run's summary.json
+// alone (the harness stores it with the match's media): the standings, each stage's rows and summary, and the notes the game's
 // scenario left under `scenario`. A note that is missing or has another shape drops its
 // sentence; it never breaks the page.
 
-import type { RunSummary } from './summary.ts';
+/** The parts of a harness run summary (apps/harness/src/summary.ts) the stories read. Typed
+ *  loosely on purpose: a summary written by an older harness must still tell what it can. */
+export interface StorySource {
+	game: string;
+	seats?: unknown;
+	standings?: unknown;
+	stages?: unknown;
+	scenario?: unknown;
+}
 
 type Notes = Record<string, any>;
 
@@ -51,7 +60,7 @@ interface Stage {
 
 /** What a narrator works from. */
 interface Told {
-	run: RunSummary;
+	run: StorySource;
 	notes: Notes;
 	name: (seatId: unknown) => string;
 	/** Seats in final order, best first. */
@@ -63,7 +72,7 @@ interface Told {
 	seats: number;
 }
 
-function gather(run: RunSummary): Told {
+function gather(run: StorySource): Told {
 	const names = new Map(arr(run.seats).map((s) => [String(s?.seat_id), String(s?.name ?? s?.seat_id)]));
 	const name = (seatId: unknown) => names.get(String(seatId)) ?? String(seatId ?? '');
 	const all: Stage[] = arr(run.stages).map((raw) => {
@@ -214,7 +223,7 @@ function theDesk(t: Told): string[] {
 	const changes = arr(t.notes.stages).reduce((n, s) => n + arr(obj(s).changes).length, 0);
 	const taken = arr(obj(t.notes.console).stages).map(obj);
 	const where = taken
-		.map((c) => str(obj(t.run.stages[num(c.stage) ?? -1]).label))
+		.map((c) => str(obj(arr(t.run.stages)[num(c.stage) ?? -1]).label))
 		.filter((l): l is string => !!l)
 		.map((l) => (l === 'Final' ? 'the final' : l.charAt(0).toLowerCase() + l.slice(1)));
 	return [
@@ -405,7 +414,7 @@ const NARRATORS: Record<string, (t: Told) => string[]> = {
 };
 
 /** What happened in the run, as sentences. Empty when the run never got as far as standings. */
-export function storyOf(run: RunSummary): string[] {
+export function storyOf(run: StorySource): string[] {
 	let told: Told;
 	try {
 		told = gather(run);

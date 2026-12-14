@@ -1,19 +1,22 @@
 <script lang="ts">
-	// One recorded run: its poster, how it came out, how long it took, and the ways to watch it.
+	// One recorded run: its poster, how it came out, what happened in it, how long it took, and
+	// the ways to watch it. The story comes from the run's harness summary (stories.svelte.ts);
+	// a side match the harness played beside a run says what it checked instead.
 	import { mediaUrl } from '../api/client.ts';
 	import type { MatchSummary } from '../api/types.ts';
 	import Icon from '../components/Icon.svelte';
 	import { ago } from '../format.ts';
 	import { gameMeta } from '../games/meta.ts';
 	import { showClock } from '../show/format.ts';
-	import { posterOf, runSeconds, videoOf } from './runs.ts';
+	import { posterOf, runSeconds, sideNote, videoOf } from './runs.ts';
 
-	let { run, headline = null }: { run: MatchSummary; headline?: string | null } = $props();
+	let { run, headline = null, story = null }: { run: MatchSummary; headline?: string | null; story?: string[] | null } = $props();
 
 	const meta = $derived(gameMeta(run.game));
 	const poster = $derived(posterOf(run));
 	const video = $derived(videoOf(run));
 	const seconds = $derived(runSeconds(run));
+	const side = $derived(sideNote(run));
 </script>
 
 <article class="run" style:--game={meta?.accent ?? 'var(--accent)'}>
@@ -28,6 +31,11 @@
 	<div class="body">
 		<div class="name" title={run.name}>{run.name}</div>
 		<div class="headline">{headline ?? (run.phase === 'finished' ? 'Finished' : run.phase)}</div>
+		{#if story?.length}
+			<p class="story">{story.join(' ')}</p>
+		{:else if side}
+			<p class="story side">{side}</p>
+		{/if}
 		<div class="tiny muted">{run.seats} seats · {ago(run.created_at)}</div>
 		<div class="row actions">
 			{#if run.has_replay}
@@ -96,6 +104,16 @@
 	.headline {
 		font-size: 0.9rem;
 		color: var(--text-2);
+	}
+	.story {
+		margin: 0.35rem 0 0.15rem;
+		font-size: 0.86rem;
+		line-height: 1.45;
+		color: var(--text);
+	}
+	.story.side {
+		color: var(--text-2);
+		font-style: italic;
 	}
 	.actions {
 		margin-top: 0.45rem;
