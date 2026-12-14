@@ -181,6 +181,9 @@
 <style>
 	.results {
 		display: grid;
+		/* One column that may shrink: the wide table scrolls in its own box instead of stretching
+		   the page, the winner's card with it, past a phone's edge. */
+		grid-template-columns: minmax(0, 1fr);
 		gap: 1rem;
 		container: sires / inline-size;
 	}
@@ -369,6 +372,19 @@
 		}
 		.digest {
 			display: none;
+		}
+	}
+	/* A phone: the digest goes under the winner's words. */
+	@container sires (max-width: 560px) {
+		.hero {
+			grid-template-columns: auto minmax(0, 1fr);
+		}
+		.hero h2 {
+			font-size: 1.5rem;
+			overflow-wrap: break-word;
+		}
+		.digest {
+			grid-column: 1 / -1;
 		}
 	}
 </style>
