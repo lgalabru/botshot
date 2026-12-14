@@ -1,8 +1,8 @@
 {
-  "rows": 22787,
+  "rows": 23212,
   "sniper": {
-    "r2": 0.2127,
-    "forecast_std": 0.2857,
+    "r2": 0.1796,
+    "forecast_std": 0.233,
     "scale": 2.0
   },
   "traders": {
@@ -12,7 +12,7 @@
     },
     "defender": {
       "bytes": 2385,
-      "sha256": "82a05d78ebc0924cb60895cbb7aa7ec4906e83d6b261c172b07d49a3694c8e1f"
+      "sha256": "c15a3ee78d2e68733cc8b1c365410dfc8b52ee7095bb6616507c05960b47599d"
     },
     "flipper": {
       "bytes": 1420,
@@ -34,11 +34,11 @@
     },
     "grind": {
       "bytes": 2333,
-      "sha256": "7e55ff80c949bb7a583a739e0402daade6c2987dd76dbd6caa10f0dfa952fb76"
+      "sha256": "59f7c67def1a19dc042b4a850441ade090cf7f48061d0365cf8f7027a31d1c3a"
     },
     "sniper": {
       "bytes": 3373,
-      "sha256": "b86c2e72677fa91edc6a278305602ea12f9111b1c53892a791bf7cf232afee0c"
+      "sha256": "64f35e877a9b4e87892723f93d419b0297b5d9694c1d4f1f660bf52a79d94053"
     },
     "idle": {
       "bytes": 363,
@@ -49,11 +49,11 @@
     "upload_defender": {
       "trader": {
         "bytes": 2399,
-        "sha256": "a00b3d602f81395f71f3047dd703354d86ffe2045d441a9a328f0d40410ec232"
+        "sha256": "74a49fb226c041930c141c507342ca4e45df42bb445ad50dfa496f0cb1a3e8c2"
       },
       "hunter": {
         "bytes": 2350,
-        "sha256": "eaf6cdddc0481127b52af971b5537b15ecbf478bde9495cd84dbef0cd67aa957"
+        "sha256": "780dcaaf56d0c7836104fbbae9bd329a5b94994ee620dd24c7a9c8d463c202a8"
       }
     },
     "upload_rider": {
@@ -69,6 +69,6 @@
   },
   "qualify_hunter": {
     "bytes": 38400,
-    "sha256": "7b5d91e7732c8976fd4643f49dc3a277232e3bf3474f6ede28cc162aa62fa167"
+    "sha256": "65a74658dbc82e8a55a2cec2690485ab637745d4b080d84a0f11f31df5addeb5"
   }
 }

@@ -51,9 +51,9 @@ SNIPER_FEATURES = list(range(1, 23)) + [31]
 # key=value,...` overrides them for a trial; the checked-in models use these.
 TUNE = {
     # defender
-    "defender_margin": 0.46,  # the margin ratio past which it cuts (0.40 at the start)
+    "defender_margin": 0.44,  # the margin ratio past which it cuts (0.40 at the start)
     "defender_run": 2.5,  # steps in a row of a doubled spread past which it cuts
-    "defender_cut": 0.55,  # the share of its maximum it cuts to (0.8 is full size)
+    "defender_cut": 0.53,  # the share of its maximum it cuts to (0.8 is full size)
     "defender_hold": 160,  # calm steps it holds a cut before rebuilding
     "defender_margin_urgency": 0.1,  # how hard it cuts on its margin
     "defender_urgency": 0.2,  # how hard it cuts on the spread
@@ -68,7 +68,7 @@ TUNE = {
     "burst_gone": 2.0,  # percent the price must have come toward the stop first
     "burst_steps": 20,
     # grind
-    "grind_from": 3.0,  # percent the price must have come toward the stop before it pushes
+    "grind_from": 2.5,  # percent the price must have come toward the stop before it pushes
     "grind_size": 1.0,
     "grind_urgency": 1.0,
     "grind_steps": 20,
