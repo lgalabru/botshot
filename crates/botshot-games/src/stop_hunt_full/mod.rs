@@ -27,6 +27,7 @@ pub mod settings;
 mod stage;
 #[cfg(test)]
 mod tests;
+mod worker;
 
 use botshot_kit::{
     CrowdSpec, Engine, EntryCheck, EntryDraft, EntryKind, Env, Game, GameId, GameInfo, SeatBrief,

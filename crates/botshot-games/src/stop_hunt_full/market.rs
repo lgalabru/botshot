@@ -1025,6 +1025,13 @@ impl Market {
         }
     }
 
+    /// A Hunter the round stopped calling, for stalling or being late too often: spent at once.
+    pub fn bench_hunter(&mut self, step: u64) {
+        if self.hunter_live() {
+            self.spend_hunter(step, Spent::Fault);
+        }
+    }
+
     /// A Hunter call that gave no action: its order is cancelled, and fifty in a row spend it.
     pub fn hunter_fault(&mut self, step: u64) {
         let Some(h) = self.hunter.as_mut() else {

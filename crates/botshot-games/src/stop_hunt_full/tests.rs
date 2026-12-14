@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use botshot_exchange::{AccountId, Liquidation, Side};
 use botshot_kit::testing::{MatchRun, StageRun, TestMatch};
@@ -1631,6 +1631,153 @@ fn failing_calls_do_only_what_the_page_says() {
         .collect();
     assert_eq!(faults.len(), 2, "announced once per model");
     assert!(faults.iter().any(|e| e.text.contains("last one stands")));
+}
+
+/// A model that answers `answers` calls and then computes for an hour: a file whose call never
+/// ends, as far as a round can tell.
+struct Hangs {
+    answers: u32,
+}
+
+impl Policy for Hangs {
+    fn call(&mut self, _input: &[f32]) -> Result<Vec<f32>, PolicyError> {
+        if self.answers == 0 {
+            std::thread::sleep(Duration::from_secs(3600));
+        }
+        self.answers = self.answers.saturating_sub(1);
+        Ok(vec![0.8, 0.0])
+    }
+
+    fn reset(&mut self) {}
+}
+
+/// The real runner, except that in a round the flipper Trader hangs after five calls and the
+/// sniper Hunter is late on every call; and, when `in_check`, the flipper hangs in its check.
+struct Stalling {
+    runner: Arc<Runner>,
+    in_check: bool,
+}
+
+impl Loader for Stalling {
+    fn max_model_bytes(&self) -> u64 {
+        botshot_runner::MAX_MODEL_BYTES as u64
+    }
+
+    fn load(&self, bytes: &[u8], deadline: Duration) -> Result<Box<dyn Policy>, String> {
+        self.load_layout(bytes, &Layout::TRADER, deadline)
+    }
+
+    fn qualify(&self, bytes: &[u8], deadline: Duration) -> Result<String, String> {
+        self.qualify_layout(bytes, &Layout::TRADER, deadline)
+    }
+
+    fn load_layout(
+        &self,
+        bytes: &[u8],
+        layout: &Layout,
+        deadline: Duration,
+    ) -> Result<Box<dyn Policy>, String> {
+        let policy = self.runner.load_layout(bytes, layout, deadline)?;
+        if !self.runner.in_round(deadline) {
+            return Ok(policy);
+        }
+        if bytes == trader_file("flipper").as_slice() {
+            return Ok(Box::new(Hangs { answers: 5 }));
+        }
+        if bytes == hunter_file("sniper").as_slice() {
+            return Ok(Box::new(Late));
+        }
+        Ok(policy)
+    }
+
+    fn qualify_layout(
+        &self,
+        bytes: &[u8],
+        layout: &Layout,
+        deadline: Duration,
+    ) -> Result<String, String> {
+        if self.in_check && bytes == trader_file("flipper").as_slice() {
+            std::thread::sleep(Duration::from_secs(3600));
+        }
+        self.runner.qualify_layout(bytes, layout, deadline)
+    }
+}
+
+#[test]
+fn a_model_that_stalls_cannot_hold_up_a_round() {
+    let loader = Arc::new(Stalling {
+        runner: Runner::steady(),
+        in_check: false,
+    });
+    let started = Instant::now();
+    let run = TestMatch::new(StopHuntFull)
+        .preset("quick_test")
+        .seed(6)
+        .loader(loader)
+        .seat("Steady", upload("holder", "idle"))
+        .seat("Stalls", upload("flipper", "sniper"))
+        .run();
+    // Without the bench, each of 55 stalled calls would hold the round an hour.
+    assert!(
+        started.elapsed() < Duration::from_secs(120),
+        "{:?}",
+        started.elapsed()
+    );
+    assert_bracket(&run);
+    let stage = &run.stages[0];
+    let end = stage.records_of("hunt.match_end")[0].clone();
+    assert_eq!(end["step"], 60, "the match went on to the bell");
+    // The Hunter is benched after three late calls in a row, and spent on the spot.
+    assert_eq!(
+        end["hunters"]["b"]["spent"],
+        json!({"step": 3, "cause": "fault"})
+    );
+    let actions: Vec<&Value> = stage
+        .records_of("hunt.actions")
+        .into_iter()
+        .filter(|a| a["seat_id"] == "s2")
+        .collect();
+    let trader = actions.iter().find(|a| a["role"] == "trader").unwrap();
+    // Five answers, then one call the round stopped waiting for: never called again.
+    assert_eq!(trader["calls"], 6);
+    assert_eq!(trader["faults"]["late"], 1);
+    let hunter = actions.iter().find(|a| a["role"] == "hunter").unwrap();
+    assert_eq!(hunter["calls"], 3);
+    let benched: Vec<_> = stage
+        .events(&Viewer::Public)
+        .into_iter()
+        .filter(|e| e.kind == "model_fault" && e.data["benched"] == true)
+        .collect();
+    assert_eq!(benched.len(), 2, "{benched:?}");
+    assert!(benched.iter().any(|e| e.data["role"] == "trader"
+        && e.data["step"] == 6
+        && e.text.contains("its last action stands")));
+    assert!(
+        benched
+            .iter()
+            .any(|e| e.data["role"] == "hunter" && e.data["step"] == 3)
+    );
+}
+
+#[test]
+fn a_file_that_stalls_in_its_check_is_refused_as_slow() {
+    let loader: Arc<dyn Loader> = Arc::new(Stalling {
+        runner: Runner::steady(),
+        in_check: true,
+    });
+    let started = Instant::now();
+    let (status, detail) = check(&upload("flipper", "grind"), Some(loader));
+    assert_eq!(status, CheckStatus::Failed);
+    assert!(detail.contains("trader: slow:"), "{detail}");
+    assert!(
+        detail.contains("hunter: ") && !detail.contains("hunter: slow"),
+        "{detail}"
+    );
+    assert!(
+        started.elapsed() < Duration::from_secs(60),
+        "{:?}",
+        started.elapsed()
+    );
 }
 
 // ---- The crowd and the organizer ----------------------------------------------------------------
