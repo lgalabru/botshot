@@ -487,8 +487,13 @@ export function recentPulls(events: DocEvent[], now: number, withinMs = 10_000):
  *  listed as away. */
 export function bookView(pub: PoPublic, settings: PoSettings, now: number, pulls: Map<string, 'bid' | 'ask'> = new Map(), levels = 6): BookView {
 	const ref = pub.market.ref;
-	const shownAsks = pub.book.asks.slice(0, levels);
-	const shownBids = pub.book.bids.slice(0, levels);
+	// Well out: a quarter of the widest quote allowed, which jumps pass straight through. Those
+	// levels stay out of the ladder, so it never shows a gap of dozens of ticks; their makers are
+	// listed as away instead.
+	const far = Math.max(3, Math.round(settings.max_offset_ticks / 4));
+	const near = (l: Level) => Math.abs(tickOf(l.price) - tickOf(ref)) < far;
+	const shownAsks = pub.book.asks.filter(near).slice(0, levels);
+	const shownBids = pub.book.bids.filter(near).slice(0, levels);
 	const hits = freshHits(pub.tape, now);
 	const row = (s: 'bid' | 'ask', l: Level, i: number): BookRow => {
 		const h = hits.get(`${s}:${tickOf(l.price)}`);
@@ -510,8 +515,6 @@ export function bookView(pub: PoPublic, settings: PoSettings, now: number, pulls
 	const scale = Math.max(1, ...asks.map((r) => r.size), ...bids.map((r) => r.size));
 	const shownAsk = new Set(shownAsks.map((l) => tickOf(l.price)));
 	const shownBid = new Set(shownBids.map((l) => tickOf(l.price)));
-	// Well out: a quarter of the widest quote allowed, which jumps pass straight through.
-	const far = Math.max(3, Math.round(settings.max_offset_ticks / 4));
 	const away: BookView['away'] = { bid: [], ask: [] };
 	for (const s of pub.seats) {
 		if (s.status === 'out') continue;
@@ -521,8 +524,8 @@ export function bookView(pub: PoPublic, settings: PoSettings, now: number, pulls
 			let why: AwayChip['why'] | null = null;
 			if (s.full === sd) why = 'full';
 			else if (!q) why = 'none';
-			else if (pulls.get(s.seat_id) === sd) why = 'pulled';
-			else if ((ticks ?? 0) >= far || !(sd === 'ask' ? shownAsk : shownBid).has(tickOf(q.price))) why = 'far';
+			// A maker back in the ladder since its pull is not away.
+			else if (!(sd === 'ask' ? shownAsk : shownBid).has(tickOf(q.price))) why = pulls.get(s.seat_id) === sd ? 'pulled' : 'far';
 			if (why) away[sd].push({ seat_id: s.seat_id, why, price: q?.price ?? null, ticks });
 		}
 	}
@@ -667,8 +670,11 @@ export interface FlowBar {
 	bfSell: number;
 }
 
-/** The `flow` series summed into buckets of `bucketMs`, oldest first. */
-export function flowBars(series: Record<string, Json[]>, bucketMs: number): FlowBar[] {
+/** The `flow` series summed into buckets of `bucketMs`, oldest first. The game's series has so
+ *  far carried only backfill: people's orders arrive between steps and their count is reset
+ *  before the step is published. While its people columns are all zero, people's lots come from
+ *  the fills this page has seen (`seen`), which a late joiner lacks for the time before it came. */
+export function flowBars(series: Record<string, Json[]>, bucketMs: number, seen: Trade[] = []): FlowBar[] {
 	const out: FlowBar[] = [];
 	const size = Math.max(1, bucketMs);
 	let cur: FlowBar | null = null;
@@ -683,6 +689,15 @@ export function flowBars(series: Record<string, Json[]>, bucketMs: number): Flow
 		cur.sell += num(p[2]);
 		cur.bfBuy += num(p[3]);
 		cur.bfSell += num(p[4]);
+	}
+	if (out.some((b) => b.buy > 0 || b.sell > 0)) return out;
+	const at = new Map(out.map((b) => [b.t, b]));
+	for (const t of seen) {
+		if (t.taker !== 'crowd') continue;
+		const b = at.get(Math.floor(t.at_ms / size) * size);
+		if (!b) continue;
+		if (t.side === 'buy') b.buy += t.size;
+		else b.sell += t.size;
 	}
 	return out;
 }

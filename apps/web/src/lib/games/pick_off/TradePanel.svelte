@@ -325,15 +325,24 @@
 		filter: grayscale(0.9) brightness(0.6);
 		cursor: not-allowed;
 	}
-	/* The cooldown ring drains around the edge. */
+	/* The cooldown ring drains around the edge: a border drawn by masking out the middle, so it
+	   never covers the label. */
 	.trade.cool::before {
 		content: '';
 		position: absolute;
-		inset: -3px;
-		border-radius: 14px;
-		background: conic-gradient(var(--text) var(--ring), transparent 0);
-		z-index: -1;
-		filter: none;
+		inset: -5px;
+		padding: 3px;
+		border-radius: 16px;
+		background: conic-gradient(#fff var(--ring), rgba(255, 255, 255, 0.12) 0);
+		-webkit-mask:
+			linear-gradient(#000 0 0) content-box,
+			linear-gradient(#000 0 0);
+		mask:
+			linear-gradient(#000 0 0) content-box,
+			linear-gradient(#000 0 0);
+		-webkit-mask-composite: xor;
+		mask-composite: exclude;
+		pointer-events: none;
 	}
 	.verb {
 		font-family: var(--display);

@@ -42,11 +42,13 @@
 		<span class={['since', 'num', top.sinceStartPct >= 0 ? 'up' : 'down']}>{signedPct(top.sinceStartPct)} <small>since the open</small></span>
 	</div>
 
-	<div class="clock">
-		{#if top.endsInMs != null}
-			<Countdown ms={top.endsInMs} total={top.spanMs} label={top.phase === 'warmup' ? 'opens' : 'left'} running={ticking} {rate} size={64} urgentBelow={top.phase === 'trading' ? 10_000 : 0} />
-		{/if}
-	</div>
+	{#if !over}
+		<div class="clock">
+			{#if top.endsInMs != null}
+				<Countdown ms={top.endsInMs} total={top.spanMs} label={top.phase === 'warmup' ? 'opens' : 'left'} running={ticking} {rate} size={64} urgentBelow={top.phase === 'trading' ? 10_000 : 0} />
+			{/if}
+		</div>
+	{/if}
 
 	{#if over}
 		<div class="final">
@@ -71,7 +73,7 @@
 		<div class="calm">
 			{#if top.phase === 'warmup'}
 				<span class="label">Warm-up</span>
-				<span class="line">The makers quote and the backfill trades. The crowd and the tips come when trading opens.</span>
+				<span class="line">Makers quote and backfill trades. The crowd and the tips join at the open.</span>
 			{:else if jump}
 				<span class="label">Last jump · {showClock(Math.max(0, now - jump.at_ms))} ago</span>
 				<span class="line num">
@@ -334,8 +336,18 @@
 		.px {
 			font-size: 1.7rem;
 		}
+		.ref {
+			grid-template-columns: auto;
+		}
+		.since {
+			font-size: 0.75rem;
+		}
 		.since small {
 			display: none;
+		}
+		.line {
+			white-space: normal;
+			line-height: 1.25;
 		}
 		.tip,
 		.calm,

@@ -30,7 +30,7 @@
 	<div class="head">
 		<span>#</span>
 		<span>Maker</span>
-		<span class="r">Quote · width</span>
+		<span class="r">Quote<span class="wl"> · width</span></span>
 		<span class="c">Inventory</span>
 		<span class="r">Profit</span>
 		<span class="r">Bonus</span>
@@ -47,7 +47,7 @@
 						<small>
 							{#if r.state !== 'steady'}<span class="state">{STATE_WORD[r.state]}</span>{/if}
 							{#if r.seat.dark}<span class="state darkw">dark</span>{/if}
-							<span class="meta">{size(r)}{#if r.seat.picked_off.loss > 0} · picked off {r.seat.picked_off.lots} lots, −{credits(r.seat.picked_off.loss)}{/if}</span>
+							<span class="meta">{size(r)}{#if r.seat.picked_off.loss > 0 && !r.hit} · −{credits(r.seat.picked_off.loss)} at jumps{/if}</span>
 						</small>
 					</span>
 				</span>
@@ -69,7 +69,7 @@
 					{#if r.delta != null && !over}<small class={['num', r.delta >= 0 ? 'pos' : 'neg']}>{r.delta >= 0 ? '▲' : '▼'} {credits(Math.abs(r.delta))} /min</small>{/if}
 				</span>
 				{#if r.hit && !over}
-					<span class={['hitmark', 'num', { small: !r.hit.big }]} aria-label="Picked off at the jump">−{credits(r.hit.loss)} <small>{r.hit.lots} lots picked off</small></span>
+					<span class={['hitmark', 'num', { small: !r.hit.big }]} aria-label="Picked off at the jump"><b>−{credits(r.hit.loss)}</b><small>{r.hit.lots} lots picked off</small></span>
 				{/if}
 			</li>
 		{/each}
@@ -314,32 +314,40 @@
 	.hit .state {
 		color: #ff9a92;
 	}
+	/* A stamp over the profit and bonus columns, which the loss has just changed. */
 	.hitmark {
 		position: absolute;
-		right: 7.4rem;
+		right: 7.9rem;
 		top: 50%;
-		transform: translateY(-50%) rotate(-3deg);
+		display: grid;
+		justify-items: center;
+		min-width: 10.4rem;
 		padding: 0.15rem 0.5rem;
 		border-radius: 5px;
 		background: var(--down);
 		color: #fff;
-		font-family: var(--display);
-		font-size: 1.15rem;
-		font-weight: 900;
+		line-height: 1.1;
+		transform: translateY(-50%) rotate(-2deg);
 		box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
 		white-space: nowrap;
 		pointer-events: none;
 	}
+	.hitmark b {
+		font-family: var(--display);
+		font-size: 1.2rem;
+		font-weight: 900;
+	}
+	.hitmark small {
+		font-size: 0.66rem;
+		font-weight: 750;
+	}
 	.hitmark.small {
-		font-size: 0.85rem;
-		background: color-mix(in srgb, var(--down) 70%, var(--stage-bg));
+		background: color-mix(in srgb, var(--down) 55%, var(--stage-bg));
 		transform: translateY(-50%);
 		box-shadow: none;
 	}
-	.hitmark small {
-		font-family: var(--font);
-		font-size: 0.7rem;
-		font-weight: 750;
+	.hitmark.small b {
+		font-size: 0.95rem;
 	}
 	.winner {
 		background: color-mix(in srgb, var(--gold) 18%, var(--stage-bg));
@@ -373,8 +381,8 @@
 	.dense .rank {
 		font-size: 0.9rem;
 	}
-	.dense .hitmark {
-		font-size: 0.95rem;
+	.dense .hitmark b {
+		font-size: 1rem;
 	}
 	@keyframes shake {
 		10%,
@@ -417,16 +425,21 @@
 		.inv {
 			grid-template-columns: 1fr;
 		}
+		.hitmark {
+			right: 7.1rem;
+			min-width: 5.2rem;
+		}
 	}
 	@container po (max-width: 600px) {
 		.makers {
-			--cols: 1.2rem minmax(0, 1fr) 6.4rem 5rem;
+			--cols: 1.2rem minmax(0, 1fr) 6.2rem 6rem;
 			padding: 0.4rem;
 		}
 		.inv,
 		.money,
 		.head span:nth-child(4),
 		.head span:nth-child(5),
+		.wl,
 		.w {
 			display: none;
 		}
@@ -443,6 +456,9 @@
 		}
 		.hitmark {
 			right: 5.4rem;
+			min-width: 0;
+		}
+		.hitmark b {
 			font-size: 0.9rem;
 		}
 		.hitmark small {

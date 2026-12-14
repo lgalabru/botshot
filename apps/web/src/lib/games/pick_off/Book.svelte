@@ -54,7 +54,7 @@
 {#snippet away(sd: 'bid' | 'ask')}
 	{@const chips = book.away[sd]}
 	<div class={['away', sd]}>
-		<span class="aw">{sd === 'ask' ? 'not on the asks' : 'not on the bids'}</span>
+		<span class="aw">{sd === 'ask' ? 'asks away' : 'bids away'}</span>
 		{#each chips.slice(0, 5) as c (c.seat_id)}
 			<span class={['chip', c.why]} style:--c={seatColor(c.seat_id)} title="{seatName(c.seat_id)}: {chipText(c)}">
 				<SeatAvatar seatId={c.seat_id} size={13} />
@@ -62,7 +62,7 @@
 				<span class="cw num">{chipText(c)}</span>
 			</span>
 		{:else}
-			<span class="none">every maker is near the reference</span>
+			<span class="none">every maker is in the ladder</span>
 		{/each}
 		{#if chips.length > 5}<span class="more num">+{chips.length - 5}</span>{/if}
 	</div>
@@ -98,6 +98,7 @@
 <style>
 	.book {
 		display: grid;
+		grid-template-columns: minmax(0, 1fr);
 		grid-template-rows: auto minmax(0, 1fr);
 		gap: 0.3rem;
 		padding: 0.5rem 0.6rem 0.55rem;
@@ -113,6 +114,13 @@
 		justify-content: space-between;
 		align-items: baseline;
 		gap: 0.5rem;
+		min-width: 0;
+	}
+	/* In a narrow column the legend gives way before the title does. */
+	.legend {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
 	}
 	h3 {
 		margin: 0;

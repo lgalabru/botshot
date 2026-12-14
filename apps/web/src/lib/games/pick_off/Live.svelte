@@ -61,7 +61,6 @@
 	const tips = $derived(tipWindows(doc.events, pub.tip, now));
 	const span = $derived(Math.max(now, points.at(-1)?.t ?? 0) - (points[0]?.t ?? 0));
 	const bucketMs = $derived(bucketFor(span, settings.step_ms));
-	const bars = $derived(flowBars(doc.series, bucketMs));
 	const lines = $derived(scoreLines(doc.series, pub.seats.map((s) => s.seat_id)));
 	const tape = $derived(tapeLines(pub.tape, now, 30));
 	const result = $derived(finalResult(match.module_results));
@@ -83,6 +82,7 @@
 			seen = mergeTape(base, fills);
 		});
 	});
+	const bars = $derived(flowBars(doc.series, bucketMs, seen));
 
 	const controls = $derived(!replay && !broadcast && match.phase === 'running');
 	const me = $derived(viewer.seat_id ? (pub.seats.find((s) => s.seat_id === viewer.seat_id) ?? null) : null);

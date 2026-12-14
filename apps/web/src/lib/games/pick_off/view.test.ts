@@ -129,11 +129,15 @@ describe('the top bar', () => {
 describe('the book', () => {
 	const book = bookView(pub, settings, NOW, recentPulls(events, NOW));
 
-	test('asks farthest first, bids best first, six a side', () => {
-		expect(book.asks.length).toBeLessThanOrEqual(6);
-		expect(book.asks.at(-1)?.price).toBe(25.79);
+	test('asks farthest first, bids best first, only levels near the reference', () => {
+		// Ten ticks (a quarter of the widest quote) is the ladder's reach: 25.91 and up are away.
+		expect(book.asks.map((r) => r.price)).toEqual([25.84, 25.83, 25.79]);
 		expect(book.asks.at(-1)?.best).toBe(true);
-		expect(book.bids[0].best).toBe(true);
+		// The step after this jump, every bid was still clamped far under the reference: the
+		// ladder has none and lists every bidder as away.
+		expect(book.bids).toEqual([]);
+		expect(book.away.bid.filter((c) => c.why === 'far').length).toBe(7);
+		expect(book.away.ask.map((c) => c.price)).toContain(25.91);
 		for (let i = 1; i < book.asks.length; i++) expect(book.asks[i - 1].price).toBeGreaterThan(book.asks[i].price);
 		for (let i = 1; i < book.bids.length; i++) expect(book.bids[i - 1].price).toBeGreaterThan(book.bids[i].price);
 	});
@@ -239,6 +243,15 @@ describe('the charts', () => {
 			{ t: 0, buy: 3, sell: 0, bfBuy: 2, bfSell: 1 },
 			{ t: 1000, buy: 1, sell: 6, bfBuy: 0, bfSell: 0 }
 		]);
+		// A series without people's lots takes them from the fills the page has seen.
+		const bare = { flow: [[0, 0, 0, 2, 1], [1000, 0, 0, 0, 3]] };
+		const seen = [
+			{ id: 1, at_ms: 1200, seat_id: 's1', side: 'buy' as const, price: 25.01, size: 4, taker: 'crowd' as const, name: 'ana' },
+			{ id: 2, at_ms: 1300, seat_id: 's1', side: 'sell' as const, price: 25.0, size: 2, taker: 'backfill' as const, name: null }
+		];
+		expect(flowBars(bare, 1000, seen)[1]).toEqual({ t: 1000, buy: 4, sell: 0, bfBuy: 0, bfSell: 3 });
+		// A series that has them is not double counted.
+		expect(flowBars(series, 1000, seen)[1].buy).toBe(1);
 		// About ninety bars, in whole steps.
 		expect(bucketFor(480_000, 500)).toBe(5500);
 		expect(bucketFor(10_000, 500)).toBe(500);

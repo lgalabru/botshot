@@ -89,8 +89,9 @@
 	.join input {
 		width: 14rem;
 	}
+	/* On a phone the summary takes its own line instead of a column one word wide. */
 	.in span.small {
-		flex: 1;
+		flex: 1 1 14rem;
 	}
 	.problem {
 		color: var(--bad);

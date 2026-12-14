@@ -71,7 +71,7 @@
 	}
 	li {
 		display: grid;
-		grid-template-columns: 2.3rem minmax(0, 1fr) 2.3rem 1.2rem 3.1rem 1rem;
+		grid-template-columns: 2.3rem minmax(0, 1fr) 2.75rem 1.2rem 3.1rem 1rem;
 		align-items: center;
 		gap: 0.3rem;
 		padding: 0.08rem 0.25rem;

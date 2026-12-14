@@ -19,7 +19,8 @@
 	);
 	$effect(() => assignSeats(match.seats.map((s) => s.id)));
 	const winner = $derived(rows.find((r) => r.row.rank === 1) ?? null);
-	const scale = $derived(Math.max(1, ...rows.map((r) => Math.max(Math.abs(r.d.profit), r.d.bonus, Math.abs(r.row.score)))));
+	// The score bars grow from a centre line, left for a loss, all on one scale.
+	const scale = $derived(Math.max(1, ...rows.map((r) => Math.abs(r.row.score))));
 	const people = $derived(summary?.crowd.people.slice(0, 12) ?? []);
 </script>
 
@@ -51,26 +52,26 @@
 			</div>
 			<ol>
 				{#each rows as { row, d } (row.seat_id)}
+					{@const faults = d.faults.late + d.faults.invalid + d.faults.failed}
 					<li class={{ me: row.seat_id === mySeatId, out: row.eliminated, win: row.rank === 1 }} style:--c={seatColor(row.seat_id)}>
 						<span class="rk num">{row.rank ?? '–'}</span>
 						<span class="who">
 							<SeatAvatar seatId={row.seat_id} size={26} out={row.eliminated} />
 							<span class="nm">
 								<b>{name(row.seat_id)}</b>
-								<small class="num">{d.model_bytes ? kib(d.model_bytes) : ''} · <code title={d.digest}>{d.digest.slice(0, 12)}</code>{d.faults.late + d.faults.invalid + d.faults.failed ? ` · ${d.faults.late + d.faults.invalid + d.faults.failed} faults` : ''}{d.dark ? ' · dark' : ''}</small>
+								<small class="num">{d.model_bytes ? kib(d.model_bytes) : ''} · <code title={d.digest}>{d.digest.slice(0, 12)}</code>{faults ? ` · ${faults} fault${faults === 1 ? '' : 's'}` : ''}{d.dark ? ' · dark' : ''}</small>
 							</span>
 						</span>
 						<span class={['r', 'num', d.profit >= 0 ? 'up' : 'down']}>{signedCredits(d.profit)}</span>
 						<span class="r num gold">+{credits(d.bonus)}</span>
 						<span class="sc">
 							<span class="bars" aria-hidden="true">
-								<i class={['p', d.profit >= 0 ? 'pos' : 'neg']} style:width="{(Math.abs(d.profit) / scale) * 50}%"></i>
-								<i class="b" style:width="{(d.bonus / scale) * 50}%"></i>
+								<i class={row.score >= 0 ? 'pos' : 'neg'} style:width="{(Math.abs(row.score) / scale) * 50}%"></i>
 							</span>
 							<b class={['num', row.score >= 0 ? 'up' : 'down']}>{signedCredits(row.score)}</b>
 						</span>
 						<span class="r num">{Math.round(d.share * 100)} %<small>{d.volume} lots</small></span>
-						<span class="r num">{d.picked_off.lots}<small>−{credits(d.picked_off.loss)}</small></span>
+						<span class="r num">{d.picked_off.lots}<small>{d.picked_off.loss > 0 ? `−${credits(d.picked_off.loss)}` : 'no loss'}</small></span>
 						<span class="r num">{Math.round(d.uptime * 100)} %</span>
 					</li>
 				{/each}
@@ -247,24 +248,32 @@
 		gap: 0.5rem;
 	}
 	.bars {
-		display: flex;
+		position: relative;
 		height: 10px;
 		border-radius: 5px;
 		background: var(--surface-3);
 		overflow: hidden;
 	}
+	.bars::after {
+		content: '';
+		position: absolute;
+		left: 50%;
+		top: 0;
+		bottom: 0;
+		border-left: 1px solid var(--text-3);
+	}
 	.bars i {
-		display: block;
+		position: absolute;
+		top: 0;
 		height: 100%;
 	}
 	.bars .pos {
+		left: 50%;
 		background: var(--up);
 	}
 	.bars .neg {
+		right: 50%;
 		background: var(--down);
-	}
-	.bars .b {
-		background: var(--gold);
 	}
 	.sc b {
 		font-size: 1.05rem;
