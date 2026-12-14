@@ -129,11 +129,15 @@ export async function runScenario(scenario: Scenario, opts: RunOptions, flags: R
 		const shotNames = new Set<string>();
 		const handleMoment = (event: MomentEvent) => {
 			if (!recorder?.active || !ctx) return;
-			const name = scenario.moment?.(event, ctx);
-			if (!name || shotNames.has(name) || shotNames.size >= 24) return;
-			shotNames.add(name);
-			// Give the page a moment to draw what just arrived.
-			setTimeout(() => recorder?.shot(name), 700);
+			const asked = scenario.moment?.(event, ctx) ?? null;
+			for (const name of Array.isArray(asked) ? asked : asked ? [asked] : []) {
+				if (shotNames.has(name) || shotNames.size >= 40) continue;
+				shotNames.add(name);
+				// `<view>:<name>` is a still of one of the scenario's other pages.
+				const [viewId, still] = name.includes(':') ? (name.split(':', 2) as [string, string]) : [undefined, name];
+				// Give the page a moment to draw what just arrived.
+				setTimeout(() => recorder?.shot(still, viewId), 700);
+			}
 		};
 		publicFeed.options.onMessage = (msg) => {
 			if (ctx && msg.type !== 'snapshot' && msg.type !== 'match') handleMoment({ kind: 'feed', msg: msg as { type: string } });
@@ -210,7 +214,8 @@ export async function runScenario(scenario: Scenario, opts: RunOptions, flags: R
 				: opts.pov === 'seat' && ctx.seats.find((s) => s.token)
 					? ({ kind: 'seat', token: ctx.seats.find((s) => s.token)!.token! } as const)
 					: null;
-			await recorder.start(server.url, matchId, pov);
+			await recorder.start(server.url, matchId, pov, { phone: !!opts.phone });
+			for (const view of scenario.views?.(ctx) ?? []) await recorder.addView(server.url, view, server.adminKey);
 			// Let the lobby be seen for a moment before the first stage.
 			await Bun.sleep(3000);
 			await recorder.shot('lobby');
@@ -264,6 +269,7 @@ export async function runScenario(scenario: Scenario, opts: RunOptions, flags: R
 			await Bun.sleep(2000);
 			await recorder.quiet(25_000);
 			await recorder.shot('final');
+			for (const id of recorder.viewIds) await recorder.shot('final', id);
 			await Bun.sleep(3000);
 			if (!recorder.posterTaken) await recorder.poster();
 		}
@@ -322,7 +328,12 @@ export async function runScenario(scenario: Scenario, opts: RunOptions, flags: R
 	checks.push(checkRecord(chain, final));
 	checks.push(checkFeeds([...feeds, ...(crowd?.feeds() ?? [])]));
 	checks.push(checkPage(opts.video ? problems : null));
-	if (matchId) checks.push(checkReplay(replay, publicFeed?.kept.map((k) => k.msg) ?? []));
+	if (matchId) {
+		const redacted = ((ctx?.record ?? []) as { kind?: string; body?: { kind?: string; body?: { text?: unknown } } }[])
+			.filter((f) => f.kind === 'game' && f.body?.kind === 'redaction' && typeof f.body.body?.text === 'string')
+			.map((f) => String(f.body!.body!.text));
+		checks.push(checkReplay(replay, publicFeed?.kept.map((k) => k.msg) ?? [], redacted));
+	}
 	if (ctx && final && scenario.checks) {
 		try {
 			checks.push(...(await scenario.checks(ctx, final)));

@@ -1,0 +1,36 @@
+# Whole words a crowd line may not hold, one per line, lower case. A line holding one is refused
+# as `filtered` and costs nothing; the organizer's hold and blank catch the rest.
+fuck
+fucking
+fucker
+motherfucker
+shit
+shitty
+bullshit
+cunt
+bitch
+bastard
+asshole
+arsehole
+dick
+dickhead
+cock
+pussy
+twat
+wanker
+slut
+whore
+retard
+retarded
+faggot
+fag
+nigger
+nigga
+kike
+spic
+chink
+tranny
+nazi
+rape
+rapist
+kys

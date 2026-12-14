@@ -26,3 +26,6 @@ apps/web/playwright-report
 
 # Recorded harness runs: videos, records and stills. Large, and not for the repository.
 /runs
+
+# Python bytecode: it holds the path it was compiled from.
+__pycache__/

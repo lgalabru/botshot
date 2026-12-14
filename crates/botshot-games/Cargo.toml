@@ -21,7 +21,7 @@ unicode-normalization = "0.1"
 
 [dev-dependencies]
 botshot-kit = { path = "../botshot-kit", features = ["testing"] }
-# The ONNX runner, for the tests and the examples that run Pick-Off's and The Squeeze's model
+# The ONNX runner, for the tests and the examples that run Pick-Off's, The Squeeze's and Stop Hunt's model
 # files. The games themselves load files only through the kit's Loader.
 botshot-runner = { path = "../botshot-runner" }
 botshot-proto = { path = "../botshot-proto" }

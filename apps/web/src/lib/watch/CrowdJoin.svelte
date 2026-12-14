@@ -19,6 +19,8 @@
 	let busy = $state(false);
 	let error = $state<string | null>(null);
 	const open = $derived(phase !== 'draft' && phase !== 'finished' && phase !== 'cancelled');
+	// Another sentence follows the game's summary here, and some summaries end without a full stop.
+	const summary = $derived(/[.!?]$/.test(crowd.summary.trim()) ? crowd.summary.trim() : `${crowd.summary.trim()}.`);
 
 	async function join(event: SubmitEvent) {
 		event.preventDefault();
@@ -56,7 +58,7 @@
 		<form class="join" onsubmit={join}>
 			<div>
 				<strong id="{uid}-h">Join the crowd</strong>
-				<span class="small muted">{crowd.summary}{crowd.start_balance != null ? ` You start with ${crowd.start_balance.toLocaleString('en-US')} play chips.` : ''}</span>
+				<span class="small muted">{summary}{crowd.start_balance != null ? ` You start with ${crowd.start_balance.toLocaleString('en-US')} play chips.` : ''}</span>
 			</div>
 			<div class="row">
 				<input aria-label="Your name in the crowd" placeholder="Your name" maxlength="32" bind:value={name} />
@@ -89,8 +91,9 @@
 	.join input {
 		width: 14rem;
 	}
+	/* Grows into the row, and on a phone takes a line of its own rather than a sliver beside the name. */
 	.in span.small {
-		flex: 1;
+		flex: 1 1 14rem;
 	}
 	.problem {
 		color: var(--bad);
