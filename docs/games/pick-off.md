@@ -355,7 +355,7 @@ every 2 steps; `flow` `[at_ms, crowd_buy, crowd_sell, backfill_buy, backfill_sel
 | `ruling` | `{ seat_id?, text }` | Tie at the bell: more counted lots ranks first. |
 | `stage_ended` | `{ winner, score, people_winner }` | Flow reader wins on 14 KiB. ana tops the crowd. |
 
-`swarm`: ≥ 60 % of crowd gross in 10 s, ≥ 30 lots, ≥ 5 takers, once in 20 s. `pulled`: a side out by 10 ticks
+`swarm`: ≥ 50 % of crowd gross in 10 s, ≥ 30 lots, ≥ 5 takers, once in 20 s. `pulled`: a side out by 10 ticks
 or more against the tightest it stood over the two steps before, at most once in 10 s a maker.
 
 ## 8. Results

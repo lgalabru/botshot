@@ -52,8 +52,9 @@ const CHECKS_EVERY: u64 = 50;
 const PULL_TICKS: i64 = 10;
 const PULL_GAP_MS: u64 = 10_000;
 /// `swarm`: a seat took this share of crowd gross over the last 10 s, at least this many lots
-/// from this many takers, once in 20 s.
-const SWARM_SHARE: f64 = 0.6;
+/// from this many takers, once in 20 s. Half, not more: with eight makers sharing the inside, a
+/// live crowd of thirty rarely gave one maker 60 %.
+const SWARM_SHARE: f64 = 0.5;
 const SWARM_LOTS: i64 = 30;
 const SWARM_TAKERS: usize = 5;
 const SWARM_SPAN_MS: u64 = 10_000;
