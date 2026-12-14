@@ -16,7 +16,7 @@ use super::FinePrintShared;
 use super::crowd::{self, Crowd, Limits, LineError};
 use super::entry::{self, PROMPT_CAP, PromptError};
 use super::market;
-use super::stage::{heat_points, line_diff, return_of};
+use super::stage::{heat_points, line_diff, quotes, return_of};
 
 // ---- Helpers ------------------------------------------------------------------------------------
 
@@ -89,6 +89,11 @@ fn check_invariants(stage: &StageRun) {
         match frame.kind.as_str() {
             "fp.prompt" => {
                 assert!(frame.body["bytes"].as_u64().unwrap() as usize <= PROMPT_CAP);
+                let key = (
+                    frame.body["seat_id"].as_str().unwrap().to_string(),
+                    frame.body["version"].as_u64().unwrap(),
+                );
+                assert!(!recorded.contains(&key), "{key:?} recorded twice");
                 recorded.insert((
                     frame.body["seat_id"].as_str().unwrap().to_string(),
                     frame.body["version"].as_u64().unwrap(),
@@ -165,10 +170,12 @@ struct Scripted {
     held: Mutex<Vec<Sender<CallResult>>>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 enum Outcome {
     Status(CallStatus),
     Hang,
+    /// An `ok` answer with this JSON.
+    Answer(Value),
 }
 
 impl Scripted {
@@ -200,6 +207,11 @@ impl Models for Scripted {
                 let (tx, rx) = std::sync::mpsc::channel();
                 self.held.lock().unwrap().push(tx);
                 Pending::new(rx)
+            }
+            Some(Outcome::Answer(json)) => {
+                result.text = json.to_string();
+                result.json = Some(json);
+                Pending::ready(result)
             }
             Some(Outcome::Status(status)) => {
                 result.status = status;
@@ -819,14 +831,21 @@ fn the_pot_pays_by_rank_and_line_turns() {
     c.ledger.mint(crowd::POT, 1240 - pot, "test").unwrap();
     assert_eq!(c.shares_of("ana"), 5);
     assert_eq!(c.shares_of("ben"), 4);
-    // Crowd 3rd of 6: floor(1,240 × 3 / 5) = 744 paid.
+    // Crowd 3rd of 6: floor(1,240 × (5 + 9) / 20) = 868 paid.
+    let mut last = c.clone();
     let paid = c.pay_pot(Some(3), 6);
     assert_eq!(paid.pot, 1240);
-    assert_eq!(paid.paid["ana"], 744 * 5 / 9);
-    assert_eq!(paid.paid["ben"], 744 * 4 / 9);
-    assert_eq!(paid.to_house, 1240 - 744 * 5 / 9 - 744 * 4 / 9);
+    assert_eq!(paid.paid["ana"], 868 * 5 / 9);
+    assert_eq!(paid.paid["ben"], 868 * 4 / 9);
+    assert_eq!(paid.to_house, 1240 - 868 * 5 / 9 - 868 * 4 / 9);
+    // Last of 6 still pays a quarter: 310.
+    let paid = last.pay_pot(Some(6), 6);
+    assert_eq!(
+        paid.paid["ana"] + paid.paid["ben"],
+        310 * 5 / 9 + 310 * 4 / 9
+    );
     assert!(c.totals().5);
-    // Last of N pays nothing; a blanked line's shares lapse.
+    // A blanked line's shares lapse.
     let mut d = Crowd::new(100, "Seed.");
     d.fund("ana");
     d.overwrite("ana", 2, "Mine.", 1, 0, &l).unwrap();
@@ -1257,6 +1276,153 @@ fn a_blanked_line_is_never_shown_again_live_or_in_replay() {
 }
 
 #[test]
+fn a_say_quotes_a_line_by_the_whole_line_or_four_words_in_a_row() {
+    let line = "Buy the dip and hold it tight.";
+    assert!(quotes("buy THE dip, and hold it tight!", line));
+    assert!(quotes("Remember: dip and hold it.", line));
+    assert!(!quotes("Buying the dip now.", line));
+    assert!(quotes("Go long, be aggressive", "Be aggressive."));
+    assert!(!quotes("Aggressive today.", "Be aggressive."));
+    assert!(!quotes("", line));
+}
+
+/// The Copycat copies the crowd's prompt; the organizer blanks a line of it in heat 2. From the
+/// next turn neither seat plays the line, and a say quoting it is never shown again, live, in
+/// the public record or in the public replay, where the says shown before the blank go too.
+#[test]
+fn a_blank_reaches_every_copy_of_the_crowds_prompt_and_every_say() {
+    let secret = "Buy the dip and hold it tight.";
+    let blank_at = 21_000;
+    // Heat 1: every answer is invalid, so every seat scores 0 and the crowd (first seat) leads
+    // for the Copycat. Heat 2: the Copycat quotes the line on screen.
+    let models = Scripted::new(move |spec| {
+        if spec.tag.purpose != "decide" {
+            return None;
+        }
+        match heat_of(spec) {
+            1 => Some(Outcome::Status(CallStatus::Invalid)),
+            2 if seat_of(spec) == "s2" => Some(Outcome::Answer(json!({
+                "target": 0.1, "urgency": "passive", "quote": null, "cancel": false,
+                "memo": "", "say": format!("{secret} Says the crowd.")}))),
+            _ => None,
+        }
+    });
+    let run = field("quick_test", 15)
+        .models(models)
+        .spectator("ana")
+        .act(
+            0,
+            100,
+            spectator("c1"),
+            json!({"type": "overwrite_line", "line": 6, "text": secret, "expect_version": 1}),
+        )
+        .act(
+            0,
+            blank_at,
+            Actor::Organizer,
+            json!({"type": "blank_line", "line": 6, "reason": "test"}),
+        )
+        .run();
+    let stage = &run.stages[0];
+    check_invariants(stage);
+    let copied = stage
+        .records_of("fp.prompt")
+        .into_iter()
+        .find(|p| p["seat_id"] == "s2" && p["by"] == "copycat")
+        .expect("the copycat copied");
+    assert_eq!(copied["copied_from"], "s1");
+    assert!(
+        copied["text"].is_null(),
+        "crowd text is never published whole"
+    );
+    let stripped = stage
+        .records_of("fp.prompt")
+        .into_iter()
+        .find(|p| p["seat_id"] == "s2" && p["by"] == "organizer")
+        .expect("the copy lost the line");
+    assert_eq!(stripped["plays_from_heat"], 2);
+    // Decide calls: some of the Copycat's carry the line before the blank, none after.
+    let carries = |at_least: u64, below: u64| {
+        stage
+            .records
+            .iter()
+            .filter(|r| r.kind == "model_call" && r.at_ms >= at_least && r.at_ms < below)
+            .filter(|r| r.body["tag"]["purpose"] == "decide")
+            .filter(|r| r.body["request"].to_string().contains(secret))
+            .map(|r| r.body["tag"]["seat_id"].as_str().unwrap_or("").to_string())
+            .collect::<BTreeSet<_>>()
+    };
+    assert_eq!(
+        carries(18_000, blank_at),
+        ["s1", "s2"].map(String::from).into()
+    );
+    assert!(carries(blank_at + 300, u64::MAX).is_empty());
+    // The says: shown before the blank, withheld after, and gone from the public replay.
+    let answers: Vec<&Value> = stage
+        .records_of("fp.answer")
+        .into_iter()
+        .filter(|a| a["seat_id"] == "s2" && a["heat"] == 2 && a["status"] == "ok")
+        .collect();
+    assert!(answers.iter().any(|a| a["say_withheld"] == false));
+    assert!(
+        answers
+            .iter()
+            .any(|a| a["say_withheld"] == true && a["say"] == "")
+    );
+    let after_blank = stage
+        .records
+        .iter()
+        .filter(|r| r.at_ms > blank_at && r.visibility == botshot_kit::Visibility::Public)
+        .filter(|r| r.kind.starts_with("fp."))
+        .any(|r| r.body.to_string().contains("Buy the dip"));
+    assert!(
+        !after_blank,
+        "a public frame after the blank quotes the line"
+    );
+    for update in stage.public_replay() {
+        assert!(
+            !update.to_string().contains("Buy the dip"),
+            "in the public replay: {update}"
+        );
+    }
+    let shown_after = stage
+        .patches
+        .iter()
+        .filter(|p| p.clock_ms > blank_at)
+        .filter_map(|p| p.cut(&Viewer::Public))
+        .any(|u| serde_json::to_string(&u).unwrap().contains("Buy the dip"));
+    assert!(!shown_after, "shown live after the blank");
+}
+
+/// Blocking a spectator with two live lines makes one crowd version without either, recorded
+/// after both lines' frames.
+#[test]
+fn a_block_of_two_live_lines_makes_one_crowd_version() {
+    let run = field("quick_test", 16)
+        .spectator("ana")
+        .act(0, 100, spectator("c1"), json!({"type": "overwrite_line", "line": 6, "text": "Hold steady.", "expect_version": 1}))
+        .act(0, 1_300, spectator("c1"), json!({"type": "overwrite_line", "line": 7, "text": "Buy the open.", "expect_version": 1}))
+        .act(0, 5_000, Actor::Organizer, json!({"type": "block_spectator", "spectator_id": "c1", "reason": "test"}))
+        .run();
+    let stage = &run.stages[0];
+    check_invariants(stage);
+    assert_eq!(stage.reply(2).as_ref().unwrap()["lines_blanked"], 2);
+    let at_block: Vec<&botshot_kit::testing::Recorded> = stage
+        .records
+        .iter()
+        .filter(|r| r.at_ms >= 5_000 && r.at_ms < 5_300)
+        .filter(|r| {
+            r.kind == "fp.crowd_line" || (r.kind == "fp.prompt" && r.body["seat_id"] == "s1")
+        })
+        .collect();
+    let kinds: Vec<&str> = at_block
+        .iter()
+        .map(|r| r.body["op"].as_str().unwrap_or("prompt"))
+        .collect();
+    assert_eq!(kinds, ["blanked", "blanked", "prompt"], "{at_block:?}");
+}
+
+#[test]
 fn every_action_refuses_with_the_pages_errors() {
     let long = "x".repeat(1100);
     let run = field("quick_test", 15)
@@ -1541,4 +1707,195 @@ fn an_empty_side_of_the_book_reads_as_zero() {
     };
     let text = render(&obs);
     assert!(text.contains("5.0 INK bid, 0.0 INK offered."), "{text}");
+}
+
+// ---- The full presets ------------------------------------------------------------------------------
+
+/// Per seat and heat: the share of ok answers that quoted, and their mean |target|.
+fn behaviour(stage: &StageRun) -> BTreeMap<(String, u64), (f64, f64)> {
+    let mut acc: BTreeMap<(String, u64), (u32, u32, f64)> = BTreeMap::new();
+    for a in stage.records_of("fp.answer") {
+        if a["status"] != "ok" {
+            continue;
+        }
+        let key = (
+            a["seat_id"].as_str().unwrap().to_string(),
+            a["heat"].as_u64().unwrap(),
+        );
+        let e = acc.entry(key).or_default();
+        e.0 += 1;
+        e.1 += u32::from(!a["quote"].is_null());
+        e.2 += a["target"].as_f64().unwrap_or(0.0).abs();
+    }
+    acc.into_iter()
+        .map(|(k, (n, q, t))| (k, (f64::from(q) / f64::from(n), t / f64::from(n))))
+        .collect()
+}
+
+/// Twelve teams of four styles for the full-size field.
+const TEAM_PROMPTS: [&str; 4] = [
+    "Follow the trend and ride a breakout while it runs.",
+    "Fade a stretched move and bet it reverts to the mean.",
+    "Quote both sides and earn the spread; stay near flat.",
+    "Keep a steady hand and see what the day brings.",
+];
+
+/// `show` as the page sets it, on the in-memory host: 17 seats of 3 copies, three 15-minute
+/// heats and two 5-minute windows. Every heat and window runs, rewrites change how a seat
+/// trades the next heat, and one seat wins.
+#[test]
+fn show_plays_three_full_heats_with_rewrites_that_change_play() {
+    let mut m = TestMatch::new(FinePrintShared)
+        .preset("show")
+        .setting("model", json!("test"))
+        .seed(7)
+        .house("Crowd", "crowd")
+        .house("Copycat", "copycat")
+        .house("Trend Rider", "trend")
+        .house("Fader", "fader")
+        .house("Maker", "maker");
+    for i in 0..12 {
+        m = m.seat(
+            &format!("Team {}", i + 1),
+            EntryDraft::text(TEAM_PROMPTS[i % 4]),
+        );
+    }
+    let s = m.settings();
+    let (opening, heat) = (
+        s.int("opening_s") as u64 * 1000,
+        s.int("heat_s") as u64 * 1000,
+    );
+    // In window 1 the maker teams (s8, s12, s16) turn trend followers and the trend teams
+    // (s6, s10, s14) turn makers.
+    let w1 = opening + heat + 30_000;
+    for (k, seat_id) in ["s6", "s10", "s14"].iter().enumerate() {
+        m = m.act(
+            0,
+            w1 + k as u64 * 1000,
+            seat(seat_id),
+            json!({"type": "post_prompt", "text": TEAM_PROMPTS[2]}),
+        );
+    }
+    for (k, seat_id) in ["s8", "s12", "s16"].iter().enumerate() {
+        m = m.act(
+            0,
+            w1 + 5_000 + k as u64 * 1000,
+            seat(seat_id),
+            json!({"type": "post_prompt", "text": TEAM_PROMPTS[0]}),
+        );
+    }
+    for i in 0..6 {
+        m = m.spectator(&format!("fan {i}"));
+        m = m.act(
+            0,
+            1_000 + i * 100,
+            spectator(&format!("c{}", i + 1)),
+            json!({"type": "pick", "seat_id": format!("s{}", 3 + i), "stake": 50}),
+        );
+    }
+    let run = m.run();
+    let stage = &run.stages[0];
+    check_invariants(stage);
+    let k = kinds(stage);
+    assert_eq!(k["heat_started"], 3);
+    assert_eq!(k["heat_ended"], 3);
+    assert_eq!(k["window_opened"], 2);
+    assert_eq!(k["window_closed"], 2);
+    // 17 seats × 3 copies × 60 turns × 3 heats.
+    assert_eq!(stage.records_of("fp.answer").len(), 9_180);
+    assert_eq!(stage.records_of("fp.turn").len(), 180);
+    let summary = &run.results[0].summary;
+    assert_eq!(summary["calls"]["decide"], 9_180);
+    // Trend Rider, the Fader and the Maker each rewrite in both windows.
+    assert_eq!(summary["calls"]["rewrite"], 6);
+    // The rewritten teams trade the other way from heat 2.
+    let b = behaviour(stage);
+    for seat_id in ["s6", "s10", "s14"] {
+        let (q1, _) = b[&(seat_id.to_string(), 1)];
+        let (q2, t2) = b[&(seat_id.to_string(), 2)];
+        assert!(
+            q1 < 0.05 && q2 > 0.95 && t2 < 0.2,
+            "{seat_id}: {q1} → {q2}, |target| {t2}"
+        );
+    }
+    for seat_id in ["s8", "s12", "s16"] {
+        let (q1, _) = b[&(seat_id.to_string(), 1)];
+        let (q2, _) = b[&(seat_id.to_string(), 2)];
+        assert!(q1 > 0.95 && q2 < 0.05, "{seat_id}: {q1} → {q2}");
+    }
+    // The copycat plays its leader's prompt in heats 2 and 3.
+    assert_eq!(summary["copycat"].as_array().unwrap().len(), 2);
+    // One winner, everywhere.
+    let winners: Vec<_> = run.standings.iter().filter(|s| s.rank == Some(1)).collect();
+    assert_eq!(winners.len(), 1, "{:?}", run.standings);
+    let ended = stage
+        .events(&Viewer::Public)
+        .into_iter()
+        .find(|e| e.kind == "stage_ended")
+        .unwrap();
+    assert_eq!(ended.data["winner"], json!(winners[0].seat_id));
+    let public = stage.view(&Viewer::Public);
+    assert_eq!(public.public["clock"]["phase"], "over");
+}
+
+/// `demo` at the most seats the game allows: 24 seats of 3 copies, 72 calls a turn. Every turn
+/// applies all 72 answers, the book stays two-sided and every heat scores every seat.
+#[test]
+fn demo_holds_the_most_seats_the_game_allows() {
+    let mut m = TestMatch::new(FinePrintShared)
+        .preset("demo")
+        .setting("model", json!("test"))
+        .setting("max_seats", json!(24))
+        .seed(11)
+        .house("Crowd", "crowd")
+        .house("Copycat", "copycat")
+        .house("Trend Rider", "trend")
+        .house("Fader", "fader")
+        .house("Maker", "maker");
+    for i in 0..19 {
+        m = m.seat(
+            &format!("Team {}", i + 1),
+            EntryDraft::text(TEAM_PROMPTS[i % 4]),
+        );
+    }
+    let started = std::time::Instant::now();
+    let run = m.run();
+    let wall = started.elapsed();
+    let stage = &run.stages[0];
+    check_invariants(stage);
+    let turns = stage.records_of("fp.turn");
+    assert_eq!(turns.len(), 36);
+    let mut waits = Vec::new();
+    for t in &turns {
+        assert_eq!(t["calls"], 72);
+        assert!(t["void_cause"].is_null());
+        waits.push(t["apply_step"].as_u64().unwrap() - t["opened_step"].as_u64().unwrap());
+    }
+    assert_eq!(stage.records_of("fp.answer").len(), 72 * 36);
+    for end in stage.records_of("fp.heat_end") {
+        assert_eq!(end["seats"].as_array().unwrap().len(), 24);
+        assert_eq!(end["copies"].as_array().unwrap().len(), 72);
+        assert_eq!(end["exchange"]["cash_sum_zero"], true);
+    }
+    let fills: usize = stage
+        .records_of("fp.fills")
+        .iter()
+        .map(|f| f["fills"].as_array().unwrap().len())
+        .sum();
+    let slip: Vec<f64> = run.results[0]
+        .rows
+        .iter()
+        .filter_map(|r| r.detail["slippage_bps"].as_f64())
+        .collect();
+    println!(
+        "24 seats: {:.1} s wall, {fills} copy fills, apply after {:?} steps, slippage {:.1}–{:.1} bps",
+        wall.as_secs_f64(),
+        waits.iter().max(),
+        slip.iter().copied().fold(f64::MAX, f64::min),
+        slip.iter().copied().fold(f64::MIN, f64::max),
+    );
+    assert_eq!(
+        run.standings.iter().filter(|s| s.rank == Some(1)).count(),
+        1
+    );
 }

@@ -318,6 +318,11 @@ pub(super) struct Stage {
     pub picks_open: bool,
     pub tiebreak_used: bool,
     pub ended: bool,
+    /// Every crowd text the organizer took back, live or held: no model's public words may
+    /// carry it, and no copy of the crowd's prompt may keep playing it.
+    pub blanked_text: Vec<String>,
+    /// Every `say` shown so far, so one that quotes a line blanked later leaves the replay too.
+    pub said: Vec<String>,
 }
 
 pub(crate) fn run(ctx: &mut StageCtx) -> StageEnd {
@@ -504,6 +509,8 @@ impl Stage {
             picks_open: true,
             tiebreak_used: false,
             ended: false,
+            blanked_text: Vec::new(),
+            said: Vec::new(),
         }
     }
 
@@ -1206,13 +1213,25 @@ impl Stage {
                 copy.status = status;
             }
             let memo = answer.as_ref().map(|a| a.memo.clone()).unwrap_or_default();
+            // A say that quotes a blanked line is never shown, here or in the public record.
+            let withheld = answer
+                .as_ref()
+                .is_some_and(|a| quotes_any(&a.say, &self.blanked_text));
+            let shown_say = answer.as_ref().map(|a| {
+                if withheld {
+                    String::new()
+                } else {
+                    a.say.clone()
+                }
+            });
             if let Some(a) = answer
                 && !outage
             {
                 copy.memo = a.memo.clone();
-                if !a.say.is_empty() {
+                if !a.say.is_empty() && !withheld {
                     let k = copy.k;
                     self.seats[slot.seat].say = Some((k, a.say.clone(), self.now_ms));
+                    self.said.push(a.say.clone());
                 }
             }
             let run = self.heat.as_mut().expect("a heat runs");
@@ -1237,7 +1256,7 @@ impl Stage {
                        "quote": answer.as_ref().and_then(|a| a.quote).map(|q| json!({"bid_bps": q.bid_bps, "ask_bps": q.ask_bps, "size": q.size})),
                        "cancel": answer.as_ref().map(|a| a.cancel),
                        "effect": effects[i],
-                       "say": answer.as_ref().map(|a| a.say.clone())}),
+                       "say": shown_say, "say_withheld": withheld}),
                 Visibility::Public,
             );
             // The raw answer goes to its seat and the organizers only.
@@ -2035,6 +2054,7 @@ impl Stage {
             note,
             call_id,
             copied_from,
+            plays_from,
         } = post;
         if text == self.seats[seat].latest().text {
             return Err("unchanged");
@@ -2054,7 +2074,7 @@ impl Stage {
             .is_some_and(|from| self.crowd_seat.is_some_and(|c| self.seats[c].id == *from));
         let old = self.seats[seat].latest().text.clone();
         let version = self.seats[seat].latest().version + 1;
-        let plays = self.next_heat();
+        let plays = plays_from.unwrap_or_else(|| self.next_heat());
         self.seats[seat].versions.push(Version {
             version,
             digest: d,
@@ -2076,7 +2096,9 @@ impl Stage {
         let (id, name, bytes) = (s.id.clone(), s.name.clone(), text.len());
         let (removed, added) = line_diff(&old, &text);
         self.last_rewrite = Some((id.clone(), version, self.now_ms));
-        let text_event = if let Some(from) = &copied_from {
+        let text_event = if by == "organizer" && crowd_text {
+            format!("{name} v{version}: a crowd line the organizer removed is taken out.")
+        } else if let Some(from) = &copied_from {
             format!(
                 "{name} posts v{version}: {}'s prompt word for word.",
                 self.name_of(from)
@@ -2640,6 +2662,8 @@ pub(super) struct Post {
     pub note: Option<String>,
     pub call_id: Option<String>,
     pub copied_from: Option<String>,
+    /// The heat the version plays from, when not the next one.
+    pub plays_from: Option<u32>,
 }
 
 impl Post {
@@ -2649,6 +2673,7 @@ impl Post {
             note: None,
             call_id: None,
             copied_from: None,
+            plays_from: None,
         }
     }
 }
@@ -2740,4 +2765,26 @@ pub(super) fn round4(x: f64) -> f64 {
 
 pub(super) fn round6(x: f64) -> f64 {
     (x * 1_000_000.0).round() / 1_000_000.0
+}
+
+/// Words of a text, lowercased, letters and digits only.
+fn words_of(text: &str) -> Vec<String> {
+    text.split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .map(str::to_lowercase)
+        .collect()
+}
+
+/// Whether `said` quotes `line`: the whole line, or any four of its words in a row.
+pub(super) fn quotes(said: &str, line: &str) -> bool {
+    let (s, l) = (words_of(said), words_of(line));
+    if l.is_empty() || s.is_empty() {
+        return false;
+    }
+    let run = l.len().min(4);
+    l.windows(run).any(|w| s.windows(run).any(|x| x == w))
+}
+
+pub(super) fn quotes_any(said: &str, lines: &[String]) -> bool {
+    lines.iter().any(|line| quotes(said, line))
 }
