@@ -277,8 +277,9 @@
 	.card > :not(.box) {
 		flex: none;
 	}
+	/* Fills what the card has; where the card's height is its content's (a phone), the text's own. */
 	.box {
-		flex: 1 1 0;
+		flex: 1 1 auto;
 		min-height: 0;
 		overflow: hidden;
 		padding: 0.5rem 0.75rem 0.6rem 0.4rem;
