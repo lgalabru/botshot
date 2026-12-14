@@ -89,14 +89,14 @@ reveal. **Forfeit:** `max(0, cash after settlement − cash at round start)`, mo
 account. **Pot:** after settlement, split equally in hundredths among spectators who sent a `trade` this round
 and were not insiders; the remainder stays.
 
-**Worked example.** Show, six seats, `k` 3: prior `none` .5, each event 1/12. Round 2: 61 eligible (38 people);
-slot 1, `#0412`, gets VOLT and ORCA, chooses ORCA `merger` (+20 %) at 0:31 and buys 3 × 20 lots at 240.62
-average (fee 14.44). At 5:00 Flow reader's ORCA row is `[.2, .1, .1, .05, 0, .55, 0]`: `q'(merger) = .98 × .55 +
-.02/12 = .5407`, `ln .5407 − ln .0833 = +1.870`; KITE (no event) at `none` .7 gives `q' = .696`, `+0.331`.
-Pooled ORCA·merger: .54, .61, .48, .70, .08 (Prior), .58 = .4989. It reads .52 at 5:03 (over), .55 at 5:06, and
-at 5:09, over for 6 s ≥ 5, `#0412` is busted; ORCA's fair value jumps 241.10 → 289.32 at the next step and ends
-at 290.00, the close. Profit 60 × (290.00 − 240.62) − 14.44 = 2,948.36, forfeit: 37 active spectators get 79.68
-each and 0.20 stays. ORCA's samples from 5:09 use the files of 5:09.
+**Worked example.** Show, six seats, `k` 3, a line of 0.50 for round numbers (the default is 0.14): prior `none`
+.5, each event 1/12. Round 2: 61 eligible (38 people); slot 1, `#0412`, gets VOLT and ORCA, chooses ORCA `merger`
+(+20 %) at 0:31 and buys 3 × 20 lots at 240.62 average (fee 14.44). At 5:00 Flow reader's ORCA row is `[.2, .1, .1,
+.05, 0, .55, 0]`: `q'(merger) = .98 × .55 + .02/12 = .5407`, `ln .5407 − ln .0833 = +1.870`; KITE (no event) at
+`none` .7 gives `q' = .696`, `+0.331`. Pooled ORCA·merger: .54, .61, .48, .70, .08 (Prior), .58 = .4989. It reads
+.52 at 5:03 (over), .55 at 5:06, and at 5:09, over for 6 s ≥ 5, `#0412` is busted; ORCA's fair value jumps 241.10 →
+289.32 at the next step and ends at 290.00, the close. Profit 60 × (290.00 − 240.62) − 14.44 = 2,948.36, forfeit:
+37 active spectators get 79.68 each and 0.20 stays. ORCA's samples from 5:09 use the files of 5:09.
 
 **Edge cases.** *Late, invalid or failed call:* the file before it stands; counted in `faults`. *Reader that
 will not load at stage start:* `dark`, the prior all match, out of the pool, `model_fault`. *Pause:* nothing
@@ -186,6 +186,13 @@ human data before the first event, it trains on the game's own backfill.
 
   300 insiders drawn, 80 busted (27 %): careful 3 of 132 (2 %), obvious 77 of 168 (46 %). A false alarm is a
   reader's `q'` on an event that is not happening rising through the threshold.
+
+  With 30 simulated spectators beside the backfill (`--crowd 30`, seeds 1–20, whole demo matches): Prior 0.0,
+  Flow reader 32.3, Whale watcher 36.3, Hothead −23.3, Skeptic 14.1; false alarms per round 0, 5.32, 8.98, 23.07
+  and 0.08. 36 of 120 insiders busted (30 %): careful people 7 of 41, obvious people 15 of 28, automatic choices 2
+  of 12, careful backfill 4 of 16, obvious backfill 8 of 23. Winners: Whale watcher 9, Flow reader 7, Skeptic 3,
+  Hothead 1. After a line is crossed with no bust, the price's premium over fair value moves 0.020 % (sd 0.114,
+  323 crossings) in the event's way over the next 15 s: the followers move prices, a little.
 
 ## 5. The model loop
 
