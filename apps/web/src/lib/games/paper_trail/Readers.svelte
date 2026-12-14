@@ -7,7 +7,7 @@
 	import TickNumber from '../../show/TickNumber.svelte';
 	import MiniMap from './MiniMap.svelte';
 	import type { Phase, PtPublic } from './types.ts';
-	import { cellName, prob, scoreText, type ReaderCard } from './view.ts';
+	import { cellName, heldOrder, prob, scoreText, type ReaderCard } from './view.ts';
 
 	let {
 		cards,
@@ -31,6 +31,7 @@
 
 	const broken = $derived(pub.companies.map((c) => c.story != null));
 	const revealing = $derived(phase === 'reveal' && !settled);
+	const shownCards = $derived(revealing ? heldOrder(cards) : cards);
 	const n = $derived(cards.length);
 	const cell = $derived(layout === 'list' ? 8 : n > 6 ? 8 : n > 4 ? 10 : 12);
 	const lastRound = $derived(phase === 'reveal' || phase === 'break' || phase === 'over' ? pub.round : pub.round - 1);
@@ -43,7 +44,7 @@
 		<span class="hint">{phase === 'trading' ? 'scores stay sealed until the reveal' : phase === 'warmup' ? 'reading the warm-up' : 'total after the last reveal'}</span>
 	</header>
 	<ol style:--n={n}>
-		{#each cards as r (r.seat_id)}
+		{#each shownCards as r (r.seat_id)}
 			{@const shown = revealing ? r.before : r.score}
 			<li class={{ me: r.seat_id === mySeatId, out: r.out, winner: r.winner, baseline: r.baseline, lead: r.rank === 1 && !r.out && phase !== 'warmup' }}>
 				<div class="top">
@@ -56,7 +57,7 @@
 					<div class="nums">
 						<span class="score num"><TickNumber value={Math.round(shown)} format={scoreText} /></span>
 						{#if revealing}
-							<span class="delta muted">R{pub.round} …</span>
+							<span class="delta muted" title="Round {pub.round} scores land when every company has turned over">sealed</span>
 						{:else if r.delta != null && lastRound > 0}
 							<span class={['delta', 'num', r.delta > 0 ? 'up' : r.delta < 0 ? 'down' : '']}>R{lastRound} {scoreText(r.delta)}</span>
 						{:else}
@@ -68,7 +69,7 @@
 					{#if r.status !== 'ok' && r.status !== 'late'}
 						<span class="flag bad">{statusWord[r.status] ?? r.status}</span>
 					{:else if r.baseline}
-						<span class="flag base">Baseline · scores 0</span>
+						<span class="flag base" title="Reads the prior and nothing else: it scores exactly 0 by design">Baseline · 0</span>
 					{:else if r.top}
 						<span class={['what', { hot: r.top.p >= pub.threshold }]}>{cellName(pub, r.top.company, r.top.outcome)} <b class="num">{prob(r.top.p)}</b></span>
 					{/if}

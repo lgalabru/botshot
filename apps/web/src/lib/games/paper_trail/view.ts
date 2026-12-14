@@ -414,6 +414,16 @@ export function phaseElapsedMs(pub: PtPublic, settings: PtSettings, docClock: nu
 }
 
 /** When the current round (or the warm-up) started on the show clock. */
+/** When a round began, from its `round_started` event: once the match is over the clock no
+ * longer says, and the final room and tape still need the last round's start. */
+export function roundStartedAt(events: DocEvent[], round: number): number | null {
+	for (let i = events.length - 1; i >= 0; i--) {
+		const e = events[i];
+		if (e.kind === 'round_started' && num(obj(e.data).round) === round) return e.at_ms;
+	}
+	return null;
+}
+
 export function roundStartMs(pub: PtPublic, settings: PtSettings, docClock: number): number {
 	const left = pub.clock.ends_in_ms ?? 0;
 	switch (pub.clock.phase) {
@@ -497,12 +507,31 @@ export interface RoomRow {
  *  their true outcome; before that, nothing marks a cell true unless its story broke. `crossed`
  *  are the cells whose line was crossed this round, so a flip can call a wrong one a false alarm.
  *  `holdExtraMs` moves hot cells' timers on between updates. */
-export function roomRows(pub: PtPublic, flipped: number, crossed: Set<string> = new Set(), holdExtraMs = 0): RoomRow[] {
+/** The outcomes of a round from its public `reveal` event. Once the match is over the document
+ * clears `reveal`, and this event is the only place the last round's truth is left. */
+export function revealedOutcomes(events: DocEvent[], round: number): Outcome[] | null {
+	for (let i = events.length - 1; i >= 0; i--) {
+		const e = events[i];
+		if (e.kind !== 'reveal' || e.private) continue;
+		const d = obj(e.data);
+		if (num(d.round) !== round || !Array.isArray(d.outcomes)) continue;
+		return d.outcomes.map((o) => outcome(o));
+	}
+	return null;
+}
+
+export function roomRows(
+	pub: PtPublic,
+	flipped: number,
+	crossed: Set<string> = new Set(),
+	holdExtraMs = 0,
+	fallback: Outcome[] | null = null
+): RoomRow[] {
 	const line = pub.threshold;
-	const reveal = pub.reveal && pub.reveal.round === pub.round ? pub.reveal : null;
+	const outcomes = pub.reveal && pub.reveal.round === pub.round ? pub.reveal.outcomes : fallback;
 	return pub.companies.map((co, c) => {
 		const row = pub.pooled[c] ?? [];
-		const truth = reveal && c < flipped ? (reveal.outcomes[c] ?? 'none') : null;
+		const truth = outcomes && c < flipped ? (outcomes[c] ?? 'none') : null;
 		const story = co.story ? { event: co.story.event, jumpPct: co.story.jump_pct } : null;
 		const cells = OUTCOMES.map((_, o): RoomCell => {
 			const p = row[o] ?? priorOf(pub, o);
@@ -631,6 +660,17 @@ export function readerCards(pub: PtPublic): ReaderCard[] {
 		};
 	});
 	return cards.sort((a, b) => a.rank - b.rank || a.name.localeCompare(b.name));
+}
+
+/** While a reveal turns over, the board must not give the new order away: rank by the totals
+ * going in, ties sharing a place. */
+export function heldOrder(cards: ReaderCard[]): ReaderCard[] {
+	const sorted = [...cards].sort((a, b) => Number(a.out) - Number(b.out) || b.before - a.before || a.name.localeCompare(b.name));
+	let place = 0;
+	return sorted.map((c, i) => {
+		if (i === 0 || c.before !== sorted[i - 1].before || c.out !== sorted[i - 1].out) place = i + 1;
+		return { ...c, rank: place };
+	});
 }
 
 // --- The market ---

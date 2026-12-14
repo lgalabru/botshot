@@ -5,6 +5,7 @@ import {
 	crossedCells,
 	decodeFile,
 	flippedCount,
+	heldOrder,
 	insiderView,
 	isBaseline,
 	jumpText,
@@ -17,6 +18,8 @@ import {
 	readMine,
 	readPublic,
 	readSettings,
+	revealedOutcomes,
+	roundStartedAt,
 	refusalWords,
 	retryMs,
 	revealLines,
@@ -171,6 +174,18 @@ describe('the room', () => {
 		expect(flippedCount('reveal', 19_000, 20_000, 6)).toBe(6);
 		expect(flippedCount('break', 0, 20_000, 6)).toBe(6);
 	});
+	test('once the match is over the last round’s truth comes from its reveal event', () => {
+		const ev = (kind: string, data: Json): DocEvent => ({ id: 1, at_ms: 430_005, kind, text: '', seat_id: null, data, private: false });
+		const events = [ev('round_started', { round: 3 }), ev('reveal', { round: 3, outcomes: ['none', 'none', 'none', 'ipo_filing', 'merger', 'none'] })];
+		const outcomes = revealedOutcomes(events, 3);
+		expect(outcomes?.[4]).toBe('merger');
+		expect(revealedOutcomes(events, 2)).toBeNull();
+		expect(roundStartedAt(events, 3)).toBe(430_005);
+		const p = readPublic(doc({ clock: { phase: 'over', label: 'Over', ends_in_ms: null, stage_ends_in_ms: null }, round: 3 }));
+		const rows = roomRows(p, 6, new Set(), 0, outcomes);
+		expect(rows[4].cells[5].state).toBe('true');
+		expect(rows[0].cells[0].state).toBe('true');
+	});
 	test('crossed cells are this round’s line_crossed events', () => {
 		const ev = (at: number, company: number, outcome: string): DocEvent => ({ id: at, at_ms: at, kind: 'line_crossed', text: '', seat_id: null, data: { company, outcome, pooled: 0.2 }, private: false });
 		expect([...crossedCells([ev(10, 1, 'merger'), ev(200, 5, 'recall')], 100)]).toEqual(['5:6']);
@@ -195,6 +210,8 @@ describe('the readers', () => {
 		const reveal = { round: 2, outcomes: [], jumps: [], fair_end: [], closes: [], insiders: [], scores: {}, pot_paid: { each: 0, to: 0 } };
 		const cards = readerCards(readPublic(doc({ reveal })));
 		expect(cards[0].before).toBe(40);
+		const held = heldOrder([{ ...cards[0], before: -5 }, cards[1]]);
+		expect(held.map((c) => [c.seat_id, c.rank])).toEqual([['s2', 1], ['s1', 2]]);
 	});
 });
 

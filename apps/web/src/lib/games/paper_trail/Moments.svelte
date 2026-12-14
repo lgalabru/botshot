@@ -8,7 +8,18 @@
 	import { untrack } from 'svelte';
 	import { jumpText, price, prob, type BustMoment, type Ribbon } from './view.ts';
 
-	let { ribbon, bust, winner }: { ribbon: Ribbon | null; bust: BustMoment | null; winner: boolean } = $props();
+	let {
+		ribbon,
+		bust,
+		winner,
+		celebrate
+	}: {
+		ribbon: Ribbon | null;
+		bust: BustMoment | null;
+		winner: boolean;
+		/** False on a paused or scrubbed replay: a jump to the end is not the winner arriving. */
+		celebrate: boolean;
+	} = $props();
 
 	// Confetti once, when the winner arrives while the page watches.
 	let fire = $state(0);
@@ -16,7 +27,7 @@
 	$effect(() => {
 		const w = winner;
 		untrack(() => {
-			if (had === false && w) fire += 1;
+			if (had === false && w && celebrate) fire += 1;
 			had = w;
 		});
 	});
@@ -181,14 +192,14 @@
 		width: calc(var(--to) * 100%);
 		animation: fill 1.4s cubic-bezier(0.3, 0.7, 0.3, 1) both;
 	}
-	.line {
+	.bar .line {
 		position: absolute;
 		top: -0.35rem;
 		bottom: -0.35rem;
 		width: 3px;
 		background: #fff;
 	}
-	.line em {
+	.bar .line em {
 		position: absolute;
 		bottom: -1.25rem;
 		left: 50%;
@@ -199,7 +210,7 @@
 		white-space: nowrap;
 		color: #fff;
 	}
-	.val {
+	.bar .val {
 		position: absolute;
 		right: 0.6rem;
 		top: 50%;

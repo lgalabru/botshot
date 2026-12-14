@@ -35,7 +35,7 @@
 			{@const s = seatOf(c.seat_id)}
 			<li class={{ first: c.rank === 1, baseline: c.baseline }}>
 				<span class="r num">{c.rank}</span>
-				<span class="n">{c.name}{#if c.baseline}<small> · baseline</small>{/if}</span>
+				<span class="n">{c.name}{#if c.baseline}<small>&nbsp;· baseline</small>{/if}</span>
 				<span class="rounds num">{#each s?.round_scores ?? [] as r, i (i)}<i class={r > 0 ? 'up' : r < 0 ? 'down' : ''}>{scoreText(r)}</i>{/each}</span>
 				<b class="num">{scoreText(c.score)}</b>
 			</li>
@@ -82,13 +82,18 @@
 		gap: 0.7rem;
 		min-width: 0;
 	}
+	/* Two lines before it gives up: a long team name is the whole point of this card. */
 	.win .name {
 		font-family: var(--display);
-		font-size: 2rem;
+		font-size: 1.45rem;
 		font-weight: 900;
-		white-space: nowrap;
+		line-height: 1.1;
+		display: -webkit-box;
+		-webkit-box-orient: vertical;
+		-webkit-line-clamp: 2;
+		line-clamp: 2;
 		overflow: hidden;
-		text-overflow: ellipsis;
+		overflow-wrap: anywhere;
 	}
 	.score {
 		font-family: var(--display);

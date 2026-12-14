@@ -256,9 +256,11 @@
 	.cell.hot .p {
 		color: #fff;
 		font-size: 1.1rem;
+		padding-top: 0.35rem;
 	}
 	.compact .cell.hot .p {
 		font-size: 0.72rem;
+		padding-top: 0;
 	}
 	.hold {
 		position: absolute;
@@ -273,7 +275,11 @@
 		background: #fff;
 		transition: width 0.25s linear;
 	}
+	/* In the corner, so a short cell keeps both the value and the hold readable. */
 	.timer {
+		position: absolute;
+		top: 0.1rem;
+		right: 0.25rem;
 		font-size: 0.66rem;
 		font-weight: 800;
 		line-height: 1;

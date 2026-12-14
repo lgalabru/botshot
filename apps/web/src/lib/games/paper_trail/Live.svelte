@@ -30,6 +30,8 @@
 		endedWith,
 		finalResult,
 		flippedCount,
+		revealedOutcomes,
+		roundStartedAt,
 		flowSpark,
 		OUTCOMES,
 		phaseElapsedMs,
@@ -75,12 +77,12 @@
 
 	const span = $derived(phaseSpanMs(phase, settings));
 	const elapsed = $derived(phaseElapsedMs(pub, settings, doc.clock_ms, now));
-	const roundStart = $derived(roundStartMs(pub, settings, doc.clock_ms));
+	const roundStart = $derived(over ? (roundStartedAt(doc.events, pub.round) ?? 0) : roundStartMs(pub, settings, doc.clock_ms));
 	const strip = $derived(roundStrip(pub, span ? elapsed / span : 0));
 	const flipped = $derived(flippedCount(over ? 'over' : phase, elapsed, settings.reveal_ms, pub.companies.length));
 	const settled = $derived(phase !== 'reveal' || elapsed >= settings.reveal_ms * 0.8);
 	const crossed = $derived(crossedCells(doc.events, roundStart));
-	const rows = $derived(roomRows(pub, flipped, crossed, phase === 'trading' ? extra : 0));
+	const rows = $derived(roomRows(pub, flipped, crossed, phase === 'trading' ? extra : 0, over ? revealedOutcomes(doc.events, pub.round) : null));
 	const truths = $derived(rows.map((r) => (r.truth != null ? OUTCOMES.indexOf(r.truth) : r.story ? OUTCOMES.indexOf(r.story.event) : -1)));
 	const cards = $derived(readerCards(pub));
 	const points = $derived(pricePoints(doc.series));
@@ -141,7 +143,7 @@
 				</div>
 			</div>
 
-			<Moments {ribbon} {bust} winner={!!ended} />
+			<Moments {ribbon} {bust} winner={!!ended} celebrate={!replay || rate > 0} />
 		</div>
 	</div>
 
