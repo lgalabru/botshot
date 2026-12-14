@@ -518,7 +518,10 @@ one) and upload over HTTP with seat tokens. `--model` means nothing here and is 
   uploads at a third, two thirds and 5 s before the buzzer. `pitter` and `stayer` upload the same
   `rff` file at tasting 2; at half of service `pitter` calls `pit_stop`, retrains with `--tape` on
   the published tape (the last 100 rows or quarter weighted ×10), uploads and sends `pit_return`
-  once it passes; `stayer` never stops, so each run says whether the stop paid. `burnt_toast`: an
+  once it passes; `stayer` never stops, so each run says whether the stop paid. Over thirteen
+  demos on the real server at 1 bp, every stop after the twist, it paid 8 times: 8 of 10 in one
+  batch, then none of 3, losing 88, 103 and 974 (the last stop came 37 steps after the twist, on
+  a short tape). `burnt_toast`: an
   upload in the reveal (`not_open`), a text file (`not_a_model`), one at once (`too_soon`), a
   200 KiB file (`over_cap`), a model too slow for the check (`slow`), then a passing file until
   `upload_limit`; disqualified, it draws `seat_out`. `no_show` never uploads: a stop before the
