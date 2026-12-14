@@ -13,7 +13,8 @@
 		tips,
 		trades,
 		now,
-		over = false
+		over = false,
+		minSpanMs = 1
 	}: {
 		points: RefPoint[];
 		jumps: JumpFlag[];
@@ -21,6 +22,8 @@
 		trades: Trade[];
 		now: number;
 		over?: boolean;
+		/** The shortest time the x axis spans. */
+		minSpanMs?: number;
 	} = $props();
 
 	let w = $state(400);
@@ -33,7 +36,9 @@
 		const stride = Math.max(1, Math.ceil(points.length / n));
 		const band = points.filter((_, i) => i % stride === 0 || i === points.length - 1);
 		const t0 = points[0]?.t ?? 0;
-		const t1 = Math.max(t0 + 1, over ? (points.at(-1)?.t ?? 0) : now, points.at(-1)?.t ?? 0);
+		// Early on the time axis spans `minSpanMs`, so the first seconds fill in from the left
+		// rather than stretching across the panel.
+		const t1 = Math.max(t0 + minSpanMs, over ? (points.at(-1)?.t ?? 0) : now, points.at(-1)?.t ?? 0);
 		let lo = Infinity;
 		let hi = -Infinity;
 		for (const p of band) {

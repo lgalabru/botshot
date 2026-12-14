@@ -13,7 +13,8 @@
 		net,
 		tipping,
 		now,
-		over = false
+		over = false,
+		minSpanMs = 1
 	}: {
 		bars: FlowBar[];
 		bucketMs: number;
@@ -24,6 +25,8 @@
 		tipping: boolean;
 		now: number;
 		over?: boolean;
+		/** The shortest time the x axis spans. */
+		minSpanMs?: number;
 	} = $props();
 
 	let w = $state(400);
@@ -32,7 +35,7 @@
 
 	const view = $derived.by(() => {
 		const t0 = bars[0]?.t ?? 0;
-		const t1 = Math.max(t0 + bucketMs, over ? (bars.at(-1)?.t ?? 0) + bucketMs : now);
+		const t1 = Math.max(t0 + bucketMs, t0 + minSpanMs, over ? (bars.at(-1)?.t ?? 0) + bucketMs : now);
 		let top = 1;
 		for (const b of bars) top = Math.max(top, b.buy + b.bfBuy, b.sell + b.bfSell);
 		const x = (t: number) => pad.l + ((t - t0) / (t1 - t0)) * (w - pad.l - pad.r);

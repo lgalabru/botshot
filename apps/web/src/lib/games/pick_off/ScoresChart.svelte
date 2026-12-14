@@ -10,13 +10,16 @@
 		jumps,
 		now,
 		mySeatId = null,
-		over = false
+		over = false,
+		minSpanMs = 1
 	}: {
 		lines: ScoreLine[];
 		jumps: JumpFlag[];
 		now: number;
 		mySeatId?: string | null;
 		over?: boolean;
+		/** The shortest time the x axis spans. */
+		minSpanMs?: number;
 	} = $props();
 
 	let w = $state(400);
@@ -40,7 +43,7 @@
 			t1 = 1;
 		}
 		if (!over) t1 = Math.max(t1, now);
-		t1 = Math.max(t1, t0 + 1);
+		t1 = Math.max(t1, t0 + minSpanMs);
 		const m = Math.max(1, (hi - lo) * 0.08);
 		lo -= m;
 		hi += m;

@@ -59,7 +59,9 @@
 	const points = $derived(refPoints(doc.series));
 	const jumps = $derived(jumpFlags(doc.series));
 	const tips = $derived(tipWindows(doc.events, pub.tip, now));
-	const span = $derived(Math.max(now, points.at(-1)?.t ?? 0) - (points[0]?.t ?? 0));
+	// A minute of axis (or the whole stage, if shorter) from the start, so early bars stay thin.
+	const minSpanMs = $derived(Math.min(60_000, settings.duration_s * 1000));
+	const span = $derived(Math.max(minSpanMs, Math.max(now, points.at(-1)?.t ?? 0) - (points[0]?.t ?? 0)));
 	const bucketMs = $derived(bucketFor(span, settings.step_ms));
 	const lines = $derived(scoreLines(doc.series, pub.seats.map((s) => s.seat_id)));
 	const tape = $derived(tapeLines(pub.tape, now, 30));
@@ -97,9 +99,9 @@
 			<div class="book"><Book {book} {seatName} {over} /></div>
 			<div class="makers"><Makers {rows} {seatName} mySeatId={viewer.seat_id} {over} /></div>
 			<div class="charts">
-				<MarketChart {points} {jumps} {tips} trades={seen} {now} {over} />
-				<FlowChart {bars} {bucketMs} {jumps} {tips} net={pub.crowd.net_10s} tipping={!!top.tip} {now} {over} />
-				<ScoresChart {lines} {jumps} {now} mySeatId={viewer.seat_id} {over} />
+				<MarketChart {points} {jumps} {tips} trades={seen} {now} {over} {minSpanMs} />
+				<FlowChart {bars} {bucketMs} {jumps} {tips} net={pub.crowd.net_10s} tipping={!!top.tip} {now} {over} {minSpanMs} />
+				<ScoresChart {lines} {jumps} {now} mySeatId={viewer.seat_id} {over} {minSpanMs} />
 			</div>
 			<aside class="rail">
 				<Crowd crowd={pub.crowd} myName={spectator?.name ?? null} {over} />

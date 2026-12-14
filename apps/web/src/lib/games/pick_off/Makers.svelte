@@ -2,6 +2,7 @@
 	// The makers' board, best score first: each maker's quote and width, its inventory against the
 	// cap, profit, flow bonus and score, and its state in colour: picked off at the last jump (red,
 	// shaken, with what it lost), draining, starving, or the best of the last minute.
+	import { onDestroy, untrack } from 'svelte';
 	import { flip } from 'svelte/animate';
 	import { prefersReducedMotion } from 'svelte/motion';
 	import SeatAvatar from '../../show/SeatAvatar.svelte';
@@ -21,6 +22,37 @@
 		over?: boolean;
 	} = $props();
 
+	// Rows change places at most every two seconds: in a close race, or in the warm-up when every
+	// score is near zero, the board would otherwise reorder every step and never sit still.
+	const HOLD_MS = 2000;
+	let order = $state<string[]>([]);
+	let movedAt = 0;
+	let wake = $state(0);
+	let timer: ReturnType<typeof setTimeout> | null = null;
+	$effect(() => {
+		const ids = rows.map((r) => r.seat.seat_id);
+		void wake;
+		untrack(() => {
+			if (ids.length === order.length && ids.every((id, i) => id === order[i])) return;
+			const sameSeats = ids.length === order.length && ids.every((id) => order.includes(id));
+			const wait = HOLD_MS - (performance.now() - movedAt);
+			if (!sameSeats || over || wait <= 0) {
+				order = ids;
+				movedAt = performance.now();
+			} else if (!timer) {
+				timer = setTimeout(() => {
+					timer = null;
+					wake += 1;
+				}, wait);
+			}
+		});
+	});
+	onDestroy(() => timer && clearTimeout(timer));
+	const shown = $derived.by(() => {
+		const byId = new Map(rows.map((r) => [r.seat.seat_id, r]));
+		const held = order.map((id) => byId.get(id)).filter((r): r is MakerRow => !!r);
+		return held.length === rows.length ? held : rows;
+	});
 	const dense = $derived(rows.length > 9);
 	const size = (r: MakerRow) => (r.seat.model_bytes > 0 ? kib(r.seat.model_bytes) : r.seat.entry.replace(/^House: /, ''));
 	const fmt = (n: number) => signedCredits(n);
@@ -37,7 +69,7 @@
 		<span class="r">Score</span>
 	</div>
 	<ol>
-		{#each rows as r (r.seat.seat_id)}
+		{#each shown as r (r.seat.seat_id)}
 			<li class={['row', r.state, { me: r.seat.seat_id === mySeatId, dark: r.seat.dark }]} style:--c={seatColor(r.seat.seat_id)} animate:flip={{ duration: prefersReducedMotion.current ? 0 : 450 }}>
 				<span class="rank num">{r.rank}</span>
 				<span class="who">
