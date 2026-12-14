@@ -281,7 +281,12 @@ impl Stage {
     /// One spectator's part. `places` is each ranked taker's place on the people's board, and
     /// `of` how many are on it: worked out once for every spectator in a publish, since a big
     /// crowd would otherwise rank the whole crowd once per person.
-    pub(super) fn spectator_mine(&self, t: usize, places: &BTreeMap<usize, usize>, of: usize) -> Value {
+    pub(super) fn spectator_mine(
+        &self,
+        t: usize,
+        places: &BTreeMap<usize, usize>,
+        of: usize,
+    ) -> Value {
         let e = &self.e;
         let rules = &e.rules;
         let taker = &e.takers[t];

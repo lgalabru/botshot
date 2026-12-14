@@ -814,7 +814,7 @@ impl Engine {
                 ),
             ));
         }
-        let floor = (FUNDS_FLOOR * self.rules.crowd_start as f64 * UNITS as f64) as i128;
+        let floor = self.floor(self.rules.crowd_start);
         let equity =
             self.pnl(account, self.rules.crowd_start) + i128::from(self.rules.crowd_start) * UNITS;
         if equity < floor && (pos + signed).abs() > pos.abs() {
@@ -949,12 +949,15 @@ impl Engine {
         if let (Some(seen), Some(first)) = (self.seat0_seen.as_mut(), observations.first()) {
             seen.push(*first);
         }
-        for (i, observation) in observations.iter().enumerate() {
+        // Called in the rotation too: the first call after the stage thread wakes pays for the
+        // runtime's cold caches (ten times a warm call), so no seat is always first.
+        let n = self.makers.len();
+        for j in 0..n {
+            let i = (j + k as usize) % n;
             if !self.makers[i].out {
-                self.call(i, observation);
+                self.call(i, &observations[i]);
             }
         }
-        let n = self.makers.len();
         for j in 0..n {
             let i = (j + k as usize) % n;
             if !self.makers[i].out {
@@ -1434,7 +1437,7 @@ impl Engine {
 
     /// Who a tip for `jump` may go to now.
     pub fn tip_pool(&self, jump: u32, now_ms: u64) -> Vec<String> {
-        let floor = (FUNDS_FLOOR * self.rules.crowd_start as f64 * UNITS as f64) as i128;
+        let floor = self.floor(self.rules.crowd_start);
         let mut pool = Vec::new();
         for (t, taker) in self.takers.iter().enumerate() {
             let eligible = match taker.kind {

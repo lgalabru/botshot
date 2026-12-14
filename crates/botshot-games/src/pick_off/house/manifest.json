@@ -7,7 +7,7 @@
   "makers": {
     "tight_quoter": {
       "bytes": 794,
-      "sha256": "11301a49742f5fdb391b267f211a9c9aadb0720519fdf34065c7eed889039b12",
+      "sha256": "f53ff59950c6a801795c1c9c62827e81d5bee1d6823c7cbd6c8c0c2611f500ee",
       "kind": "fixed"
     },
     "wide_quoter": {
@@ -36,7 +36,7 @@
     },
     "flow_reader": {
       "bytes": 9739,
-      "sha256": "032c35795cd5ad0e3f03ea2828c37db3539a0ddc87d26541c0957ba2c582e938",
+      "sha256": "0659181ababf19360d266ed487f01f5e431671ac1df4b89c8f7fe270fb0eb8a5",
       "kind": "fitted",
       "inputs": [
         19,

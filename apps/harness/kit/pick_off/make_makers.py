@@ -43,12 +43,9 @@ def size_action(lots):
 
 # Fixed makers: action = observation @ w + b.
 FIXED = {
-    # Always one tick off ref; its size, not its price, gives way to inventory: a_bid_size =
-    # size(20) - 6 inventory, a_ask_size = size(20) + 6 inventory (index 3), so the side it is
-    # loaded on shows the minimum once it holds 20 lots.
     "tight_quoter": {
-        "b": [1 / MAX_OFFSET, 1 / MAX_OFFSET, size_action(20), size_action(20)],
-        "w": {(3, 2): -6.0, (3, 3): 6.0},
+        "b": [1 / MAX_OFFSET, 1 / MAX_OFFSET, size_action(50), size_action(50)],
+        "w": {},
     },
     # Four ticks off and deep: the backstop the crowd reaches when the inside thins out.
     "wide_quoter": {
@@ -66,7 +63,7 @@ FIXED = {
 FITTED = [
     {"id": "momentum_leaner", "inputs": [19, 20, 21], "seed": 3, "units": 64, "base": 1, "dead": 0.2, "lean": 0.15, "skew": 0.0,
      "data": "no_herds.bin"},
-    {"id": "flow_reader", "inputs": [19, 20, 21, 22], "seed": 4, "units": 64, "base": 1, "dead": 0.2, "lean": 0.2, "skew": 8 / MAX_OFFSET,
+    {"id": "flow_reader", "inputs": [19, 20, 21, 22], "seed": 4, "units": 64, "base": 1, "dead": 0.15, "lean": 0.15, "skew": 8 / MAX_OFFSET,
      "data": "observations.bin"},
 ]
 # Section 11's small reader: the flow reader's features, fewer of them.

@@ -585,6 +585,52 @@ fn an_account_under_the_funds_floor_may_only_reduce() {
 }
 
 #[test]
+fn a_maker_under_the_funds_floor_may_only_reduce_and_says_so() {
+    // A maker that starts with 1 credit, sold or bought into the first jump by a taker who
+    // knows its direction: the jump costs it more than it has, and from then on it quotes only
+    // the side that works its position down, and the public document says why.
+    let rules = Rules {
+        maker_cash: 1,
+        crowd_start: 100_000,
+        crowd_max_position: 50,
+        crowd_cooldown_ms: 0,
+        ..quick()
+    };
+    let mut e = engine(rules, &[ticks(1, 1)]);
+    run_to_trading(&mut e);
+    let jump = e.schedule.jumps[0];
+    let side = if jump.fraction > 0.0 {
+        Side::Buy
+    } else {
+        Side::Sell
+    };
+    let t = e.spectator("c1", "Knows", 0);
+    while e.step + 1 < jump.step {
+        let at = e.step_ms(e.step);
+        let _ = e.take(t, side, 5, at);
+        e.step();
+    }
+    let account = e.makers[0].account;
+    let held = e.position(account);
+    assert!(held.abs() >= 20, "the maker took the informed side: {held}");
+    assert!(!e.makers[0].posted.low_cash);
+    e.step();
+    assert_eq!(e.step, jump.step);
+    let posted = e.makers[0].posted;
+    assert!(
+        posted.low_cash,
+        "equity {} under the floor",
+        e.maker_equity(0)
+    );
+    if held > 0 {
+        assert!(posted.bid.is_none() && posted.ask.is_some(), "{posted:?}");
+    } else {
+        assert!(posted.ask.is_none() && posted.bid.is_some(), "{posted:?}");
+    }
+    assert_ledger(&e);
+}
+
+#[test]
 fn an_order_with_no_opposite_quote_is_refused() {
     // The maker may sell only up to its inventory room: once that is taken no ask rests until
     // the next requote, and a buy finds nothing.
@@ -1211,7 +1257,7 @@ fn every_action_answers_or_names_its_error() {
 // ---- The twenty-seed demo check ----------------------------------------------------------
 
 /// Twenty whole demo matches of the five house makers with a simulated crowd and backfill:
-/// prints who won each and what the jumps did. Slow in a debug build: run with
+/// prints who won each and what the jumps did, and checks the winner is not foregone. Slow in a debug build: run with
 /// `cargo test --release -p botshot-games pick_off::tests::twenty_demo_matches -- --ignored --nocapture`.
 #[test]
 #[ignore]
@@ -1278,10 +1324,10 @@ fn twenty_demo_matches() {
     println!("jumps {jumps}, tipped flow before {tipped_before}, a maker's loss at {loss_seen}");
     assert_eq!(tipped_before, jumps, "every jump has tipped flow before it");
     assert_eq!(loss_seen, jumps, "every jump costs some maker");
-    let reader = wins.get("flow_reader").copied().unwrap_or(0);
+    // No house maker is the foregone winner: none wins more than half, and three or more win.
     assert!(
-        wins.values().all(|&w| w <= reader),
-        "the flow reader wins most often: {wins:?}"
+        wins.values().all(|&w| w <= 10),
+        "no maker wins more than half: {wins:?}"
     );
-    assert!(wins.len() > 1, "the winner varies: {wins:?}");
+    assert!(wins.len() >= 3, "three or more makers win: {wins:?}");
 }

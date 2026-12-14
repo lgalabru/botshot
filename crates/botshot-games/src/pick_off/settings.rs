@@ -442,7 +442,7 @@ pub(crate) fn presets() -> Vec<Preset> {
             "Demo",
             "Eight minutes: eight tipped jumps, decoy herds and a bonus every 30 seconds.",
             json!({"duration_s": 480, "warmup_s": 10, "jump_every_s": 50, "tip_lead_s": 12,
-                   "tip_share": 0.12, "herd_every_s": 45, "herd_s": 6,
+                   "tip_share": 0.06, "tip_min": 2, "herd_every_s": 45, "herd_s": 6,
                    "bonus_window_s": 30, "flow_pool": 45, "active_s": 60}),
         ),
         preset(

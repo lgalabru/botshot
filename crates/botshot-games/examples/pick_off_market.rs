@@ -19,8 +19,8 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use botshot_games::pick_off::house::HOUSES;
 use botshot_exchange::Side;
+use botshot_games::pick_off::house::HOUSES;
 use botshot_games::pick_off::market::{Engine, LAYOUT, MakerSeed, TakerKind, credits};
 use botshot_games::pick_off::settings::{Rules, preset_rules_with};
 use botshot_kit::{Policy, PolicyError, Rng};
@@ -69,7 +69,12 @@ fn main() {
         }
         "sweep" => {
             let crowd = flag("--crowd").map_or(0, |n| n.parse().unwrap_or_else(|_| usage()));
-            sweep(&rules, &seeds, flag("--makers").as_deref().map(Path::new), crowd)
+            sweep(
+                &rules,
+                &seeds,
+                flag("--makers").as_deref().map(Path::new),
+                crowd,
+            )
         }
         _ => usage(),
     }
@@ -278,7 +283,11 @@ impl Crowd {
                     }
                     Role::Random => {
                         p.next_ms = now + 4_000 + self.rng.below(11_000);
-                        let side = if self.rng.chance(0.5) { Side::Buy } else { Side::Sell };
+                        let side = if self.rng.chance(0.5) {
+                            Side::Buy
+                        } else {
+                            Side::Sell
+                        };
                         Some((side, 1 + self.rng.below(5) as i64))
                     }
                 }
@@ -301,6 +310,9 @@ impl Crowd {
             .collect()
     }
 }
+
+/// The flow reader's score and pick-off loss in one stage, reading the flow and blind to it.
+type ReadOrBlind = ((i128, i128), (i128, i128));
 
 /// The bucket of `Crowd::results` for people who were tipped.
 const TIPPED: usize = 3;
@@ -411,7 +423,7 @@ fn sweep(rules: &Rules, seeds: &[u64], dir: Option<&Path>, crowd: usize) {
     let mut tally = vec![Tally::default(); files.len()];
     let mut jumps = 0usize;
     let mut tipped_take = 0.0;
-    let mut reader: Vec<((i128, i128), (i128, i128))> = Vec::new();
+    let mut reader: Vec<ReadOrBlind> = Vec::new();
     let mut roles = [(0.0f64, 0usize); 4];
     let mut tipped_people = 0usize;
     let mut idle_tipped = 0usize;
@@ -435,8 +447,16 @@ fn sweep(rules: &Rules, seeds: &[u64], dir: Option<&Path>, crowd: usize) {
                 roles[i].0 += take;
                 roles[i].1 += 1;
             }
-            tipped_people += engine.takers.iter().filter(|t| t.kind == TakerKind::Spectator && !t.tips.is_empty()).count();
-            idle_tipped += people.people.iter().filter(|p| p.role == Role::Idle && !engine.takers[p.taker].tips.is_empty()).count();
+            tipped_people += engine
+                .takers
+                .iter()
+                .filter(|t| t.kind == TakerKind::Spectator && !t.tips.is_empty())
+                .count();
+            idle_tipped += people
+                .people
+                .iter()
+                .filter(|p| p.role == Role::Idle && !engine.takers[p.taker].tips.is_empty())
+                .count();
         }
         let volume = engine.volume.max(1) as f64;
         let herd = herd_markouts(&engine);
@@ -530,7 +550,7 @@ fn sweep(rules: &Rules, seeds: &[u64], dir: Option<&Path>, crowd: usize) {
     }
     if !reader.is_empty() {
         let k = reader.len() as f64;
-        let mean = |f: &dyn Fn(&((i128, i128), (i128, i128))) -> i128| {
+        let mean = |f: &dyn Fn(&ReadOrBlind) -> i128| {
             reader.iter().map(|r| credits(f(r))).sum::<f64>() / k
         };
         let better = reader.iter().filter(|(a, b)| a.0 > b.0).count();
