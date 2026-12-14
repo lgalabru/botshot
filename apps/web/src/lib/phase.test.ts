@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { entriesOpen, playerGuidance, stageName } from './phase.ts';
+import type { Entry, Seat } from './api/types.ts';
 import { match } from './testing/fixtures.ts';
 
 describe('phase words', () => {
@@ -15,5 +16,17 @@ describe('phase words', () => {
 	});
 	test('guidance names the rewrite window between heats', () => {
 		expect(playerGuidance(match({ phase: 'intermission', stage: 1 }), null)).toContain('rewrite');
+	});
+	test('an entry that failed its check is not called in', () => {
+		const seat: Seat = { id: 's1', name: 'Ada', kind: 'player', has_entry: true, eliminated: false, joined_at: '2026-01-01T00:00:00Z' };
+		const sent = (status: 'pending' | 'passed' | 'failed'): Entry => ({
+			kind: 'module', seat_id: 's1', stage: 0, submitted_at: '2026-01-01T00:00:00Z', locked: false, digest: 'd', summary: '', text: null,
+			options: {}, files: [], house_id: null, check: { status, detail: null }
+		});
+		const open = match({ phase: 'registration', game: 'the_squeeze' });
+		expect(playerGuidance(open, seat, sent('passed'))).toContain('is in');
+		expect(playerGuidance(open, seat, sent('failed'))).toContain('failed its check');
+		expect(playerGuidance(open, seat, sent('pending'))).toContain('being checked');
+		expect(playerGuidance(open, seat)).toContain('is in');
 	});
 });

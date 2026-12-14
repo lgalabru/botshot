@@ -125,7 +125,7 @@
 		</div>
 		<div class="now notice info" role="status">
 			<Icon name="clock" />
-			<span>{playerGuidance(match, seat)}</span>
+			<span>{playerGuidance(match, seat, myEntry)}</span>
 		</div>
 	</header>
 

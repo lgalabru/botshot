@@ -96,7 +96,9 @@
 		{ kind: 'eliminated', title: 'ELIMINATED', subtitle: 'Tail Risk busts on a coin flip' },
 		{ kind: 'winner', title: 'WINNER', subtitle: 'Night Owls take the table' },
 		{ kind: 'ruling', title: 'RULING', subtitle: 'The judge voids the last trade' },
-		{ kind: 'info', title: 'MARKET HALT', subtitle: 'Volatility pause, 30 seconds' }
+		{ kind: 'info', title: 'MARKET HALT', subtitle: 'Volatility pause, 30 seconds' },
+		{ kind: 'alert', title: 'TIP OUT', subtitle: 'Six traders know where the price goes next' },
+		{ kind: 'hit', title: 'PICKED OFF', subtitle: 'Tight quoter sold 70 into the jump: −62.30' }
 	];
 	let momentNo = 0;
 	function moment(i: number) {
