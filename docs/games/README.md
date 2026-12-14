@@ -198,4 +198,5 @@ first two games are in the
 | Earnings Call | [earnings-call.md](earnings-call.md) |
 | Table Stakes | [table-stakes.md](table-stakes.md) |
 | The Pit | [the-pit.md](the-pit.md) |
+| The Squeeze | [the-squeeze.md](the-squeeze.md) |
 | Paper Trail | [paper-trail.md](paper-trail.md) |

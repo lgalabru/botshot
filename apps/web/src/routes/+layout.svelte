@@ -11,7 +11,7 @@
 
 	const nav = [
 		{ href: '/', label: 'Watch', match: (p: string) => p === '/' || p.startsWith('/watch') },
-		{ href: '/runs', label: 'Recorded runs', match: (p: string) => p.startsWith('/runs') },
+		{ href: '/runs', label: 'Recorded runs', short: 'Runs', match: (p: string) => p.startsWith('/runs') },
 		{ href: '/play', label: 'Play', match: (p: string) => p.startsWith('/play') || p.startsWith('/join') },
 		{ href: '/admin', label: 'Organize', match: (p: string) => p.startsWith('/admin') }
 	];
@@ -25,11 +25,13 @@
 	<div class="inner">
 		<a class="brand" href="/" aria-label="botshot home">
 			<svg width="22" height="22" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="var(--surface-3)" /><path d="M6 22 L12 14 L17 18 L26 8" fill="none" stroke="var(--accent)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" /><circle cx="26" cy="8" r="3" fill="var(--warn)" /></svg>
-			botshot
+			<span class="word">botshot</span>
 		</a>
 		<nav aria-label="Main">
 			{#each nav as item (item.href)}
-				<a href={item.href} aria-current={item.match(page.url.pathname) ? 'page' : undefined}>{item.label}</a>
+				<a href={item.href} aria-label={item.label} aria-current={item.match(page.url.pathname) ? 'page' : undefined}>
+					{#if item.short}<span class="long">{item.label}</span><span class="short">{item.short}</span>{:else}{item.label}{/if}
+				</a>
 			{/each}
 		</nav>
 		<ThemeToggle />
@@ -84,8 +86,21 @@
 		display: flex;
 		gap: 0.25rem;
 		flex: 1;
+		/* Should the links ever outgrow a narrow screen, they scroll in place: the header must
+		   never make the page wider than the phone, which would shrink every game beneath it. */
+		min-width: 0;
+		overflow-x: auto;
+		scrollbar-width: none;
+	}
+	nav::-webkit-scrollbar {
+		display: none;
+	}
+	.short {
+		display: none;
 	}
 	nav a {
+		flex: none;
+		white-space: nowrap;
 		color: var(--text-2);
 		text-decoration: none;
 		font-weight: 550;
@@ -104,9 +119,27 @@
 	@media (max-width: 480px) {
 		.inner {
 			gap: 0.5rem;
+			padding: 0.5rem 0.75rem;
 		}
 		nav a {
 			padding: 0.35rem 0.45rem;
+		}
+		/* The mark alone, and the shorter word for the runs page: the four links fit 360 px. */
+		.word,
+		.long {
+			display: none;
+		}
+		.short {
+			display: inline;
+		}
+	}
+	@media (max-width: 380px) {
+		nav {
+			gap: 0;
+		}
+		nav a {
+			padding: 0.35rem 0.35rem;
+			font-size: 0.86rem;
 		}
 	}
 </style>
