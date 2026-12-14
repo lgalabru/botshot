@@ -742,6 +742,20 @@ async fn media_get(
         .cloned()
         .ok_or_else(|| ApiErr::not_found(format!("There is no media {name:?}")))?;
     let path = app.hub().media_path(&slot.id, &info.name);
+    // Cloud Run refuses a response over 32 MiB that states its length, and recordings are
+    // larger. A range request is answered with at most MEDIA_CHUNK bytes from its start, which
+    // a video player follows with the next range; a whole-file request is streamed without a
+    // length, which the proxy passes through in chunks.
+    let mut request = request;
+    let ranged = match request.headers().get(header::RANGE) {
+        Some(value) => {
+            if let Some(capped) = value.to_str().ok().and_then(capped_range) {
+                request.headers_mut().insert(header::RANGE, capped);
+            }
+            true
+        }
+        None => false,
+    };
     // ServeFile streams the file and answers range requests, which video players use.
     let mut response = ServeFile::new(path)
         .try_call(request)
@@ -753,7 +767,34 @@ async fn media_get(
     {
         response.headers_mut().insert(header::CONTENT_TYPE, value);
     }
+    if !ranged && response.status() == StatusCode::OK && info.bytes > MEDIA_CHUNK {
+        response.headers_mut().remove(header::CONTENT_LENGTH);
+    }
     Ok(response)
+}
+
+/// The most bytes one range response carries; well under Cloud Run's 32 MiB response limit.
+const MEDIA_CHUNK: u64 = 8 << 20;
+
+/// A single `bytes=start-[end]` range that asks for more than [`MEDIA_CHUNK`], cut to that many
+/// bytes from its start. `None` leaves the header as it is: a small range, a suffix range
+/// (`bytes=-n`), several ranges, or one this does not understand.
+fn capped_range(value: &str) -> Option<HeaderValue> {
+    let spec = value.trim().strip_prefix("bytes=")?;
+    if spec.contains(',') {
+        return None;
+    }
+    let (start, end) = spec.split_once('-')?;
+    let start: u64 = start.trim().parse().ok()?;
+    let limit = start.checked_add(MEDIA_CHUNK - 1)?;
+    let end = match end.trim() {
+        "" => u64::MAX,
+        end => end.parse().ok()?,
+    };
+    if end <= limit {
+        return None;
+    }
+    HeaderValue::from_str(&format!("bytes={start}-{limit}")).ok()
 }
 
 async fn media_put(
@@ -1291,5 +1332,32 @@ mod origin_tests {
             client_address(&headers, Some(peer)),
             Some("192.0.2.1".parse().unwrap())
         );
+    }
+}
+
+#[cfg(test)]
+mod media_range_tests {
+    use super::{MEDIA_CHUNK, capped_range};
+
+    #[test]
+    fn a_large_or_open_range_is_cut_to_one_chunk_from_its_start() {
+        let end = MEDIA_CHUNK - 1;
+        assert_eq!(
+            capped_range("bytes=0-").unwrap(),
+            format!("bytes=0-{end}").as_str()
+        );
+        assert_eq!(
+            capped_range("bytes=100-999999999").unwrap(),
+            format!("bytes=100-{}", 100 + end).as_str()
+        );
+    }
+
+    #[test]
+    fn small_suffix_and_multiple_ranges_are_left_alone() {
+        assert!(capped_range("bytes=0-1023").is_none());
+        assert!(capped_range(&format!("bytes=0-{}", MEDIA_CHUNK - 1)).is_none());
+        assert!(capped_range("bytes=-500").is_none());
+        assert!(capped_range("bytes=0-10,20-30").is_none());
+        assert!(capped_range("items=0-").is_none());
     }
 }
