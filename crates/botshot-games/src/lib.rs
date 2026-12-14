@@ -10,6 +10,7 @@ use botshot_kit::Game;
 
 pub mod burn_rate;
 pub mod earnings_call;
+pub mod fine_print_shared;
 pub mod last_call;
 #[cfg(feature = "sandbox")]
 pub mod sandbox;
@@ -31,6 +32,7 @@ pub fn games() -> Vec<Arc<dyn Game>> {
     games.push(Arc::new(the_pit::ThePit));
     games.push(Arc::new(the_desk::TheDesk));
     games.push(Arc::new(the_squeeze::TheSqueeze));
+    games.push(Arc::new(fine_print_shared::FinePrintShared));
     #[cfg(feature = "sandbox")]
     games.push(Arc::new(sandbox::CoinToss));
     games

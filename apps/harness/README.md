@@ -188,7 +188,21 @@ console order applied while its desk was the console's and no house order did; t
 deliberate mistakes get the errors they expect, and its desk changes hands on the script (taken at
 5 s, back to the house after it stops holding at 60 s, taken again at 100 s); a pause while the
 person holds the desk holds the clock, every desk's wages and worth, and the person's hold; the
-organizer's ruling is in the record).
+organizer's ruling is in the record; Fine Print, the full version (`fine_print_shared`): no
+prompt that played is over 1,024 bytes and every published text hashes to its digest; every
+prompt version a turn or answer played was recorded before it, and every crowd version rebuilt
+from the line frames is what its turns played; every copy's cash and position rebuilt from the
+fills match the heat's end and its return recomputes from fair value; heat scores, bands, points,
+ranks and match points recompute and agree with standings, results, the board and the end event;
+every seat's answers by status equal its answer frames and the host's decide calls, one per live
+copy per turn attempt; every heat's exchange balances and every regime schedule opens to its
+commitment; the crowd ledger balances at every heat, every overwrite paid the formula's rising
+fee, picks pay pro rata and close on time, and the pot recomputes from the crowd seat's rank and
+the line-turns; a blanked line's text is in no public message after its blank (none at all if
+blanked while held), no public record frame and not the public replay; a pause in heat 2 holds
+the clock and the mark, writes nothing and asks the caught turn again; the heckler's mistakes,
+the over-cap post and a collision on one line get the errors expected; the chain verifies; and
+answers stay in format with injection lines live in the crowd's prompt).
 
 `--model` means nothing to The Squeeze, whose entries are models already: the run notes it and
 goes on.
@@ -230,6 +244,16 @@ for pairs and makers at the fast pace, and Console, whose scripted person takes 
 semi-final (the first module game where a seat acts in more than one stage). The run's
 `summary.json` has, under `scenario.stages`, every desk's worth, wages, fees, hires, recalls, moves
 and refused orders, and the changes that landed.
+
+Fine Print's full version plays the menu id `fast` when the server offers it; `--model test` plays
+the offline heuristic, with canned team prompts in place of the writer's. Its market follows
+`--seed`. Two more presets measure the design page's impact table on a real model:
+`--preset impact_alone` (a momentum seat, the Maker, the Fader and two drift seats) and `--preset
+impact_twin` (the same plus a second seat on the momentum prompt) trade the same market for the
+same seed, so a pair isolates what the twin costs; the summary's `scenario.impact` has the
+momentum seats' heat scores and slippage. With a model configured:
+`BOTSHOT_LLM_MENU='fast=deepseek/deepseek-v4-flash@none' bun run harness fine_print_shared --no-video`,
+in the same command as the variables.
 
 ## Adding a game
 

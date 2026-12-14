@@ -51,7 +51,7 @@ botshot's own exchange, or needs no market at all.
 
 | # | Game | First version on botshot | From MTX | botshot builds beyond the shared pieces | Needs a crowd |
 | --- | --- | --- | --- | --- | --- |
-| 7 | [Fine Print](fine-print.md) | Prompts on the shared model, several runs each, separate matched markets | Works today. Copied prompts competing needs U10 | LLM gateway, the 1 KB cap and every prompt version in the record, crowd seat | No |
+| 7 | [Fine Print](fine-print.md) | Prompts on the shared model, several runs each, separate matched markets | Works today. The second version, `fine_print_shared` (copies of every prompt in one book on botshot's exchange), has its rules built; screens to come | LLM gateway, the 1 KB cap and every prompt version in the record, crowd seat | No |
 | 2 | [Stop Hunt](stop-hunt.md) | Trader models against built-in attacks, then player Hunters | Works today for the first stage. U5, U6 help; U7, U8 for player Hunters | Sandboxed model runner, bracket, health bar | No |
 | 9 | [Burn Rate](burn-rate.md) | A brief on the shared model with a price on every model call and a menu of models, on one shared market | Nothing: runs on botshot's exchange | Metering, a per-seat ledger of play credits, a news wire | No |
 | 1 | The Squeeze | Each team's ladder of models on matched markets; the cap halves each ring and the bottom is cut | Works today on separate markets. One shared market needs U10 | Hot swap between rings in the runner, per-ring cap, elimination schedule, the early-drop multiplier | No |
