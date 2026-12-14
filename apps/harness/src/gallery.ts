@@ -5,8 +5,8 @@
 
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { aboutOf, gameOrder } from './about.ts';
-import { storyOf } from './story.ts';
+import { aboutOf, gameOrder } from '../../web/src/lib/runs/about.ts';
+import { storyOf } from '../../web/src/lib/runs/story.ts';
 import type { RunSummary } from './summary.ts';
 
 export interface GalleryRun {
