@@ -544,7 +544,8 @@ export function trainingRows(pub: SiPublic, series: Record<string, Json[]>, now:
 			seat: s,
 			rank: i + 1,
 			val,
-			label: label.get(s.seat_id) ?? valText(val),
+			// Grouped thousands, as the chart writes them, rather than the document's plain label.
+			label: val == null ? (label.get(s.seat_id) ?? '—') : valText(val),
 			move,
 			sinceMs: s.last_upload_ms != null ? Math.max(0, now - s.last_upload_ms) : null,
 			pending: Math.min(pendingBy.get(s.seat_id) ?? 0, 9),
