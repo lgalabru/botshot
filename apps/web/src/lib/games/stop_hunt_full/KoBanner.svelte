@@ -34,7 +34,8 @@
 		justify-items: center;
 		gap: 0.3rem;
 		width: min(38rem, 94%);
-		padding: 0.7rem 1.4rem 0.9rem;
+		min-width: 0;
+		padding: 0.7rem min(1.4rem, 4vw) 0.9rem;
 		border-radius: 12px;
 		background: color-mix(in srgb, var(--surface) 92%, transparent);
 		border: 1px solid color-mix(in srgb, var(--bad) 60%, transparent);
@@ -48,7 +49,8 @@
 		opacity: 0;
 	}
 	.word {
-		font-size: 2.6rem;
+		/* On a phone the word at full size is wider than the card it lands on. */
+		font-size: min(2.6rem, 7.5vw);
 		font-weight: 950;
 		letter-spacing: 0.2em;
 		line-height: 1;
