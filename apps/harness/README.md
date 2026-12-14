@@ -188,7 +188,34 @@ console order applied while its desk was the console's and no house order did; t
 deliberate mistakes get the errors they expect, and its desk changes hands on the script (taken at
 5 s, back to the house after it stops holding at 60 s, taken again at 100 s); a pause while the
 person holds the desk holds the clock, every desk's wages and worth, and the person's hold; the
-organizer's ruling is in the record).
+organizer's ruling is in the record; Paper Trail, two sets. From `paper_trail_sim verify`, which reruns
+the model runner and reports each of its checks as its own `verify: …` check: every reader call
+reruns on inputs rebuilt from the tape and the seat's previous file and gives the recorded digests,
+no house call is late, scores recompute from the case files to 10⁻⁹, and its own copies of the
+lottery, choice, close, bust, forfeit, pot, ledger and people checks. Recomputed in the scenario
+itself: the Fixer's text file and Stop Hunt sample fail the game's check as `not_a_model` and
+`bad_contract`, its 300 KiB file is refused by the host as `413 too_large` (the game's own
+`over_cap` check never sees a file over the slot's size), and Flow reader's file then passes; every seat's digest is its file's;
+cash sums to zero and positions net to zero in every check frame and organizer document; every
+lottery opens to its commitment and redraws the same from its opened seed and eligible list (the
+kit's generator re-implemented in TypeScript), each eligible list recomputes from the tape's taker
+fills and the opt-outs, nobody is drawn twice running and no opted-out spectator is drawn; every
+choice opens to its commitment and is on its shortlist; every close is `round_to_tick(fair_end ×
+(1 + jump))`; every insider's profit recomputes from its fills, fees and the closes, every busted
+insider forfeits `max(0, profit)` and every pot share is the carry plus forfeits split in equal
+hundredths among spectators with a filled order who were not insiders; every bust is the first tick
+the pooled belief, recomputed from the case files, was over the line for the hold, and no insider
+left unbusted had such a window; at least one bust and one insider who got away; the people rank by
+cash, rounds traded and join order; the audit redraws every lottery and names no suspect; no public
+document (replay or live) or spectator's feed shows an insider, a choice, a shortlist or an answer
+before the reveal, a story only once busted, and each insider's part is its own drawn slot; a pause
+with nothing over the line and, when an insider is over the line in time, a second while its hold
+counts, each holding the clock, the time to the reveal, the tape and every hold, with no game frame
+while paused; the heckler, the chooser who makes every mistake and the late chooser draw all sixteen
+spectator errors a live server can give, and the organizer its five; the ruling is on the record;
+every action in the stage's first six seconds is answered; and a second short match checks
+`end_round` (trading ends at the next step), `forfeit` (the insider's profit goes to the pot) and
+`disqualify` (out, ranked last, in a public frame)).
 
 `--model` means nothing to The Squeeze, whose entries are models already: the run notes it and
 goes on.
@@ -217,6 +244,18 @@ same command as the variables. Its room is the seven built-in characters and one
 crowd is sixteen backers, four posters (one posting a fake host notice) and a heckler. The run's
 `summary.json` has one line per round under `scenario.rounds`: deals, counters, seats done and when,
 points, claims and false claims, order-like lines, crowd posts and prices, calls, tokens and cost.
+
+`--model` means nothing to Paper Trail either: its seats are reader files. The checks that rerun
+readers need `target/release/examples/paper_trail_sim` (`cargo build --release -p botshot-games
+--example paper_trail_sim`). Three spectator errors cannot be drawn on a live server, and the run
+says so: `trade_failed` is the exchange's catch-all for refusals the game's own checks already
+stop, and the exchange's own cap and halt refusals (`over_cap`, `market_closed`) sit behind the
+game's checks for the same errors. The crowd is the runner's 22 plus eight phones the scenario
+drives with the same rules, so a drawn phone is filmed at phone width while it chooses and while it
+is in danger; `summary.json` lists every insider (choice, bust, forfeit), the round scores, false
+alarms, the crowd's best and worst and the slowest call under `scenario`.
+`PAPER_TRAIL_FILES=<dir>` seats only teams, each uploading the next `.onnx` file of the directory:
+the start of a stage with files near the size cap.
 
 Last Call plays the menu's `fast` model in the same way; its summary's `scenario` section reports,
 per seat, the hands right against always staking the bank's most common answer, the busts by hand,

@@ -964,7 +964,7 @@ impl Stage {
         self.moves = Moves::default();
         self.previous_tick_ms = None;
         self.marks.clear();
-        self.read_upto = self.tape.len();
+        self.flush_tape(ctx, t);
         self.pooled = score::prior_cells(&prior);
         for seat in &mut self.seats {
             seat.samples.clear();
@@ -1530,6 +1530,23 @@ impl Stage {
         self.dirty = true;
     }
 
+    /// Records the rows sent after the phase's last tick, which no reader will see (the next
+    /// phase starts a fresh tape), so the record still holds every order and fill.
+    fn flush_tape(&mut self, ctx: &mut StageCtx, t: u64) {
+        if self.read_upto < self.tape.len() {
+            let rows: Vec<Value> = self.tape[self.read_upto..]
+                .iter()
+                .map(Row::to_json)
+                .collect();
+            ctx.record(
+                "pt.tape",
+                json!({"tick": self.ticks, "at_ms": t, "rows": rows, "tail": true}),
+                Visibility::Public,
+            );
+        }
+        self.read_upto = self.tape.len();
+    }
+
     /// After a trading tick's calls: every seat sampled, the pool, the line and the bust.
     fn sample_and_pool(&mut self, ctx: &mut StageCtx, t: u64) {
         self.round.sample_ms.push(t);
@@ -1693,6 +1710,7 @@ impl Stage {
     // ---- The reveal -----------------------------------------------------------------------
 
     fn reveal(&mut self, ctx: &mut StageCtx, t: u64) {
+        self.flush_tape(ctx, t);
         let round = self.round.round;
         let rules = self.rules.clone();
         let mut fair_end = [0.0; COMPANIES];

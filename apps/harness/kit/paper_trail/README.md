@@ -39,6 +39,6 @@ own: a decayed signed flow and gross volume per company, and for the whale watch
 hashed trader slots' net position over the round. The readout is one multinomial logistic
 regression shared by every company, fitted on standardized features with the standardization
 folded into the weights. The script's docstring gives the arithmetic, which the graph repeats.
-Temperature is taken on a readout's departure from the round's prior, so the hothead (0.5) is
+Temperature is taken on a readout's departure from the round's prior, so the hothead (0.7) is
 surer of what it reads and the skeptic (2, then mixed half and half with the prior) leans back
 to the prior rather than to every outcome alike.

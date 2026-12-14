@@ -5,6 +5,7 @@ import { scenario as burnRate } from './burn_rate.ts';
 import { scenario as earningsCall } from './earnings_call.ts';
 import { scenario as finePrint } from './fine_print.ts';
 import { scenario as lastCall } from './last_call.ts';
+import { scenario as paperTrail } from './paper_trail.ts';
 import { scenario as sandbox } from './sandbox.ts';
 import { scenario as stopHunt } from './stop_hunt.ts';
 import { scenario as tableStakes } from './table_stakes.ts';
@@ -17,6 +18,7 @@ export const SCENARIOS: Record<string, Scenario> = {
 	earnings_call: earningsCall,
 	fine_print: finePrint,
 	last_call: lastCall,
+	paper_trail: paperTrail,
 	stop_hunt: stopHunt,
 	table_stakes: tableStakes,
 	the_desk: theDesk,

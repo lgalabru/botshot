@@ -1688,3 +1688,45 @@ fn a_reader_that_will_not_load_reads_the_prior_out_of_the_pool() {
         assert_eq!(row.score, 0.0);
     }
 }
+
+#[test]
+fn a_show_spreads_busts_getaways_and_false_alarms_over_its_six_rounds() {
+    // The whole show preset with the house readers and the backfill alone: the drama must not
+    // all land in one round. Whether the board stays open to the last round depends on the crowd
+    // (`paper_trail_sim sweep --preset show --crowd 30`), which this host does not play.
+    let out = game("show", 1).run();
+    let stage = &out.stages[0];
+    ledger_held(stage);
+    let events = stage.events(&Viewer::Public);
+    let at = |kind: &str, round: u64| {
+        events
+            .iter()
+            .find(|e| e.kind == kind && e.data["round"].as_u64() == Some(round))
+            .map(|e| e.at_ms)
+            .unwrap()
+    };
+    let reveals = public_frames(stage, "pt.reveal");
+    assert_eq!(reveals.len(), 6);
+    let (mut with_bust, mut with_getaway, mut with_false_alarm) = (0, 0, 0);
+    for reveal in &reveals {
+        let round = reveal["round"].as_u64().unwrap();
+        let insiders = reveal["insiders"].as_array().unwrap();
+        let busted = insiders.iter().filter(|i| i["busted"] == true).count();
+        with_bust += usize::from(busted > 0);
+        with_getaway += usize::from(busted < insiders.len());
+        let outcomes = reveal["outcomes"].as_array().unwrap();
+        let (from, to) = (at("round_started", round), at("reveal", round));
+        let false_alarms = events
+            .iter()
+            .filter(|e| e.kind == "line_crossed" && e.at_ms >= from && e.at_ms <= to)
+            .filter(|e| outcomes[e.data["company"].as_u64().unwrap() as usize] != e.data["outcome"])
+            .count();
+        with_false_alarm += usize::from(false_alarms > 0);
+    }
+    assert!(with_bust >= 3, "busts in only {with_bust} rounds");
+    assert!(with_getaway >= 3, "getaways in only {with_getaway} rounds");
+    assert!(
+        with_false_alarm >= 4,
+        "false alarms in only {with_false_alarm} rounds"
+    );
+}

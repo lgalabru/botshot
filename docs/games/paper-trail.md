@@ -1,7 +1,7 @@
 # Paper Trail
 
-**Status: rules built** (`crates/botshot-games/src/paper_trail/`, house readers trained and tuned; no screen
-yet). [Games.md](../../Games.md#6-paper-trail) format 6, a module game on [the platform
+**Status: rules built, harness scenario written** (`crates/botshot-games/src/paper_trail/`, house readers
+trained and tuned; `apps/harness/src/games/paper_trail.ts`; no screen yet). [Games.md](../../Games.md#6-paper-trail) format 6, a module game on [the platform
 contract](../platform.md); its model files follow The Squeeze's page (`docs/games/the-squeeze.md`). Numbers are
 starting values for rehearsal; keys, fields, kinds and event names are fixed.
 
@@ -77,7 +77,13 @@ reads zeros, the prior. At each trading tick, after the calls, each seat is **sa
 q'_c(o_c) − ln prior(o_c)]`, `o_c` the true outcome. `round_score = 100 × mean(pts)` over the round's samples;
 `score` sums round scores. The prior scores 0, confident wrong files go below it, and an early right file beats
 a late one. A company whose story broke is sampled at each seat's `q'` of the bust. Ranks: `score`, last round
-score, fewer `late + invalid` calls, smaller file, then `ctx.rng("tiebreak")` as a `ruling`. Scores stay hidden
+score, fewer `late + invalid` calls, smaller file; then, within a group still tied, a seat whose file is a
+copy of a house reader seated in the group (same digest) ranks below that house seat, so uploading a house
+file never wins on seat order; the rest of the group is ordered by `ctx.rng("tiebreak")`. Either way the
+order is posted as a `ruling` ("Tie on score: Skeptic wins the draw." or "Tie on score: Fixer plays the
+house's own file, so it ranks below it.") and each tied row's `detail.tie` says `{ with, by: 'copy' |
+'original' | 'draw' }`. The live board breaks a score tie the same way, copies below originals, then seat
+order. Scores stay hidden
 until each reveal: they would leak the truth.
 
 **Pool and bust.** At each trading tick `pooled` is the mean `q'` per cell over the **pooled seats** (not
@@ -86,8 +92,9 @@ tick below clears it; at a tick when it has been over at least `bust_hold_s`, th
 `pt.choice_open` is written, event `busted` names company and event, `Jump { fraction: jump }` is scheduled on
 that market for the next step, and the round's profit is forfeit. The insider's code is shown only at the
 reveal. **Forfeit:** `max(0, cash after settlement − cash at round start)`, moved by `charge` to the `pot`
-account. **Pot:** after settlement, split equally in hundredths among spectators who sent a `trade` this round
-and were not insiders; the remainder stays.
+account. **Pot:** after settlement, split equally in hundredths among spectators an order of whose (a `trade` or a
+`close`) filled this round and who were not insiders; the remainder stays. A refused tap earns no share,
+so the pot cannot be farmed by tapping into an empty book.
 
 **Worked example.** Show, six seats, `k` 3, a line of 0.50 for round numbers (the default is 0.14): prior `none`
 .5, each event 1/12. Round 2: 61 eligible (38 people); slot 1, `#0412`, gets VOLT and ORCA, chooses ORCA `merger`
@@ -116,7 +123,7 @@ of the pool, ranked last. *An insider who leaves:* its choice stands or is made 
 | `step_ms` / `call_ms` | int, ms | 500 / 3000 | 100–2000 / 500–10000, a multiple of `step_ms` | 500 / 3000 | 500 / 2000 | 250 / 1000 |
 | `deadline_ms` / `max_model_bytes` | int, ms per call / bytes | 100 / 262144 | 10–1000 / 16384–4194304 | 100 / 262144 | 100 / 262144 | 100 / 262144 |
 | `insiders` / `real_first` | int / bool | 3 / true | 1–3 | 3 / true | 2 / true | 1 / true |
-| `bust_threshold` / `floor_mix` | float | 0.14 / 0.02 | 0.1–0.95 / 0.001–0.2 | 0.14 / 0.02 | 0.14 / 0.02 | 0.14 / 0.02 |
+| `bust_threshold` / `floor_mix` | float | 0.14 / 0.02 | 0.1–0.95 / 0.001–0.2 | 0.14 / 0.02 | 0.12 / 0.02 | 0.14 / 0.02 |
 | `crowd_target` / `backfill_min` | int | 100 / 10 | 0–300 | 100 / 10 | 100 / 10 | 30 / 10 |
 | `bust_hold_s` / `backfill_gap_s` | int / float, s | 5 / 60 | 0–60 / 2–120 | 5 / 60 | 4 / 60 | 1 / 4 |
 | `start_balance` / `max_notional` | int, credits | 10000 / 20000 | 1000–1000000 | 10000 / 20000 | 10000 / 20000 | 10000 / 20000 |
@@ -145,7 +152,7 @@ under `deadline_ms / 5` (`slow`); the same input twice gives the same bytes (`no
 | `prior` | Prior | Zeros in the answer: always the prior. Scores 0; the baseline |
 | `flow_reader` | Flow reader | Per company, decayed signed taker notional and the price move; a trained readout |
 | `whale_watcher` | Whale watcher | Flow reader plus 16 hashed trader slots of net notional per company: a concentration feature |
-| `hothead` | Hothead | Whale watcher's readout at temperature 0.5: early, confident, fooled by trails |
+| `hothead` | Hothead | Whale watcher's readout at temperature 0.7: early, confident, fooled by trails |
 | `skeptic` | Skeptic | Flow reader at temperature 2, mixed half and half with the prior |
 
 **The training kit** (harness builder): `apps/harness/kit/paper_trail/make_readers.py`, Python with `numpy` and
@@ -226,7 +233,7 @@ other file.
 | --- | --- | --- | --- | --- |
 | `trade` | spectator | `company` (ticker), `side`, `size` ∈ {5, 20, 50} lots | `{ order_id, filled, avg_price, position, cash, equity }` | `market_closed`, `unknown_company`, `bad_size`, `over_cap`, `insufficient`, `no_liquidity`, `rate_limited` |
 | `close` | spectator | `company` | as `trade` | `market_closed`, `unknown_company`, `flat`, `no_liquidity`, `rate_limited` |
-| `choose` | spectator | `company`, `event` | `{ round, company, event, jump_pct, commitment }` | `not_insider`, `already_chosen`, `choose_closed`, `not_on_shortlist`, `unknown_event` |
+| `choose` | spectator | `company`, `event` | `{ round, company, event, jump_pct, commitment }` | `not_insider`, `already_chosen`, `choose_closed` (also once the choice was made for it), `not_on_shortlist`, `unknown_event` |
 | `opt_out` | spectator | `out` (bool) | `{ eligible_next }` | none |
 | `ruling` | organizer | `text`, `seat_id?` | `{ event_id }` | `bad_text` |
 | `end_round` | organizer | none | `{ round, at_ms }` | `not_trading` |
@@ -319,8 +326,8 @@ tick; `scores` `[at_ms, round, s_0 … s_n]` in `seats` order, each reveal; `pot
 ## 8. Results
 
 `standings` are the readers' ranks. Row: `score`; `headline` `Won · 1,040 · 182 KiB` or `4th · 310`; `detail`:
-`{ score, round_scores, bytes, digest, calls, late, invalid, failed, busts_joined, lead_s }` (`busts_joined`:
-busts while its `q'` on the cell was over the threshold). `summary`: `{ rounds, insiders: { total, people,
+`{ score, round_scores, bytes, digest, calls, late, invalid, failed, busts_joined, lead_s, tie }` (`busts_joined`:
+busts while its `q'` on the cell was over the threshold; `tie` as in section 2, null without a tie). `summary`: `{ rounds, insiders: { total, people,
 backfill, auto, busted }, pot: { forfeited, paid }, people: [{ rank, name, trader, profit, rounds_traded,
 insider_rounds, busted }], audit }`. People rank by final cash, then rounds traded, then earlier join.
 
@@ -332,7 +339,7 @@ insider_rounds, busted }], audit }`. People rank by final cash, then rounds trad
 | `pt.round` | `{ round, markets, opens, prior, k, real_active, backfill_active }` | public |
 | `pt.lottery_commit` / `pt.lottery_open` | Kit `Commitment` over the draw (section 2); its opening at the reveal | public |
 | `pt.choice_commit` / `pt.choice_open` | `{ round, slot, at_ms, by, commitment }`; `{ round, slot, company, event, salt }` | public |
-| `pt.tape` | per tick `{ tick, at_ms, rows }`, a row `[id, at_ms, kind, company, side, price, size, trader, counter, filled]` | public |
+| `pt.tape` | per tick `{ tick, at_ms, rows }`, a row `[id, at_ms, kind, company, side, price, size, trader, counter, filled]`; at a phase's end `{ tick, at_ms, rows, tail: true }` with the rows after its last tick, which no reader sees | public |
 | `pt.call` | per tick per seat: `[{ chunk, input_sha256, output_sha256, status, micros }]`; inputs hashed as `tape ‖ context ‖ case_file` bytes | public |
 | `pt.case` | per tick `{ tick, files: { seat_id: base64 } }`, the files after the tick's calls (about 12 MB for an eight-seat show) | public |
 | `pt.bust` | `{ round, slot, company, event, ticks: [[at_ms, pooled]], forfeit }` | public |
@@ -398,27 +405,54 @@ immediate-or-cancel only) and a known cheat (`disqualify`, `forfeit`). **It cann
 several browsers, a team member in the crowd, signals in timing and choice of company, or a host that picks its
 own seed: the audit only makes these visible.
 
-`apps/harness/src/games/paper_trail.ts`, preset `demo`, six seats; no model gateway is used.
-- **Teams:** the five house readers and `fixer`, which uploads a text file (`not_a_model`), the Stop Hunt sample
-  (`bad_contract`) and a 300 KiB file (`over_cap`), then `flow_reader`'s file.
-- **Crowd:** 30 spectators by actions, backfill to 100: 20 tap at random every 8–20 s, 6 follow the room's
-  hottest cell, 4 fade it, one opts out in the warm-up. A drawn spectator chooses after 3–15 s and trades
-  carefully (20 lots every 20 s) or obviously (50 lots every 3 s), alternately. One sends bad actions (a trade
-  in `break`, size 7, `choose` when not an insider, off its shortlist and twice, eleven taps in 10 s, a trade
-  past its cap) and expects each error.
-- **Checks**, from `record.jsonl` by `paper_trail_sim verify --record <file> --readers <dir>`: every `pt.case`
-  file is 1,024 bytes and is what the seat's reader returns rerun on inputs rebuilt from `pt.tape` and its
-  previous file alone, every `pt.call` digest equal; scores recompute from `pt.case`, the opened outcomes and
-  the prior to 10⁻⁹; every bust is the first tick at which the pooled `q'` had been over the threshold for the
-  hold, and no unbusted insider had such a window; each lottery opens to its commitment and redraws the same,
-  the opted-out spectator never drawn, nobody twice running; each choice opens to its commitment, on its
-  shortlist; each close is `round_to_tick(fair_end × (1 + jump))`, or `fair_end` after a bust; cash sums to 0
-  and positions net to 0 in every `pt.checks`; each forfeit and pot share recomputes; the people's ranking
-  recomputes from `pt.people`; at least one bust and one insider not busted; no late house calls; the chain
-  verifies; no feed gaps.
+`apps/harness/src/games/paper_trail.ts`, preset `demo`, six seats; no model gateway is used and `--model` is
+noted and ignored.
+- **Teams:** `fixer`, seated first so a copy of a house file would win a tie on seat order under a naive rule,
+  uploads a text file (`not_a_model`), the Stop Hunt sample (`bad_contract`) and a 300 KiB file (the host
+  refuses the body, `413 too_large`, before the game's `over_cap` check can see it), then `flow_reader`'s
+  file; then the five house readers. `--seats 7` and `8` add Copycat and Doubter with Whale watcher's and
+  Skeptic's files. `PAPER_TRAIL_FILES=<dir>` seats only teams with the directory's files, to measure a
+  stage's start with files near the cap.
+- **Crowd:** 30 spectators by actions (the runner's 22 and eight phones the scenario drives the same way,
+  so a drawn phone is filmed at phone width), backfill to 100. Of every 30, 20 tap at random every 8–20 s
+  (a quarter of their turns close a holding), 6 follow the room's hottest cell and 4 fade it (with no hot
+  cell they close a holding); the first opts out in the warm-up. Every size fits the cap and the margin the
+  screen shows. A drawn spectator chooses after 3–15 s and trades obviously (50 lots every 3 s) or
+  carefully (20 lots every 20 s), alternately, the first drawn obviously; round 1's slot 1 first chooses
+  off its shortlist, then an event not on the menu, then validly, then again; round 2's slot 1 chooses a
+  second after its time, when the choice has been made for it. `paper_trail_sim sweep` plays the same
+  crowd, so the sweep measures this room.
+- **Live roles:** the organizer draws `not_trading`, `bad_text`, `unknown_trader` and `unknown_seat`,
+  posts a ruling, pauses round 1 with nothing over the line and again while an insider's cell is over the
+  line with its hold counting (when one is, in time); a heckler with four opted-out accounts draws
+  `bad_size`, `unknown_company`, `bad_side`, `flat`, `not_insider`, `forbidden` and `unknown_action`, sweeps
+  ORCA's asks with three accounts for `no_liquidity`, then `over_cap` and `insufficient`, eleven taps for
+  `rate_limited`, and a trade and a close at the reveal for `market_closed`; the chooser's mistakes and the
+  late chooser draw `not_on_shortlist`, `unknown_event`, `already_chosen` and `choose_closed`. Not reachable
+  on a live server: `trade_failed` (the exchange's catch-all, behind the game's own checks) and the
+  exchange's own cap and halt refusals (the game refuses first with the same names). An early bird taps from
+  the stage's first instant. A second short match (`quick_test`, three house seats, two spectators) runs
+  `forfeit` on the drawn spectator, then `end_round`, then `disqualify` in round 2, and checks each from its
+  record.
+- **Checks**, from `record.jsonl` by `paper_trail_sim verify --record <file> --readers <dir> --json`, each
+  its own harness check: every `pt.case` file is 1,024 bytes and is what the seat's reader returns rerun on
+  inputs rebuilt from `pt.tape` and its previous file alone, every `pt.call` digest equal; scores recompute
+  from `pt.case`, the opened outcomes and the prior to 10⁻⁹; every bust is the first tick at which the pooled
+  `q'` had been over the threshold for the hold, and no unbusted insider had such a window; each lottery
+  opens to its commitment and redraws the same; each choice opens, on its shortlist; each close; cash and
+  positions in every `pt.checks`; forfeits and pot shares; the people's ranking; a bust and an insider not
+  busted; no late house calls. The scenario recomputes the arithmetic again in TypeScript (the kit's
+  generator and commitments re-implemented): lotteries redrawn and eligibility recomputed from `pt.tape` and
+  `pt.opt`, the opted-out never drawn and nobody twice running; choices opened; closes; insiders' profits
+  from their fills, fees and the closes; forfeits and the pot; bust windows from the pooled belief rebuilt
+  from the case files; the people's ranking; the audit naming no suspect. **Secrecy:** no public document
+  (replay or live) and no spectator's feed holds an insider, a choice, a shortlist or an answer before the
+  reveal, nor a story before its bust; each insider's part is its own drawn slot; only the organizer's feed
+  has the lottery. The chain verifies; no feed gaps.
 - **Determinism** (a rules test on the kit's test host): same seed and scripted actions, same `pt.tape`,
   `pt.case` and `pt.score`. **Stills:** the warm-up room; an insider choosing; a line crossed; the first
-  BUSTED; a false alarm; each reveal mid-flip; the board after it; the winner.
+  BUSTED; a false alarm; each reveal; the board after it; the winner; and through `views`, a drawn phone
+  while it chooses and while it is in danger, and the organizer's console.
 
 ## 12. Open questions for the owner
 

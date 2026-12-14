@@ -5,7 +5,7 @@
 //! ```text
 //! cargo run --release -p botshot-games --example paper_trail_sim -- dump --seeds 1-200 --crowd 30 --out <dir>
 //! cargo run --release -p botshot-games --example paper_trail_sim -- sweep --seeds 1-50 [--readers <dir>] [--crowd 30] [--set key=value]
-//! cargo run --release -p botshot-games --example paper_trail_sim -- verify --record <record.jsonl> [--readers <dir>]
+//! cargo run --release -p botshot-games --example paper_trail_sim -- verify --record <record.jsonl> [--readers <dir>] [--json]
 //! ```
 //!
 //! Every mode plays on its own host with a virtual clock, so a round takes as long as its reader
@@ -419,7 +419,7 @@ impl Crowd {
                 }
                 if !self.people[i].styled {
                     self.people[i].styled = true;
-                    self.people[i].obvious = self.drawn % 2 == 0;
+                    self.people[i].obvious = self.drawn.is_multiple_of(2);
                     self.drawn += 1;
                     let code = mine["trader"].as_str().unwrap_or("").to_string();
                     self.log
@@ -497,8 +497,7 @@ impl Crowd {
                     (!holdings.is_empty())
                         .then(|| holdings[rng.below(holdings.len() as u64) as usize])
                 };
-                let plan: Option<(usize, Option<bool>, Option<(usize, usize)>)> = match (habit, hot)
-                {
+                let plan: Option<Plan> = match (habit, hot) {
                     (Habit::Follow, Some((c, o))) => {
                         Some((c, Some(OUTCOME_LIST[o].jump > 0.0), Some((c, o))))
                     }
@@ -927,7 +926,11 @@ fn main() {
         "verify" => {
             let record = PathBuf::from(flag("--record").unwrap_or_else(|| usage()));
             let readers = flag("--readers").map(PathBuf::from);
-            let ok = verify_file(&record, readers.as_deref());
+            let ok = verify_file(
+                &record,
+                readers.as_deref(),
+                args.iter().any(|a| a == "--json"),
+            );
             std::process::exit(if ok { 0 } else { 1 });
         }
         _ => usage(),
@@ -938,7 +941,7 @@ fn usage() -> ! {
     eprintln!(
         "usage: paper_trail_sim dump [--preset demo] --seeds 1-200 [--crowd 30] --out <dir> [--set key=value]\n       \
          paper_trail_sim sweep [--preset demo] --seeds 1-50 [--readers <dir>] [--crowd 30] [--set key=value]\n       \
-         paper_trail_sim verify --record <record.jsonl> [--readers <dir>]"
+         paper_trail_sim verify --record <record.jsonl> [--readers <dir>] [--json]"
     );
     std::process::exit(2);
 }
@@ -1081,13 +1084,18 @@ struct CrowdBook {
     insiders: BTreeMap<String, (Vec<f64>, Vec<f64>)>,
 }
 
+/// One spectator's turn as planned: the company, the side (`None` closes) and the cell acted on.
+type Plan = (usize, Option<bool>, Option<(usize, usize)>);
+
+/// A company and round of one spectator: cash flow, lots, the cell acted on, habit, insider.
+type Book = (f64, f64, Option<(usize, usize)>, &'static str, bool);
+
+/// Per spectator, round and company: profit, the cell acted on, habit, insider.
+type Marked = BTreeMap<(String, u32, usize), (f64, Option<(usize, usize)>, &'static str, bool)>;
+
 /// Profit of every spectator from its own trades, per company and round, marked at the close;
 /// the cell it last acted on in that company; and per spectator the whole match.
-fn crowd_profit(
-    played: &Played,
-    fee: f64,
-    book: &mut CrowdBook,
-) -> BTreeMap<(String, u32, usize), (f64, Option<(usize, usize)>, &'static str, bool)> {
+fn crowd_profit(played: &Played, fee: f64, book: &mut CrowdBook) -> Marked {
     let Some(log) = &played.crowd else {
         return BTreeMap::new();
     };
@@ -1099,8 +1107,7 @@ fn crowd_profit(
         .collect();
     // (person, round, company) → (cash flow, lots, cell, habit, insider)
     type Key = (String, u32, usize);
-    let mut books: BTreeMap<Key, (f64, f64, Option<(usize, usize)>, &'static str, bool)> =
-        BTreeMap::new();
+    let mut books: BTreeMap<Key, Book> = BTreeMap::new();
     for t in &log.trades {
         let e = books
             .entry((t.person.clone(), t.round, t.company))
@@ -1262,6 +1269,10 @@ fn sweep(
             }
         }
         eprintln!("seed {seed}: {busted} busted, {away} away, winner {winner}");
+        eprintln!(
+            "seed {seed} rounds: {}",
+            round_line(&records, &played.events, list)
+        );
         // Followers move prices: a company's premium over its fair value in the window after a
         // line is crossed against the window before, in the event's direction. Fair value
         // moves on its own; the premium is what trading adds.
@@ -1389,6 +1400,90 @@ fn sweep(
     }
 }
 
+/// Per round: busted, got away and false alarms (a line crossed on a cell no insider chose),
+/// then the leader's margin before the last round against the spread of last-round scores: the
+/// board is open when the last round could still change the winner.
+fn round_line(records: &[(String, Value)], events: &[Value], list: &[Value]) -> String {
+    let at = |kind: &str, round: u64| {
+        events
+            .iter()
+            .find(|e| e["kind"] == kind && e["data"]["round"].as_u64() == Some(round))
+            .and_then(|e| e["at_ms"].as_u64())
+            .unwrap_or(0)
+    };
+    let mut parts = Vec::new();
+    let reveals: Vec<&Value> = records
+        .iter()
+        .filter(|(k, _)| k == "pt.reveal")
+        .map(|(_, v)| v)
+        .collect();
+    for r in &reveals {
+        let round = r["round"].as_u64().unwrap_or(0);
+        let ins: Vec<&Value> = list.iter().filter(|s| s["round"] == round).collect();
+        let busted = ins.iter().filter(|s| s["busted"] == true).count();
+        let truth: BTreeSet<(u64, String)> = r["outcomes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .enumerate()
+            .filter(|(_, o)| o.as_str() != Some("none"))
+            .map(|(c, o)| (c as u64, o.as_str().unwrap().to_string()))
+            .collect();
+        let (from, to) = (at("round_started", round), at("reveal", round));
+        let false_alarms = events
+            .iter()
+            .filter(|e| {
+                let t = e["at_ms"].as_u64().unwrap_or(0);
+                e["kind"] == "line_crossed" && t >= from && t <= to
+            })
+            .filter(|e| {
+                let d = &e["data"];
+                !truth.contains(&(
+                    d["company"].as_u64().unwrap_or(0),
+                    d["outcome"].as_str().unwrap_or("").to_string(),
+                ))
+            })
+            .count();
+        parts.push(format!(
+            "r{round} {busted}/{}/{false_alarms}",
+            ins.len() - busted
+        ));
+    }
+    let scores: Vec<BTreeMap<String, f64>> = records
+        .iter()
+        .filter(|(k, _)| k == "pt.score")
+        .map(|(_, v)| {
+            v["seats"]
+                .as_object()
+                .unwrap()
+                .iter()
+                .map(|(s, x)| (s.clone(), x["score"].as_f64().unwrap_or(0.0)))
+                .collect()
+        })
+        .collect();
+    if scores.len() >= 2 {
+        let mut before: BTreeMap<String, f64> = BTreeMap::new();
+        for round in &scores[..scores.len() - 1] {
+            for (s, x) in round {
+                *before.entry(s.clone()).or_default() += x;
+            }
+        }
+        // A copy of a house file scores exactly what the house does: it is not a rival.
+        let mut sorted: Vec<f64> = before.values().copied().collect();
+        sorted.sort_by(|a, b| b.total_cmp(a));
+        sorted.dedup();
+        let gap = sorted[0] - sorted.get(1).copied().unwrap_or(0.0);
+        let last: Vec<f64> = scores.last().unwrap().values().copied().collect();
+        let spread = last.iter().copied().fold(f64::MIN, f64::max)
+            - last.iter().copied().fold(f64::MAX, f64::min);
+        parts.push(format!(
+            "gap before the last {gap:.0}, last-round spread {spread:.0}, {}",
+            if gap < spread { "open" } else { "settled" }
+        ));
+    }
+    parts.join(", ")
+}
+
 // ---- Verify ---------------------------------------------------------------------------------
 
 /// Settings a record carries in `pt.entries`.
@@ -1446,7 +1541,9 @@ fn frames_of(path: &Path) -> Vec<(String, Value)> {
         .collect()
 }
 
-fn verify_file(path: &Path, readers: Option<&Path>) -> bool {
+/// Prints each check as `ok   name: detail` or `FAIL name: detail`, or with `json` one array of
+/// `{ name, ok, detail }` for the harness.
+fn verify_file(path: &Path, readers: Option<&Path>, json: bool) -> bool {
     let frames = frames_of(path);
     let mut uploaded: BTreeMap<String, Vec<u8>> = BTreeMap::new();
     if let Some(dir) = readers {
@@ -1456,8 +1553,16 @@ fn verify_file(path: &Path, readers: Option<&Path>) -> bool {
         }
     }
     let report = verify(&frames, &uploaded);
-    for (name, ok, detail) in &report {
-        println!("{} {name}: {detail}", if *ok { "ok  " } else { "FAIL" });
+    if json {
+        let rows: Vec<Value> = report
+            .iter()
+            .map(|(name, ok, detail)| json!({"name": name, "ok": ok, "detail": detail}))
+            .collect();
+        println!("{}", Value::Array(rows));
+    } else {
+        for (name, ok, detail) in &report {
+            println!("{} {name}: {detail}", if *ok { "ok  " } else { "FAIL" });
+        }
     }
     report.iter().all(|(_, ok, _)| *ok)
 }
@@ -1674,6 +1779,8 @@ fn verify(frames: &[(String, Value)], uploaded: &BTreeMap<String, Vec<u8>>) -> R
     let mut problems: Vec<String> = Vec::new();
     let mut last_insiders: BTreeSet<u64> = BTreeSet::new();
     let (mut busted_n, mut unbusted_n) = (0, 0);
+    let (mut lotteries_n, mut drawn_n, mut choices_n, mut closes_n, mut broke_n) = (0, 0, 0, 0, 0);
+    let (mut forfeited_sum, mut paid_sum) = (0.0f64, 0.0f64);
     let mut pot_left = 0.0f64;
     let mut max_score_err = 0.0f64;
     for r in 1..=rules.rounds {
@@ -1718,6 +1825,8 @@ fn verify(frames: &[(String, Value)], uploaded: &BTreeMap<String, Vec<u8>>) -> R
                 problems.push(format!("round {r}: #{code:04} should not have been drawn"));
             }
         }
+        lotteries_n += 1;
+        drawn_n += now.len();
         last_insiders = now;
         // Choices.
         let mut outcomes = [0usize; COMPANIES];
@@ -1752,6 +1861,7 @@ fn verify(frames: &[(String, Value)], uploaded: &BTreeMap<String, Vec<u8>>) -> R
                 choice_ok = false;
                 problems.push(format!("round {r} slot {slot}: the choice does not check"));
             }
+            choices_n += 1;
             outcomes[company] = event;
             chosen_cells.insert(
                 OUTCOMES * company + event,
@@ -1783,6 +1893,8 @@ fn verify(frames: &[(String, Value)], uploaded: &BTreeMap<String, Vec<u8>>) -> R
             } else {
                 applied == OUTCOME_LIST[outcomes[c]].jump
             };
+            closes_n += 1;
+            broke_n += usize::from(broke);
             if (close - expect).abs() > 1e-9 || !jump_ok {
                 close_ok = false;
                 problems.push(format!(
@@ -1893,22 +2005,50 @@ fn verify(frames: &[(String, Value)], uploaded: &BTreeMap<String, Vec<u8>>) -> R
                 "round {r}: the pot recomputes to {each} each, {left} left"
             ));
         }
+        forfeited_sum += forfeited;
+        paid_sum += pot["paid"].as_f64().unwrap_or(0.0);
         pot_left = pot["left"].as_f64().unwrap();
     }
-    check("lotteries open and redraw", lottery_ok, String::new());
+    check(
+        "lotteries open and redraw",
+        lottery_ok,
+        format!(
+            "{lotteries_n} lotteries open to their commitments and redraw the same {drawn_n} insiders; nobody opted out or drawn twice running"
+        ),
+    );
     check(
         "choices open, on their shortlists",
         choice_ok,
-        String::new(),
+        format!(
+            "{choices_n} choices open to their commitments, each on its shortlist, and are the outcomes revealed"
+        ),
     );
-    check("closes", close_ok, String::new());
+    check(
+        "closes",
+        close_ok,
+        format!(
+            "{closes_n} closes are the fair value at the end times the jump ({broke_n} after a bust, at fair value)"
+        ),
+    );
     check(
         "scores recompute",
         score_ok,
         format!("largest difference {max_score_err:e}"),
     );
-    check("busts are the first windows", bust_ok, String::new());
-    check("forfeits and pot shares", pot_ok, String::new());
+    check(
+        "busts are the first windows",
+        bust_ok,
+        format!(
+            "{busted_n} busts each at the first tick its pooled belief had held over the line; none missed"
+        ),
+    );
+    check(
+        "forfeits and pot shares",
+        pot_ok,
+        format!(
+            "{forfeited_sum:.2} forfeited, {paid_sum:.2} paid in equal hundredths, {pot_left:.2} left"
+        ),
+    );
     check(
         "a bust and an insider not busted",
         busted_n > 0 && unbusted_n > 0,

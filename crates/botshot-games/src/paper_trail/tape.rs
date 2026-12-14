@@ -360,6 +360,10 @@ impl Replay {
 
     /// A `pt.tape` frame: the tick's calls, rebuilt.
     pub fn tape(&mut self, body: &Value) -> Option<ReplayedTick> {
+        // A phase's tail: rows after its last tick, which no reader was handed.
+        if body["tail"].as_bool() == Some(true) {
+            return None;
+        }
         let frame = self.frame.clone()?;
         let at_ms = body["at_ms"].as_u64()?;
         let rows: Vec<Row> = body["rows"]
