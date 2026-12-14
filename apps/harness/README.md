@@ -220,7 +220,22 @@ and fee; a pause in round 2 holds the clock, steps, marks and pools and writes n
 heckler's and the organizer's deliberate mistakes get the errors they expect; the featured match
 follows the organizer and then auto; the ruling is on the record; it all takes under ten minutes;
 and a second match with the same seed and entries, no pause and no void, writes the same match,
-fill, step, knockout, action and end frames and the same standings; Secret Ingredient: every upload is published under its
+fill, step, knockout, action and end frames and the same standings; Pick-Off: cash sums to zero and positions net to zero in
+every check frame, and maker profits plus people's extracted sum to zero at the end; every crowd
+order, replayed against the book rebuilt from each step's quotes and earlier fills, met the best
+opposite price and filled at it; profits recompute from the fills and the final reference, bonuses
+from the fills by the counting rule, then scores and the board; no seat is ever a taker and no taker
+counts over the cap for a maker in a window; every tip draw recomputes from the opened salt, its
+pool and its size, and each tipped spectator heard before the jump; the schedule opens to its
+commitment and every jump matches it; the people's board recomputes from the final balances; the
+skewer and its uploaded twin trade within a third of each other; at least one pick-off of 10 lots
+and one swarm; one winner everywhere; every maker is the file entered, none dark and no call late;
+the over-cap and text uploads are refused; two pauses, one while a tip is out, hold the clock,
+step, scores and series and leave the tip's jump as many steps away; the heckler's and the
+organizer's mistakes get the errors they expect, with `funds` and `no_quote` named as not reachable
+live; the ruling is on the record; orders arriving with the last step are answered `closed` and
+each has a `po.orders` row; spectators who never traded are in no tip pool; and 99 % of crowd
+actions are answered within 250 ms; Secret Ingredient: every upload is published under its
 digest, its SHA-256, and every lock, taste and action frame names that file; the reveal's files,
 the validation slices, the service path and every pit tape hash to the commitment made before the
 reveal, and the opening to it; every tasting recomputes with the kit's `chef.py taste` on the
@@ -238,8 +253,10 @@ dark seat ranks below every kitchen that made money; the match's archive is unde
 `quick_test` matches with one seed, one paused twice, write the same upload, taste, lock, pit, fill
 and action frames and the same standings).
 
-`--model` means nothing to The Squeeze or to Stop Hunt in full, whose entries are models already:
-the run notes it and goes on.
+`--model` means nothing to The Squeeze, Pick-Off or Stop Hunt in full, whose entries are models
+already: the run notes it and goes on. Pick-Off's team files come from its training kit
+(`apps/harness/kit/pick_off/make_makers.py --fixtures apps/harness/fixtures/pick_off`), which writes
+the same bytes every time; its load run is `bun run harness pick_off --crowd 300 --no-video`.
 
 Secret Ingredient's script teams really train, with the kit in `kit/secret_ingredient/`: set
 `BOTSHOT_SI_PYTHON` to a Python with its requirements, kept outside the repository (the kit's

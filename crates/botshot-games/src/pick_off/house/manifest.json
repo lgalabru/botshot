@@ -1,0 +1,53 @@
+{
+  "layout": "maker/1",
+  "rows": {
+    "observations.bin": 37440,
+    "no_herds.bin": 37440
+  },
+  "makers": {
+    "tight_quoter": {
+      "bytes": 794,
+      "sha256": "f53ff59950c6a801795c1c9c62827e81d5bee1d6823c7cbd6c8c0c2611f500ee",
+      "kind": "fixed"
+    },
+    "wide_quoter": {
+      "bytes": 793,
+      "sha256": "15bdf34ce6d56f0398df6a17649196b24f64f1bd93cbe28d305bd2bcebeb79c8",
+      "kind": "fixed"
+    },
+    "skewer": {
+      "bytes": 788,
+      "sha256": "3bbe1e66e112fe0e9a63d54b57aff56c6eeceb1a01daec537186baf27a368a2b",
+      "kind": "fixed"
+    },
+    "momentum_leaner": {
+      "bytes": 9743,
+      "sha256": "d174fee26606c2a4071418f5ab4a57f86b60d09974c4967b9a8b7400d20dbfce",
+      "kind": "fitted",
+      "inputs": [
+        19,
+        20,
+        21
+      ],
+      "units": 64,
+      "seed": 3,
+      "data": "no_herds.bin",
+      "fit_corr": 0.4908
+    },
+    "flow_reader": {
+      "bytes": 9739,
+      "sha256": "3116e07b93493e12163cec427e3e6cd1078165d14a60cbae7cb406e0e53979a8",
+      "kind": "fitted",
+      "inputs": [
+        19,
+        20,
+        21,
+        22
+      ],
+      "units": 64,
+      "seed": 4,
+      "data": "observations.bin",
+      "fit_corr": 0.4924
+    }
+  }
+}

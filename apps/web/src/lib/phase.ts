@@ -1,6 +1,6 @@
 // Words for phases and actions, and what each audience can do in each phase.
 
-import type { AdminAction, GameId, MatchView, Phase, Seat } from './api/types.ts';
+import type { AdminAction, Entry, GameId, MatchView, Phase, Seat } from './api/types.ts';
 import { isArenaGame, nameOf } from './games/meta.ts';
 
 export const PHASE_LABEL: Record<Phase, string> = {
@@ -55,13 +55,17 @@ export function entriesOpen(match: Pick<MatchView, 'phase' | 'game' | 'results' 
 }
 
 /** One line telling a player where the match is and what they can do. */
-export function playerGuidance(match: MatchView, seat: Seat | null): string {
+export function playerGuidance(match: MatchView, seat: Seat | null, mine: Entry | null = null): string {
 	const stage = stageName(match, false);
 	const entry = match.game === 'fine_print' ? 'prompt' : match.game === 'stop_hunt' ? 'model' : 'entry';
+	// A module game checks what was sent. An entry that failed is on file, and is not "in".
+	const check = mine?.kind === 'module' ? mine.check.status : 'passed';
 	switch (match.phase) {
 		case 'draft':
 			return 'The organizer is still setting this match up.';
 		case 'registration':
+			if (seat?.has_entry && check === 'failed') return `Your ${entry} failed its check. Send a fixed one before the organizer locks entries.`;
+			if (seat?.has_entry && check === 'pending') return `Your ${entry} is being checked. You can change it until the organizer locks entries.`;
 			return seat?.has_entry
 				? `Your ${entry} is in. You can change it until the organizer locks entries.`
 				: `Entries are open. Submit your ${entry} before the organizer locks.`;
