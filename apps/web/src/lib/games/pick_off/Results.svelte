@@ -413,4 +413,24 @@
 			grid-template-columns: minmax(0, 1fr);
 		}
 	}
+	/* A phone: the model's size goes under the winner's words instead of squeezing the name
+	   into a column a few letters wide. */
+	@container pores (max-width: 560px) {
+		.hero {
+			grid-template-columns: auto minmax(0, 1fr);
+		}
+		.hero h2 {
+			font-size: 1.5rem;
+			overflow-wrap: break-word;
+		}
+		.hero .tiny {
+			grid-column: 1 / -1;
+			display: flex;
+			align-items: baseline;
+			gap: 0.6rem;
+		}
+		.size {
+			font-size: 1.4rem;
+		}
+	}
 </style>

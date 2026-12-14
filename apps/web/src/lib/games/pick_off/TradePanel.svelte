@@ -72,7 +72,9 @@
 				held = { id: tip.id, direction: tip.direction, band: tipBand(tip), startExtracted: me.extracted };
 				after = null;
 				try {
-					navigator.vibrate?.([120, 60, 120]);
+					// A browser refuses to buzz a page nobody has touched, and says so as a
+					// console error: ask only once the spectator has tapped something.
+					if (navigator.userActivation?.hasBeenActive ?? true) navigator.vibrate?.([120, 60, 120]);
 				} catch {
 					// Vibration is a nicety; some browsers refuse it.
 				}
