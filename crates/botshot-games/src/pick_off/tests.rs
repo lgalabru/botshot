@@ -756,6 +756,54 @@ fn the_bonus_splits_by_counted_lots_and_a_window_with_none_carries() {
     assert_ledger(&e);
 }
 
+#[test]
+fn a_sock_puppet_counts_for_no_more_than_count_cap() {
+    // A team's puppet churns lots through both makers in one window, against an honest taker.
+    // Churning ten times the cap earns the makers exactly what trading the cap would, and costs
+    // the puppet more.
+    let window = |churn: i64| {
+        let rules = Rules {
+            count_cap: 4,
+            crowd_cooldown_ms: 0,
+            crowd_max_position: 500,
+            flow_pool: 100,
+            ..quick()
+        };
+        let mut e = engine(rules, &[ticks(1, 3), ticks(3, 1)]);
+        run_to_trading(&mut e);
+        let end = e.window_end();
+        while e.step < end {
+            e.step();
+        }
+        let at = e.step_ms(e.step);
+        let honest = e.spectator("c1", "Honest", 0);
+        let puppet = e.spectator("c2", "Puppet", 0);
+        e.take(honest, Side::Sell, 3, at).unwrap();
+        // Sells meet maker 0's bid, buys maker 1's ask: the puppet trades with both.
+        let mut left = churn;
+        while left > 0 {
+            let q = left.min(4);
+            e.take(puppet, Side::Sell, q, at).unwrap();
+            e.take(puppet, Side::Buy, q, at).unwrap();
+            left -= q;
+        }
+        let end = e.window_end();
+        while e.step < end {
+            e.step();
+        }
+        assert_ledger(&e);
+        let bonus: Vec<i128> = e.makers.iter().map(|m| m.bonus).collect();
+        (bonus, e.extracted(puppet))
+    };
+    let (at_cap, cost_at_cap) = window(4);
+    let (churned, cost_churned) = window(40);
+    assert_eq!(at_cap, churned, "lots past the cap earn no bonus");
+    assert!(
+        cost_churned < cost_at_cap,
+        "{cost_churned} against {cost_at_cap}"
+    );
+}
+
 // ---- Whole stages -------------------------------------------------------------------------
 
 const HOUSE_SEATS: [(&str, &str); 5] = [
@@ -1396,6 +1444,83 @@ fn twenty_demo_matches() {
         "no maker wins more than half: {wins:?}"
     );
     assert!(wins.len() >= 3, "three or more makers win: {wins:?}");
+}
+
+/// An hour of the `show` preset on the testing host, eight times: about 23 jumps spread through
+/// the hour, picked-off moments and swarms in every show, and a finish still open in the last
+/// minutes in at least three of the eight: the leader ten minutes from the end loses, or wins by
+/// under 50. Slow: run with `--release -- --ignored`.
+#[test]
+#[ignore]
+fn the_show_preset_plays_like_a_show() {
+    let mut open = 0;
+    for seed in 1..=8u64 {
+        let run = HOUSE_SEATS
+            .iter()
+            .fold(
+                TestMatch::new(PickOff)
+                    .preset("show")
+                    .seed(seed)
+                    .loader(Arc::new(Runner)),
+                |g, (name, id)| g.house(name, id),
+            )
+            .spectators(30)
+            .crowd(30, seed)
+            .run();
+        let stage = &run.stages[0];
+        assert_sound(stage);
+        let rules = Rules::read(&run_settings("show"));
+        let minute = |step: u64| step * rules.step_ms / 60_000;
+        let jumps: Vec<u64> = stage
+            .records_of("po.jump")
+            .iter()
+            .map(|j| minute(j["step"].as_u64().unwrap()))
+            .collect();
+        assert!((20..=27).contains(&jumps.len()), "seed {seed}: {jumps:?}");
+        // Every ten minutes of the hour has two jumps or more.
+        for tens in 0..6 {
+            let n = jumps.iter().filter(|&&m| m / 10 == tens).count();
+            assert!(
+                n >= 2,
+                "seed {seed}: minutes {tens}0 to {tens}9 have {n} jumps"
+            );
+        }
+        let events = stage.events(&Viewer::Public);
+        let count = |kind: &str, least: i64| {
+            events
+                .iter()
+                .filter(|e| e.kind == kind && e.data["lots"].as_i64().unwrap_or(0) >= least)
+                .count()
+        };
+        assert!(count("picked_off", 10) >= 20, "seed {seed}: picked off");
+        assert!(count("swarm", 0) >= 1, "seed {seed}: no swarm");
+        // The board ten minutes from the end against the end.
+        let doc = stage.view(&Viewer::Public);
+        let scores = &doc.series["scores"];
+        let at = |ms: u64| -> Vec<f64> {
+            let row = scores
+                .iter()
+                .rev()
+                .find(|r| r[0].as_u64().unwrap() <= ms)
+                .unwrap();
+            row.as_array().unwrap()[1..]
+                .iter()
+                .map(|v| v.as_f64().unwrap())
+                .collect()
+        };
+        let leader = |v: &[f64]| {
+            let mut ranked: Vec<(f64, usize)> = v.iter().copied().zip(0..).collect();
+            ranked.sort_by(|a, b| b.0.total_cmp(&a.0));
+            (ranked[0].1, ranked[0].0 - ranked[1].0)
+        };
+        let end = rules.duration_ms;
+        let (before, _) = leader(&at(end - 600_000));
+        let (winner, margin) = leader(&at(end));
+        if before != winner || margin < 50.0 {
+            open += 1;
+        }
+    }
+    assert!(open >= 3, "the finish was open in {open} of 8 shows");
 }
 
 /// The harness's field on the testing host: two teams enter the house skewer's bytes, seated

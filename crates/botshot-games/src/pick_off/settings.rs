@@ -284,7 +284,7 @@ pub(crate) fn fields() -> Vec<SettingField> {
             "Score",
             "Credits a window's flow bonus shares out by counted lots.",
         )
-        .int(0, 100_000, 60, Some("credits")),
+        .int(0, 100_000, 30, Some("credits")),
         field(
             "count_cap",
             "Count cap",

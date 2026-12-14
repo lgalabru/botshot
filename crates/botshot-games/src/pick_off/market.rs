@@ -48,7 +48,7 @@ const BACKFILL_EVERY_MS: u64 = 10_000;
 /// Steps between two `po.checks` frames.
 const CHECKS_EVERY: u64 = 50;
 /// `pulled`: a side moved out by this many ticks in one step, at most once in this long a seat.
-const PULL_TICKS: i64 = 15;
+const PULL_TICKS: i64 = 10;
 const PULL_GAP_MS: u64 = 10_000;
 /// `swarm`: a seat took this share of crowd gross over the last 10 s, at least this many lots
 /// from this many takers, once in 20 s.
