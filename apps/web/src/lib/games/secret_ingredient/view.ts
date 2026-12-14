@@ -1160,7 +1160,7 @@ export function readSummary(summary: Json): ResultSummary {
 		uploads: { total: num(u.total), failed: num(u.failed), by_seat: numMap(u.by_seat) },
 		val_vs_profit: numOrNull(s.val_vs_profit),
 		pits: { called: num(pits.called), paid_off: num(pits.paid_off) },
-		crowd: { backers: num(c.backers), staked: num(c.staked), paid_out: num(c.paid_out) },
+		crowd: { backers: num(c.backers), staked: num(c.staked), paid_out: num(c.paid_out), refunded: num(c.refunded) },
 		winner: strOrNull(s.winner),
 		ledger_ok: s.ledger_ok !== false
 	};

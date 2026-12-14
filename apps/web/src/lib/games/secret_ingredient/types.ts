@@ -209,7 +209,8 @@ export interface ResultSummary {
 	uploads: { total: number; failed: number; by_seat: Record<string, number> };
 	val_vs_profit: number | null;
 	pits: { called: number; paid_off: number };
-	crowd: { backers: number; staked: number; paid_out: number };
+	/** `refunded`: stakes given back because nobody backed the winner. */
+	crowd: { backers: number; staked: number; paid_out: number; refunded: number };
 	winner: string | null;
 	ledger_ok: boolean;
 }

@@ -151,7 +151,7 @@
 					<dl class="facts">
 						<div><dt>Uploads</dt><dd class="num">{summary.uploads.total} · {summary.uploads.failed} failed</dd></div>
 						<div><dt>Pit stops</dt><dd class="num">{summary.pits.called} called · {summary.pits.paid_off} paid off</dd></div>
-						<div><dt>The crowd</dt><dd class="num">{summary.crowd.backers} backers · {chips(summary.crowd.staked)} staked · {chips(summary.crowd.paid_out)} paid</dd></div>
+						<div><dt>The crowd</dt><dd class="num">{summary.crowd.backers} backers · {chips(summary.crowd.staked)} staked · {summary.crowd.refunded > 0 ? `${chips(summary.crowd.refunded)} given back` : `${chips(summary.crowd.paid_out)} paid`}</dd></div>
 						<div><dt>Ledger</dt><dd class={summary.ledger_ok ? 'ok' : 'bad'}>{summary.ledger_ok ? 'balanced every step' : 'out of balance'}</dd></div>
 					</dl>
 				</section>
