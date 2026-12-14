@@ -24,8 +24,7 @@
 				{#if l.flipped}
 					<span class="what">
 						<b>{l.outcome === 'none' ? 'No news' : l.label}</b>
-						{#if l.outcome !== 'none'}<i class={['num', l.jumpPct < 0 ? 'down' : 'up']}>{jumpText(l.jumpPct)}</i>{/if}
-						{#if l.broke}<small>already broke on a bust</small>{/if}
+						{#if l.outcome !== 'none'}<i class={['num', l.jumpPct < 0 ? 'down' : 'up']}>{jumpText(l.jumpPct)}{#if l.broke}<small> · broke early</small>{/if}</i>{/if}
 					</span>
 					<span class="move num">{price(l.fairEnd)} <span class="arrow">→</span> <b>{price(l.close)}</b></span>
 					<span class="who">
@@ -149,9 +148,11 @@
 	.what i {
 		font-style: normal;
 		font-weight: 900;
+		white-space: nowrap;
 	}
 	.what small {
-		font-size: 0.66rem;
+		font-size: 0.7rem;
+		font-weight: 700;
 		color: #ffb4b0;
 	}
 	.up {

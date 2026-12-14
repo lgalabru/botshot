@@ -23,6 +23,8 @@
 
 	const jumps = $derived(OUTCOMES.map((o) => (o === 'none' ? null : (pub.menu.find((m) => m.event === o)?.jump_pct ?? null))));
 	const quiet = $derived(phase === 'warmup');
+	// The phone's columns are about 35 px: the stage's words do not fit, these do.
+	const TINY: Record<string, string> = { none: 'None', ipo_filing: 'IPO', product_launch: 'Lnch', earnings_beat: 'Beat', earnings_miss: 'Miss', merger: 'Mrgr', recall: 'Rcll' };
 </script>
 
 <section class={['room', { compact }]} aria-label="The room: the readers' pooled belief">
@@ -38,8 +40,8 @@
 			<span class="co" role="columnheader">{quiet ? 'Warm-up: no insiders yet' : ''}</span>
 			{#each OUTCOMES as o, i (o)}
 				<span class={['oh', { none: i === 0 }]} role="columnheader">
-					<b>{SHORT[o]}</b>
-					{#if jumps[i] != null}<small class={['num', (jumps[i] ?? 0) < 0 ? 'down' : 'up']}>{jumpText(jumps[i] ?? 0)}</small>{:else}<small>&nbsp;</small>{/if}
+					<b title={SHORT[o]}>{compact ? TINY[o] : SHORT[o]}</b>
+					{#if jumps[i] != null}<small class={['num', (jumps[i] ?? 0) < 0 ? 'down' : 'up']}>{compact ? jumpText(jumps[i] ?? 0).replace(' %', '') : jumpText(jumps[i] ?? 0)}</small>{:else}<small>&nbsp;</small>{/if}
 				</span>
 			{/each}
 		</div>

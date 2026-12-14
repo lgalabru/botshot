@@ -107,13 +107,13 @@
 		background: linear-gradient(90deg, color-mix(in srgb, var(--gold) 14%, var(--stage-panel)), var(--stage-panel) 45%);
 	}
 	.bar.compact {
-		grid-template-columns: auto minmax(0, 1fr) auto;
-		grid-template-areas: 'title clock pot' 'ins ins line';
+		grid-template-columns: minmax(0, 1fr) auto;
+		grid-template-areas: 'title clock' 'ins ins' 'line pot';
 		gap: 0.35rem 0.8rem;
 		padding: 0.5rem 0.7rem;
 	}
 	.bar.compact.over {
-		grid-template-areas: 'title final final' 'pot pot pot';
+		grid-template-areas: 'title pot' 'final final';
 	}
 	.compact .title {
 		grid-area: title;
@@ -124,6 +124,8 @@
 	}
 	.compact .pot {
 		grid-area: pot;
+		justify-self: end;
+		text-align: right;
 	}
 	.compact .insiders {
 		grid-area: ins;

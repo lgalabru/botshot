@@ -45,6 +45,7 @@
 		min-height: 0;
 		min-width: 0;
 		overflow: hidden;
+		container: tape / inline-size;
 	}
 	header {
 		display: flex;
@@ -102,6 +103,15 @@
 		border-radius: 0.25rem;
 		font-size: 0.78rem;
 		white-space: nowrap;
+	}
+	/* A phone: the note column goes so the price keeps its room. */
+	@container tape (max-width: 20.4rem) {
+		li {
+			grid-template-columns: 2.3rem 3.3rem 1rem 1.7rem 2.6rem minmax(0, 1fr);
+		}
+		.nt {
+			display: none;
+		}
 	}
 	li.fill {
 		background: color-mix(in srgb, var(--surface-2) 60%, transparent);
