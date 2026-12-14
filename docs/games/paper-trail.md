@@ -315,6 +315,7 @@ interface PtPublic {
   companies: { ticker: string; name: string; price: number; open: number; change_pct: number; volume: number;
                story: { event: Outcome; jump_pct: number; at_ms: number } | null }[];   // broken by a bust
   insiders: { count: number; chosen: number; busted: number }; threshold: number; hold_ms: number;
+  sizes: number[];                                         // the lot sizes a tap may send: 5, 20, 50
   pooled: Heat; hot: { company: number; outcome: number; pooled: number; over_ms: number }[];   // cells ≥ threshold
   seats: { seat_id: string; name: string; entry: string; digest: string; bytes: number; heat: Heat; file: string;
            status: 'ok' | 'late' | 'invalid' | 'failed' | 'dark' | 'out'; faults: { late: number; invalid: number; failed: number };
@@ -326,7 +327,7 @@ interface PtPublic {
   reveal: { round: number; outcomes: Outcome[]; jumps: number[]; fair_end: number[]; closes: number[];
             insiders: { slot: number; trader: string; kind: 'person' | 'backfill'; company: number; event: Outcome;
                         by: 'person' | 'auto' | 'backfill'; profit: number; busted: boolean; forfeit: number }[];
-            scores: Record<string, number>; pot_paid: { each: number; to: number } } | null }   // reveal and break
+            scores: Record<string, number>; pot_paid: { each: number; to: number } } | null }   // reveal, break, and the last round's once over
 interface PtSpectatorMine {
   spectator_id: string; name: string; trader: string; cash: number; equity: number; profit: number; rank: number;
   positions: { company: number; size: number; avg_price: number; pnl: number }[]; max_lots: number[];

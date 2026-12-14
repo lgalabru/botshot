@@ -955,8 +955,8 @@ export function revealLines(pub: PtPublic, flipped: number): RevealLine[] {
 
 // --- The crowd's phone ---
 
-/** Lot sizes a tap may send. The document does not carry them yet; the game takes 5, 20 and
- *  50 (docs/games/paper-trail.md, section 6). Used only when neither carries them. */
+/** Lot sizes a tap may send. The document carries them; a record made before it did plays
+ *  with the game's 5, 20 and 50 (docs/games/paper-trail.md, section 6). */
 export const DEFAULT_SIZES: readonly number[] = [5, 20, 50];
 export const tradeSizes = (pub: PtPublic): number[] => pub.sizes ?? [...DEFAULT_SIZES];
 

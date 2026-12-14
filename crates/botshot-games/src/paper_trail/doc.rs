@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use botshot_kit::StageCtx;
 use serde_json::{Value, json};
 
+use super::actions::SIZES;
 use super::stage::{PhaseKind, Stage, TAPE_SHOWN, round2, round3};
 use super::tape::{self, RowKind};
 use super::{CELLS, COMPANIES, COMPANY_LIST, OUTCOME_LIST, OUTCOMES, code_text, jump_pct};
@@ -230,7 +231,8 @@ impl Stage {
             .collect();
         let real = self.traders.iter().filter(|t| t.person()).count();
         let reveal = match (self.phase.kind, &self.round.revealed) {
-            (PhaseKind::Reveal | PhaseKind::Break, Some(rev)) => {
+            // Kept once the match is over, so the last round's answers stay on the final screen.
+            (PhaseKind::Reveal | PhaseKind::Break | PhaseKind::Over, Some(rev)) => {
                 let insiders: Vec<Value> = self
                     .round
                     .slots
@@ -281,6 +283,7 @@ impl Stage {
             "companies": companies,
             "insiders": {"count": self.round.k, "chosen": chosen, "busted": busted},
             "threshold": self.rules.bust_threshold, "hold_ms": self.rules.bust_hold_ms,
+            "sizes": SIZES,
             "pooled": heat(&self.pooled), "hot": hot,
             "seats": seats,
             "tape": rows,

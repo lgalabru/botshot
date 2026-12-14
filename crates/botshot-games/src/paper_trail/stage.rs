@@ -678,7 +678,7 @@ impl Stage {
                 format!(
                     "{} readers, six companies, {} round{}.",
                     words(n),
-                    words(self.rules.rounds as usize),
+                    words(self.rules.rounds as usize).to_lowercase(),
                     if self.rules.rounds == 1 { "" } else { "s" }
                 ),
             )
@@ -992,7 +992,7 @@ impl Stage {
                 "round_started",
                 format!(
                     "Round {round}: {} insider{} drawn.",
-                    words(k),
+                    words(k).to_lowercase(),
                     if k == 1 { "" } else { "s" }
                 ),
             )

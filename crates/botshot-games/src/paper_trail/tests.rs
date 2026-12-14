@@ -869,6 +869,17 @@ fn quick_test_plays_to_the_end() {
     let end = stage.events(&Viewer::Public);
     assert_eq!(end.last().unwrap().kind, "stage_ended");
     assert!(end.iter().any(|e| e.kind == "round_scored"));
+    // The final screen is drawn from the document alone: it still holds the last round's
+    // answers, and the sizes a tap may send.
+    let public = stage.view(&Viewer::Public).public;
+    assert_eq!(public["clock"]["phase"], "over");
+    assert_eq!(public["reveal"]["round"], 2);
+    assert_eq!(public["reveal"]["outcomes"].as_array().unwrap().len(), 6);
+    assert_eq!(public["sizes"], json!([5.0, 20.0, 50.0]));
+    // Numbers after the first word of a line are spelled in lower case.
+    let texts: Vec<&str> = end.iter().map(|e| e.text.as_str()).collect();
+    assert!(texts.contains(&"Five readers, six companies, two rounds."));
+    assert!(texts.contains(&"Round 1: one insider drawn."));
 }
 
 #[test]

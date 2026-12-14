@@ -147,7 +147,7 @@ export interface PtPublic {
 	tape: TapeRow[];
 	crowd: Crowd;
 	reveal: RevealView | null;
-	/** Lot sizes a tap may send. Not in the document yet (see view.ts `tradeSizes`). */
+	/** Lot sizes a tap may send; null in records made before the document carried them. */
 	sizes: number[] | null;
 }
 
