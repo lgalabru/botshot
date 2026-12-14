@@ -197,6 +197,8 @@ impl Stage {
             "seat_id": self.seats[seat].id, "bytes": c.prompt().len(), "version": c.version,
             "pot": c.ledger.balance(super::crowd::POT), "fees": c.fees,
             "spectators": c.fans.len(), "lines": lines, "last": self.last_line,
+            // The most a line may be, so a phone can count against it before it sends.
+            "line_bytes": super::crowd::LINE_BYTES,
             "pool": {"heat": heat, "total": c.ledger.balance(super::crowd::POOL),
                      "carried": c.carried, "stakes": stakes, "pickers": pickers},
         })

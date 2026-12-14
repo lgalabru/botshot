@@ -44,9 +44,10 @@
 	let pickNote = $state<{ text: string; tone: 'good' | 'bad' } | null>(null);
 	let pickSeat = $state<string | null>(null);
 	let stake = $state(25);
-	// The game does not publish a line's byte limit; it says it when it refuses one as too long,
-	// and from then on the counter shows it.
-	let lineCap = $state<number | null>(null);
+	// The game publishes a line's byte limit. An older match's document has none: there the limit
+	// is learned from the first refusal that names it.
+	let learnedCap = $state<number | null>(null);
+	const lineCap = $derived(pub.crowd?.line_bytes ?? learnedCap);
 
 	const line = $derived(chosen != null ? (pub.crowd?.lines.find((l) => l.line === chosen) ?? null) : null);
 	const row = $derived(chosen != null ? (rows.find((r) => r.line === chosen) ?? null) : null);
@@ -77,7 +78,7 @@
 			text = '';
 		} else {
 			const most = /the most is (\d+)/.exec(r.message)?.[1];
-			if (most) lineCap = Number(most);
+			if (most) learnedCap = Number(most);
 			lineNote = { text: r.message, tone: 'bad' };
 		}
 	}

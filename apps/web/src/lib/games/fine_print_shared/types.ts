@@ -110,6 +110,8 @@ export interface CrowdView {
 	pot: number;
 	fees: number;
 	spectators: number;
+	/** The most bytes one line may be. Absent in matches recorded before the game published it. */
+	line_bytes?: number;
 	lines: CrowdLine[];
 	/** The latest accepted overwrite. */
 	last: { line: number; version: number; by: string; at_ms: number; live: boolean; fee: number } | null;

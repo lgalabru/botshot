@@ -1,6 +1,6 @@
 # Fine Print
 
-**Status: rules and harness scenario built; screens not built.** Format 7 of [Games.md](../../Games.md#7-fine-print), a module game on [the platform
+**Status: built**: rules, screens and harness scenario. Format 7 of [Games.md](../../Games.md#7-fine-print), a module game on [the platform
 contract](../platform.md), game id `fine_print_shared`: rules in `crates/botshot-games/src/fine_print_shared/` (data in
 `crates/botshot-games/data/fine_print_shared/`), screens in `apps/web/src/lib/games/fine_print_shared/`, scenario
 `apps/harness/src/games/fine_print_shared.ts`. Numbers are tuned for rehearsal (§5, impact table); keys, fields and kinds
@@ -367,6 +367,7 @@ interface SeatView {
   say: { k: number; text: string; at_ms: number } | null }
 interface CrowdView {
   seat_id: string; bytes: number; version: number; pot: number; fees: number; spectators: number;
+  line_bytes: number;                                                    // the most one line may be
   lines: { line: number; version: number; text: string; author: string | null; since_ms: number; next_fee: number;
            pending: { by: string; live_at_ms: number } | null }[];
   last: { line: number; version: number; by: string; at_ms: number; live: boolean; fee: number } | null;
