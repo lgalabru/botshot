@@ -86,7 +86,58 @@ export function canonical(value: unknown): string {
 /** The replay must hold everything the public feed delivered while the harness watched, in the
  *  same order. `seq` is numbered per connection and the replay is its own stream, so messages are
  *  compared by content without it; a snapshot is per connection, so it is left out. */
-export function checkReplay(replay: ParsedReplay | null, publicKept: FeedMessage[]): CheckResult {
+/** The text a public replay shows in place of a redacted line (`botshot_kit::doc::REMOVED`). */
+const REMOVED = '[removed]';
+
+/**
+ * `value` as the public replay serves it: in every string, each whole-line occurrence of a
+ * redacted text (starting at the string's start or after a line feed, ending at its end or before
+ * one) replaced, as `botshot_kit::doc::redact` does.
+ */
+export function redactJson(value: unknown, texts: string[]): unknown {
+	const live = texts.filter((t) => t !== '');
+	if (!live.length) return value;
+	const walk = (v: unknown): unknown => {
+		if (typeof v === 'string') return redactLines(v, live);
+		if (Array.isArray(v)) return v.map(walk);
+		if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)]));
+		return v;
+	};
+	return walk(value);
+}
+
+function redactLines(string: string, texts: string[]): string {
+	let out = '';
+	let at = 0;
+	scan: while (at <= string.length) {
+		const rest = string.slice(at);
+		for (const text of texts) {
+			if (rest.startsWith(text)) {
+				const end = at + text.length;
+				if (end === string.length || string[end] === '\n') {
+					out += REMOVED;
+					at = end;
+					if (at === string.length) break scan;
+					continue scan;
+				}
+			}
+		}
+		const lf = rest.indexOf('\n');
+		if (lf < 0) {
+			out += rest;
+			break;
+		}
+		out += rest.slice(0, lf + 1);
+		at += lf + 1;
+	}
+	return out;
+}
+
+/**
+ * Every public feed message is in the replay, in order. `redacted` holds the texts the game took
+ * back (`redaction` frames): the replay serves them as `[removed]`, so ours are compared the same.
+ */
+export function checkReplay(replay: ParsedReplay | null, publicKept: FeedMessage[], redacted: string[] = []): CheckResult {
 	if (!replay) return skip('replay', 'the server has no replay route');
 	if (!replay.header) return fail('replay', 'empty replay');
 	if (typeof replay.header.messages === 'number' && replay.header.messages !== replay.messages.length) {
@@ -95,7 +146,7 @@ export function checkReplay(replay: ParsedReplay | null, publicKept: FeedMessage
 	const key = (m: FeedMessage): string | null => {
 		if (m.type === 'snapshot') return null;
 		const { seq: _, ...rest } = m as FeedMessage & { seq?: number };
-		return canonical(rest);
+		return canonical(redactJson(rest, redacted));
 	};
 	const ours = publicKept.map(key).filter((k): k is string => k !== null);
 	if (!ours.length) return fail('replay', 'the public feed delivered nothing to compare');
@@ -112,5 +163,6 @@ export function checkReplay(replay: ParsedReplay | null, publicKept: FeedMessage
 		} else at = found + 1;
 	}
 	if (missing) return fail('replay', `${missing} of the ${ours.length} messages the public feed delivered are not in the replay in order; first: ${firstMissing}`);
-	return pass('replay', `${replay.messages.length} messages; the ${ours.length} the public feed delivered are all in it, in order`);
+	const taken = redacted.length ? `, ${redacted.length} redacted texts compared as [removed]` : '';
+	return pass('replay', `${replay.messages.length} messages; the ${ours.length} the public feed delivered are all in it, in order${taken}`);
 }

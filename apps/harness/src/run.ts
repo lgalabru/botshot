@@ -322,7 +322,12 @@ export async function runScenario(scenario: Scenario, opts: RunOptions, flags: R
 	checks.push(checkRecord(chain, final));
 	checks.push(checkFeeds([...feeds, ...(crowd?.feeds() ?? [])]));
 	checks.push(checkPage(opts.video ? problems : null));
-	if (matchId) checks.push(checkReplay(replay, publicFeed?.kept.map((k) => k.msg) ?? []));
+	if (matchId) {
+		const redacted = ((ctx?.record ?? []) as { kind?: string; body?: { kind?: string; body?: { text?: unknown } } }[])
+			.filter((f) => f.kind === 'game' && f.body?.kind === 'redaction' && typeof f.body.body?.text === 'string')
+			.map((f) => String(f.body!.body!.text));
+		checks.push(checkReplay(replay, publicFeed?.kept.map((k) => k.msg) ?? [], redacted));
+	}
 	if (ctx && final && scenario.checks) {
 		try {
 			checks.push(...(await scenario.checks(ctx, final)));

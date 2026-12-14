@@ -1217,9 +1217,13 @@ impl Stage {
             let withheld = answer
                 .as_ref()
                 .is_some_and(|a| quotes_any(&a.say, &self.blanked_text));
-            let shown_say = answer
-                .as_ref()
-                .map(|a| if withheld { String::new() } else { a.say.clone() });
+            let shown_say = answer.as_ref().map(|a| {
+                if withheld {
+                    String::new()
+                } else {
+                    a.say.clone()
+                }
+            });
             if let Some(a) = answer
                 && !outage
             {

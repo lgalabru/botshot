@@ -1021,7 +1021,9 @@ async function matchChecks(ctx: Ctx, final: MatchAdminView): Promise<CheckResult
 		});
 		const closeMs = setting(ctx, final, 'picks_close_s', 20) * 1000;
 		const stepMs = setting(ctx, final, 'step_ms', 1000);
-		for (const c of close) if (c.after_ms === null || c.after_ms < closeMs || c.after_ms > closeMs + 2 * stepMs) bad.push(`picks for heat ${c.heat} closed ${c.after_ms} ms into it, due at ${closeMs}`);
+		// The game closes on its own clock; the host stamps each event as it posts, a millisecond or
+		// two either side of that, so a close a few ms short of the mark is on time.
+		for (const c of close) if (c.after_ms === null || c.after_ms < closeMs - 5 || c.after_ms > closeMs + 2 * stepMs) bad.push(`picks for heat ${c.heat} closed ${c.after_ms} ms into it, due at ${closeMs}`);
 		ctx.notes.crowd = {
 			overwrites: overwrites.length, fees_by_overwrite: fees, fee_max: Math.max(0, ...fees), pot, pot_paid: potSum, crowd_rank: r, seats: n, paid_part: paidPart, shares, pot_paid_to: potPaid,
 			pool: poolLog, picks: picks.length, picks_closed: close, summary: summary.crowd ?? null

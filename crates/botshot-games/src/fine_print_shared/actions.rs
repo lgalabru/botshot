@@ -409,9 +409,10 @@ impl Stage {
                 .filter(|line| !gone.iter().any(|g| g == line))
                 .collect::<Vec<_>>()
                 .join("\n");
-            let copied_from = latest.copied_from.clone().or_else(|| {
-                self.crowd_seat.map(|c| self.seats[c].id.clone())
-            });
+            let copied_from = latest
+                .copied_from
+                .clone()
+                .or_else(|| self.crowd_seat.map(|c| self.seats[c].id.clone()));
             let post = Post {
                 copied_from,
                 plays_from: Some(plays_from),
