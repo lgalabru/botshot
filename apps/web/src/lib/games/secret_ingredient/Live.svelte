@@ -298,6 +298,7 @@
 	}
 	.dock > .card {
 		margin-top: 0;
+		min-width: 0;
 	}
 	/* A laptop: the right column narrows. */
 	@container si (max-width: 1400px) {

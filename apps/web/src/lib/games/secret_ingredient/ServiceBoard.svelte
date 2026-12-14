@@ -81,7 +81,8 @@
 
 <style>
 	.board {
-		--cols: 1.6rem 0.9rem minmax(0, 1fr) 5.6rem 5.6rem 5.4rem;
+		/* Columns follow the board's own width (see the queries at the end). */
+		container: sboard / inline-size;
 		display: grid;
 		grid-template-rows: auto minmax(0, 1fr);
 		padding: 0.45rem 0.6rem 0.5rem;
@@ -94,6 +95,7 @@
 	}
 	.hd,
 	.row {
+		--cols: 1.6rem 0.9rem minmax(0, 1fr) 5.6rem 5.6rem 5.4rem;
 		display: grid;
 		grid-template-columns: var(--cols);
 		align-items: center;
@@ -273,9 +275,10 @@
 		right: 50%;
 		background: var(--down);
 	}
-	@container si (max-width: 560px) {
-		.board {
-			--cols: 1.3rem minmax(0, 1fr) 4.6rem 3.8rem;
+	@container sboard (max-width: 560px) {
+		.hd,
+		.row {
+			--cols: 1.3rem minmax(0, 1fr) 4.8rem 4.2rem;
 		}
 		.mv,
 		.hd > :nth-child(2),
@@ -285,6 +288,21 @@
 		}
 		.p {
 			font-size: 1.05rem;
+		}
+	}
+	/* A phone: the kitchen, its profit and its locked val on one line. */
+	@container sboard (max-width: 420px) {
+		.hd,
+		.row {
+			--cols: 1.2rem minmax(0, 1fr) auto 3.6rem;
+			column-gap: 0.45rem;
+		}
+		.lv small,
+		.nm small .fault {
+			display: none;
+		}
+		.p {
+			font-size: 0.98rem;
 		}
 	}
 </style>

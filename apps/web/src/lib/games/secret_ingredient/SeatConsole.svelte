@@ -297,6 +297,7 @@
 
 <style>
 	.console {
+		min-width: 0;
 		display: grid;
 		gap: 0.9rem;
 		container: siconsole / inline-size;
@@ -382,6 +383,15 @@
 		flex-wrap: wrap;
 		align-items: center;
 		gap: 0.6rem;
+	}
+	/* A long button (the tape's name) wraps on a phone instead of widening the page. */
+	.row > :global(*) {
+		max-width: 100%;
+		white-space: normal;
+		overflow-wrap: anywhere;
+	}
+	.detail {
+		overflow-wrap: anywhere;
 	}
 	button.big {
 		font-size: 1.05rem;

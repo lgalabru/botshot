@@ -46,7 +46,7 @@
 	<ol>
 		{#each rows as r (r.seat.seat_id)}
 			{@const s = r.seat}
-			{@const none = r.val == null}
+			{@const none = !s.current}
 			<li
 				animate:flip={{ duration: dur }}
 				class={['row', { mine: s.seat_id === mySeatId, bench: r.benchmark, none, out: r.out, lockrow: locked, dark: locked && lockDone && !s.locked }]}
@@ -61,7 +61,7 @@
 						{#if r.benchmark}<small class="tag-bench">the line to beat</small>{:else if none && !locked}<small class="tag-none">no passing model</small>{:else if s.note && !dense}<small title={s.note}>{s.note}</small>{/if}
 					</span>
 				</span>
-				<span class={['v', 'num', { neg: (r.val ?? 0) < 0 }]}>{r.out ? 'out' : r.label}</span>
+				<span class={['v', 'num', { neg: (r.val ?? 0) < 0, unscored: r.val == null }]}>{r.out ? 'out' : r.label}</span>
 				{#if locked}
 					{#if s.locked}
 						<span class="tagcell span2">
@@ -247,7 +247,8 @@
 	.v.neg {
 		color: var(--down);
 	}
-	.none .v {
+	.none .v,
+	.v.unscored {
 		color: var(--text-3);
 	}
 	.model {

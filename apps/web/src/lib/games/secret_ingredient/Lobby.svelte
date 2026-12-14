@@ -27,7 +27,12 @@
 		if (!e) return { title: 'no entry yet', sub: '' };
 		const h = house(e.house_id);
 		if (h) return { title: `House: ${h.label}`, sub: h.description };
-		return { title: e.text || 'No menu note', sub: e.summary };
+		if (e.text) return { title: e.text, sub: e.summary };
+		// The public entry carries only its summary, "note · no model": the note, then the model.
+		const parts = (e.summary ?? '').split(' · ');
+		if (parts.length < 2) return { title: 'No menu note', sub: e.summary ?? '' };
+		const tail = parts.pop() ?? '';
+		return { title: parts.join(' · '), sub: tail };
 	};
 	const phases = $derived([
 		{ key: 'reveal', label: 'The reveal', ms: s.reveal_ms, note: 'The card and the dataset come out. Uploads wait.' },
