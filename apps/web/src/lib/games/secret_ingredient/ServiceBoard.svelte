@@ -33,7 +33,7 @@
 
 <section class={['board', { dense, over }]} aria-label="The kitchens by profit">
 	<div class="hd" aria-hidden="true">
-		<span>#</span><span></span><span>Kitchen</span><span class="r">Profit</span><span class="r">Locked val</span><span class="r">Position</span>
+		<span>#</span><span></span><span>Kitchen</span><span class="r">Profit</span><span class="r" title="The locked model's val at the buzzer, and its rank by val">Locked val</span><span class="r">Position</span>
 	</div>
 	<ol>
 		{#each rows as r (r.seat.seat_id)}
@@ -65,7 +65,7 @@
 				<span class={['p', 'num', { neg: r.profit < 0 }]}><TickNumber value={r.profit} format={signedCredits} /></span>
 				<span class="lv num r">
 					{#if r.lockedVal != null}
-						{valText(r.lockedVal)}<small>{ordinal(r.valRank ?? 0)} in training</small>
+						{valText(r.lockedVal)}<small title="Its rank by val at the buzzer">{ordinal(r.valRank ?? 0)}</small>
 					{:else}
 						<span class="muted">—</span>
 					{/if}

@@ -1057,9 +1057,11 @@ export function winnerWords(w: string, d: Obj, ctx: MomentCtx): string {
 	const seat = ctx.seat(w);
 	const bytes = num(d.bytes, seat?.locked?.bytes ?? 0);
 	const shape = seat?.current?.shape ?? null;
-	const model = bytes > 0 ? `on a ${kib(bytes)} model${shape ? ` (${shapeWords(shape)})` : ''}` : 'without a model';
+	// A model that took over after a pit stop is not the one locked at the buzzer.
+	const retrained = seat?.running != null && seat.locked != null && seat.running.upload_id !== seat.locked.upload_id;
+	const model = bytes > 0 ? `on a ${retrained ? 'retrained ' : ''}${kib(bytes)} model${shape ? ` (${shapeWords(shape)})` : ''}` : 'without a model';
 	const ups = numOrNull(d.uploads);
-	return `${ctx.seatName(w)} wins ${signedCredits(num(d.profit, seat?.profit ?? 0))} ${model}${ups != null ? ` · ${ups} ${ups === 1 ? 'upload' : 'uploads'}` : ''}`;
+	return `${ctx.seatName(w)} wins at ${signedCredits(num(d.profit, seat?.profit ?? 0))} ${model}${ups != null ? ` · ${ups} ${ups === 1 ? 'upload' : 'uploads'}` : ''}`;
 }
 
 /** Moments among `events` newer than `afterId`, at most `max` (a seek or reconnect does not replay

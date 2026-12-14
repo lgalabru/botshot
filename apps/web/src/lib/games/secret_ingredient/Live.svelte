@@ -127,7 +127,12 @@
 			seenStage = stage;
 			seenStep = step;
 			const fresh = positionTrades(positions, p);
-			if (fresh.length) trades = [...trades, ...fresh].slice(-3000);
+			// Thin the older half rather than cut it, so the whole service keeps its dots.
+			if (fresh.length) {
+				let next = [...trades, ...fresh];
+				if (next.length > 4000) next = [...next.slice(0, -1000).filter((_, i) => i % 2 === 0), ...next.slice(-1000)];
+				trades = next;
+			}
 			const next = addFeeds(feeds, p.market);
 			if (next !== feeds) feeds = next;
 			positions = new Map(p.seats.map((s) => [s.seat_id, s.position]));

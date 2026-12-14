@@ -405,7 +405,7 @@ describe('banners', () => {
 	});
 
 	test('the winner with its model', () => {
-		expect(siMoment(ev(9, 0, 'stage_ended', { winner: 'a', profit: 1120, bytes: 41984, uploads: 23 }), ctx)?.subtitle).toBe('A wins +1,120 on a 41 KiB model · 23 uploads');
+		expect(siMoment(ev(9, 0, 'stage_ended', { winner: 'a', profit: 1120, bytes: 41984, uploads: 23 }), ctx)?.subtitle).toBe('A wins at +1,120 on a 41 KiB model · 23 uploads');
 	});
 
 	test('a burst of failures keeps two, and history is not replayed', () => {
