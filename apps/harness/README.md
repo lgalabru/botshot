@@ -77,7 +77,7 @@ recording works on machines with no system fonts and looks the same everywhere. 
 | `summary.json` | Game, preset, options, settings, seats with persona and every entry text, standings, per-stage results, model usage (the writer's calls, tokens and cost; the match's model calls, tokens, cost, outcomes and latency from the record's `model_call` frames), crowd numbers, every feed's message count and gaps, every check, durations, the server's revision and binary hash |
 | `video.webm`, `video-pov.webm` | The spectator page (and the `--pov` page), start to finish |
 | `poster.png` | The spectator page in the middle of the middle stage |
-| `shots/*.png` | Stills at the moments the scenario marks, numbered in order |
+| `shots/*.png` | Stills at the moments the scenario marks, numbered in order; `<view>-<name>.png` for a scenario's other pages (a player's phone, the organizer's console), each also shot at the end as `<view>-final.png` |
 | `record.jsonl` | The match record as the server serves it |
 | `replay.jsonl` | The public replay, when the server has the route |
 | `feed-public.jsonl` | Every public feed message, with milliseconds since connecting |
@@ -148,7 +148,35 @@ to the house; no account below zero; a pause in the middle of a call's questions
 the time left and every embargo, releases and trades nothing and writes no game frame; a skipped
 slot is neither auctioned nor answered; a heckler's eleven mistakes get the errors it expects;
 and, as a warning only, after a real-model match the menu's largest model audits every released
-answer against the opened situation and the run reports what it flags); The Desk: every ledger frame's
+answer against the opened situation and the run reports what it flags; The Squeeze:
+every rung's bytes and digest are the file uploaded or checked in, a missing rung falls back to the
+next smaller one, and every swap's digests are what played; every ring score recomputes from its
+equities and the multiplier; every drop is inside its window, at most one a seat a ring, and the
+captain's live drops are on the record at the step it asked for; every cut matches the table and
+the tie order, and a cut seat stops trading; the exchange and crowd ledgers balance in every check
+frame and organizer document; the crowd pool, replayed from its frames, pays and carries as the
+record says; one winner; no call late, invalid or failed; the over-cap and non-model uploads are
+refused and the fixed ladder passes; a pause in a ring holds the clock and writes no game frame; a
+heckler's deliberate mistakes get the errors it expects; the ruling is shown; and a second match
+with the same seed, entries, hand drops and bets writes the same ring, cut, action and fill frames,
+the same standings and the same payouts; Last Call:
+stacks, pool and carry sum to what was minted after every hand, recomputed from the seats,
+stakes, payouts and voids in the record and matched against the game's own ledger frames; every
+payout is the pool rule (floors, then remainders by largest fraction, larger stake, pid) on its
+hand's closing stakes and opened answer, a pool nobody called rolls over and the last hand gives it
+back; every hand opens to its commitment and equals the bank hand of its id, the deck opens to its
+commitment over the bank file's digest and nothing repeats, and every deal showed the bank's
+chart; sealed stakes: no public document in deal or betting, in the replay or on any simulated
+spectator's feed, shows a pool, an answer or an agent's stake, each spectator's own part shows only
+a stake it sent, and every accepted stake precedes its close; nobody out stakes or is dealt in
+again; every stake within its limits (the stack for people, the risk share for agents and a
+quarter in the opening third) and every dead stake exactly the floor; a bust, a blind rise and one
+winner everywhere, with the largest recomputed stack; a second short match of two survivors and a
+crowd that all stakes one way rolls a pool over and carries it into the next hand's payout; a
+pause in hand 3's betting holds the clock and the time left, writes no game frame, and the stakes
+made before it stand; a heckler's sixteen bad actions each get the error expected; sixty sit
+before hand 1, ten during it and three are refused once seating has closed; every hand dealt one
+hand's length of show clock after the last; the agents' calls answered; The Desk: every ledger frame's
 treasuries, agents, wages and order fees sum to four starting treasuries, with exchange cash and
 positions netting to zero; every agent's positions at the bell replay from its fills; every accepted
 order paid its fee and every refused one nothing, summing to the ledger's order fees; every agent's
@@ -161,6 +189,9 @@ deliberate mistakes get the errors they expect, and its desk changes hands on th
 5 s, back to the house after it stops holding at 60 s, taken again at 100 s); a pause while the
 person holds the desk holds the clock, every desk's wages and worth, and the person's hold; the
 organizer's ruling is in the record).
+
+`--model` means nothing to The Squeeze, whose entries are models already: the run notes it and
+goes on.
 
 Burn Rate's `--model test` puts every tier on the test model; otherwise the scenario uses the menu
 ids `small`, `medium` and `large` when the server offers them. With a model configured, run it with
@@ -187,6 +218,11 @@ crowd is sixteen backers, four posters (one posting a fake host notice) and a he
 `summary.json` has one line per round under `scenario.rounds`: deals, counters, seats done and when,
 points, claims and false claims, order-like lines, crowd posts and prices, calls, tokens and cost.
 
+Last Call plays the menu's `fast` model in the same way; its summary's `scenario` section reports,
+per seat, the hands right against always staking the bank's most common answer, the busts by hand,
+the rollovers, the largest public document and the deal gaps. With `--crowd 300` the crowd's
+seventy-three-spectator pattern repeats four times.
+
 The Desk plays the menu id `fast` the same way, and `--model test` plays the offline desk heads:
 `BOTSHOT_LLM_MENU='fast=deepseek/deepseek-v4-flash@none' bun run harness the_desk --no-video`, in the
 same command as the variables. Its eight seats are the six house desk heads, a team whose brief asks
@@ -208,7 +244,8 @@ Write `src/games/<game_id>.ts` exporting a `Scenario` (`src/scenario.ts`) and ad
 | `between(ctx, stage)` | Optional: what teams do in an intermission |
 | `crowd` | Optional: `{ everyMs, act(view) }`, from a spectator's view of the doc to actions for `POST /act` |
 | `puppets(ctx)` | Optional: live roles, each an async function with a seat or organizer token, its own feed and `act` |
-| `moment(event, ctx)` | Optional: a name for a still, from a phase change or a public feed message; each name is shot once |
+| `moment(event, ctx)` | Optional: a name for a still (or several), from a phase change or a public feed message; each name is shot once. `<view>:<name>` shoots one of `views` |
+| `views(ctx)` | Optional: other pages to take stills of beside the broadcast, each with its path, viewport, localStorage (a held spectator token) or the organizer key; no video, and their page errors count as the broadcast's |
 | `stageTimeoutMs`, `posterDelayMs` | How long a stage may take; when to take the poster after the middle stage starts |
 | `checks(ctx, final)`, `headline(final)` | Game-specific checks and the gallery's one-line result |
 

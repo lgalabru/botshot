@@ -9,6 +9,7 @@ import { mkdirSync, renameSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { fontconfigFile as sharedFontconfig } from '../../web/e2e/fonts.ts';
 import type { Log } from './log.ts';
+import type { StillView } from './scenario.ts';
 
 export const SIZE = { width: 1600, height: 900 };
 export const PHONE = { width: 390, height: 844 };
@@ -50,6 +51,8 @@ export class Recorder {
 	private main: Recorded | null = null;
 	private pov: Recorded | null = null;
 	private phone: Recorded | null = null;
+	/** Pages shot on demand beside the broadcast, by id: no video. */
+	private views = new Map<string, Recorded>();
 	readonly shots: string[] = [];
 	posterTaken = false;
 	private numbered = 0;
@@ -103,22 +106,50 @@ export class Recorder {
 		}
 	}
 
+	/** Opens a page for stills only, at its own size, with its own storage. */
+	async addView(base: string, view: StillView, adminKey: string | null): Promise<void> {
+		if (!this.browser) return;
+		const ctx = await this.browser.newContext({ viewport: view.viewport, colorScheme: 'dark', deviceScaleFactor: 1 });
+		const storage: Record<string, string> = { ...(view.storage ?? {}) };
+		// The web app keeps the organizer key in localStorage (src/lib/credentials.ts).
+		if (view.admin && adminKey) storage['botshot.admin_key'] = adminKey;
+		await ctx.addInitScript((entries: Record<string, string>) => {
+			for (const [k, v] of Object.entries(entries)) localStorage.setItem(k, v);
+		}, storage);
+		const page = await ctx.newPage();
+		this.views.set(view.id, new Recorded(ctx, page, view.id));
+		await page.goto(`${base}${view.path}`, { waitUntil: 'domcontentloaded' });
+		this.log.line(`still view ${view.id} at ${view.viewport.width}×${view.viewport.height}: ${view.path}`);
+	}
+
+	get viewIds(): string[] {
+		return [...this.views.keys()];
+	}
+
 	get active(): boolean {
 		return this.main !== null;
 	}
 
-	async shot(name: string): Promise<void> {
-		if (!this.main) return;
+	/**
+	 * A still of the broadcast, with the `--pov` and `--phone` pages beside it, or of the view
+	 * `viewId` alone (named `<viewId>-<name>`).
+	 */
+	async shot(name: string, viewId?: string): Promise<void> {
+		const view = viewId ? (this.views.get(viewId) ?? null) : null;
+		if (viewId ? !view : !this.main) return;
+		if (viewId) name = `${viewId}-${name}`;
 		// Numbered when asked, not when written, so two stills taken together keep their order.
 		const stem = join(this.runDir, 'shots', `${String(++this.numbered).padStart(2, '0')}-${name}`);
-		const pages: [Recorded | null, string][] = [[this.main, ''], [this.pov, `-${this.pov?.label}`], [this.phone, '-phone']];
-		for (const [rec, suffix] of pages) {
+		// The broadcast and the phone fit their screens. A view, a seat's page or the organizer's
+		// scrolls, and its still is the whole page so what sits below the fold is seen too.
+		const pages: [Recorded | null, string, boolean][] = view
+			? [[view, '', true]]
+			: [[this.main, '', false], [this.pov, `-${this.pov?.label}`, true], [this.phone, '-phone', false]];
+		for (const [rec, suffix, fullPage] of pages) {
 			if (!rec) continue;
 			const file = `${stem}${suffix}.png`;
 			try {
-				// The broadcast fits its screen; a seat's or the organizer's page scrolls, and its still
-				// is the whole page so what sits below the fold is seen too.
-				await rec.page.screenshot({ path: file, fullPage: rec === this.pov });
+				await rec.page.screenshot({ path: file, fullPage });
 				this.shots.push(file);
 				if (!suffix) this.log.line(`still: ${name}`);
 			} catch (error) {
@@ -158,6 +189,12 @@ export class Recorder {
 	/** Closes the pages, which writes the videos, and moves them to video.webm and video-pov.webm. */
 	async stop(): Promise<PageProblems & { pov: PageProblems | null }> {
 		const problems = this.main?.problems ?? { console_errors: [], page_errors: [], failed_requests: [] };
+		// A still view's page errors count as the broadcast's: it is the same app.
+		for (const view of this.views.values()) {
+			for (const key of ['console_errors', 'page_errors', 'failed_requests'] as const) problems[key].push(...view.problems[key].map((x) => `${view.label}: ${x}`));
+			await view.context.close().catch(() => {});
+		}
+		this.views.clear();
 		const povProblems = this.pov?.problems ?? null;
 		const finish = async (rec: Recorded | null, target: string) => {
 			if (!rec) return;

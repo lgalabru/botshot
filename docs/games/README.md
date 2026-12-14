@@ -199,4 +199,6 @@ first two games are in the
 | Earnings Call | [earnings-call.md](earnings-call.md) |
 | Table Stakes | [table-stakes.md](table-stakes.md) |
 | The Pit | [the-pit.md](the-pit.md) |
+| The Squeeze | [the-squeeze.md](the-squeeze.md) |
+| Last Call | [last-call.md](last-call.md) |
 | The Desk | [the-desk.md](the-desk.md) |
