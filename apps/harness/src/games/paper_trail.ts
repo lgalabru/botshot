@@ -580,7 +580,20 @@ async function heckler(p: PuppetCtx): Promise<void> {
 	}
 	tried.push({ what: 'ORCA 20 lots at a time until past its cap', expect: 'over_cap', got: capped });
 	ctx.log.line(`heckler: ORCA past its cap: ${capped}`);
-	await send(a, 'VOLT 50 lots beyond its margin', 'insufficient', { type: 'trade', company: 'VOLT', side: 'buy', size: 50 });
+	// The game looks at the book before the margin, and a room of hundreds can leave VOLT's asks
+	// empty for a step: then it answers `no_liquidity`. The makers refill every step, so ask again.
+	let margin = 'no_liquidity';
+	for (let i = 0; i < 5 && margin === 'no_liquidity'; i++) {
+		if (i) await ctx.sleep(2000);
+		margin = 'ok';
+		try {
+			await ctx.api.act(ctx.matchId, a, { type: 'trade', company: 'VOLT', side: 'buy', size: 50 });
+		} catch (error) {
+			margin = failureOf(error);
+		}
+	}
+	tried.push({ what: 'VOLT 50 lots beyond its margin', expect: 'insufficient', got: margin });
+	ctx.log.line(`heckler: VOLT beyond its margin: ${margin}`);
 	// Eleven taps in ten seconds from one account.
 	await ctx.sleep(10_500);
 	let limited = 'ok';
