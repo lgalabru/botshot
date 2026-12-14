@@ -93,6 +93,7 @@ pub(crate) fn spec() -> EntrySpec {
                 max_bytes: MAX_BYTES,
                 required: true,
                 accept: ".onnx".into(),
+                live: false,
             },
             FileSlot {
                 slot: "hunter".into(),
@@ -101,6 +102,7 @@ pub(crate) fn spec() -> EntrySpec {
                 max_bytes: MAX_BYTES,
                 required: true,
                 accept: ".onnx".into(),
+                live: false,
             },
         ],
         rewrite_between_stages: false,

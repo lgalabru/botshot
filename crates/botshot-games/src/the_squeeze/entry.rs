@@ -130,6 +130,7 @@ pub(crate) fn spec() -> EntrySpec {
                 max_bytes: cap(k),
                 required: k == RINGS,
                 accept: ".onnx".into(),
+                live: false,
             })
             .collect(),
         rewrite_between_stages: false,

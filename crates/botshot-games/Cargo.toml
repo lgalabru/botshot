@@ -13,6 +13,10 @@ sandbox = []
 [dependencies]
 botshot-exchange = { path = "../botshot-exchange" }
 botshot-kit = { path = "../botshot-kit" }
+# Secret Ingredient's house seats write their model files with the runner's `write_mlp` and
+# its check reads a file's shape with `describe`; Pick-Off's, The Squeeze's and Stop Hunt's
+# tests and examples run their model files with it. In a game, files are still only run through the kit's Loader.
+botshot-runner = { path = "../botshot-runner" }
 serde.workspace = true
 serde_json.workspace = true
 sha2 = "0.10"
@@ -21,7 +25,4 @@ unicode-normalization = "0.1"
 
 [dev-dependencies]
 botshot-kit = { path = "../botshot-kit", features = ["testing"] }
-# The ONNX runner, for the tests and the examples that run Pick-Off's, The Squeeze's and Stop Hunt's model
-# files. The games themselves load files only through the kit's Loader.
-botshot-runner = { path = "../botshot-runner" }
 botshot-proto = { path = "../botshot-proto" }

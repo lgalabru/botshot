@@ -29,6 +29,7 @@ pub fn spec(cap: u64) -> EntrySpec {
             max_bytes: cap,
             required: true,
             accept: ".onnx".into(),
+            live: false,
         }],
         rewrite_between_stages: false,
         public: false,

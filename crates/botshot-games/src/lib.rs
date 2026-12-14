@@ -15,6 +15,7 @@ pub mod last_call;
 pub mod pick_off;
 #[cfg(feature = "sandbox")]
 pub mod sandbox;
+pub mod secret_ingredient;
 pub mod stop_hunt_full;
 pub mod table_stakes;
 pub mod the_desk;
@@ -37,6 +38,7 @@ pub fn games() -> Vec<Arc<dyn Game>> {
     games.push(Arc::new(the_desk::TheDesk));
     games.push(Arc::new(the_squeeze::TheSqueeze));
     games.push(Arc::new(fine_print_shared::FinePrintShared));
+    games.push(Arc::new(secret_ingredient::SecretIngredient));
     #[cfg(feature = "sandbox")]
     games.push(Arc::new(sandbox::CoinToss));
     games

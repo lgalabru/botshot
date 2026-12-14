@@ -1,0 +1,7 @@
+# The training kit's packages, pinned so a rebuild writes the same bytes. chef.py imports only
+# numpy and onnx; the rest are what onnx needs.
+numpy==2.5.5
+onnx==1.23.2
+protobuf==7.37.0
+ml_dtypes==0.7.0
+typing_extensions==4.16.0

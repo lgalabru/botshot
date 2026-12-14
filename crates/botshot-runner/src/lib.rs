@@ -56,8 +56,11 @@ use tract_onnx::data_resolver::ModelDataResolver;
 use tract_onnx::pb::ModelProto;
 use tract_onnx::prelude::*;
 
+mod mlp;
 mod sweep;
 mod vet;
+
+pub use mlp::{Dense, Shape, describe, write_mlp};
 
 /// The largest model file accepted. Small on purpose: this version runs models on CPU.
 pub const MAX_MODEL_BYTES: usize = 8 << 20;

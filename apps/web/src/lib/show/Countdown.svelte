@@ -34,8 +34,12 @@
 	let baseAt = 0;
 	let frame = 0;
 
+	// Only a new value restarts the count. A prop's expression is read again whenever the objects
+	// it comes from change (a game's clock object rebuilt on any match update), and without this
+	// each such read put the ring back to the last published time.
+	const told = $derived(ms);
 	$effect(() => {
-		const value = ms;
+		const value = told;
 		if (value == null) return;
 		// A deadline that moved out is a new countdown: the ring starts full.
 		if (value > base + 250 || span < value) span = Math.max(value, 1);
