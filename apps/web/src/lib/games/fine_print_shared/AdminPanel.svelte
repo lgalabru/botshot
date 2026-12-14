@@ -63,7 +63,7 @@
 <section class="admin" aria-label="Organizer">
 	<header>
 		<h3>Organizer</h3>
-		<span class="tiny muted">show clock {countdownText(now)}{#if admin.fair != null} · fair value {price(admin.fair)} (hidden){/if}</span>
+		<span class="tiny muted">show clock {countdownText(now)}{#if admin.fair != null}{' · '}fair value {price(admin.fair)} (hidden){/if}</span>
 	</header>
 
 	<div class="cols">

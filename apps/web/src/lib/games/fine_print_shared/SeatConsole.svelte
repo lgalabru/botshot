@@ -84,7 +84,7 @@
 
 <section class="console" aria-labelledby="{uid}-h">
 	<header>
-		<h3 id="{uid}-h">Your prompt{#if seat} · {seat.name}{/if}</h3>
+		<h3 id="{uid}-h">Your prompt{#if seat}{' · '}{seat.name}{/if}</h3>
 		<div class="state">
 			{#if inWindow && leftMs != null}
 				<Countdown ms={leftMs} label="left" running={ticking} {rate} size={54} urgentBelow={15_000} />
@@ -115,7 +115,7 @@
 			></textarea>
 			<div class="foot">
 				<span id="{uid}-count" class={['count', 'num', { over: budget?.over, near: budget?.near }]} aria-live="polite">
-					{#if budget}{budget.used.toLocaleString('en-US')} / {budget.cap.toLocaleString('en-US')} bytes{#if budget.over} · {(budget.used - budget.cap).toLocaleString('en-US')} over{/if}{:else}…{/if}
+					{#if budget}{budget.used.toLocaleString('en-US')} / {budget.cap.toLocaleString('en-US')} bytes{#if budget.over}{' · '}{(budget.used - budget.cap).toLocaleString('en-US')} over{/if}{:else}…{/if}
 				</span>
 				<span class="row">
 					{#if touched}<button type="button" class="small" onclick={() => ((draft = base), (touched = false), (note = null))}>Undo changes</button>{/if}
@@ -149,7 +149,7 @@
 				<li>
 					<div class="ch">
 						<b>Copy {c.k}</b>
-						{#if live}<span class="num">{pct(live.ret)} · pos {Math.round(live.pos * 100)}%{#if live.target != null} → {Math.round(live.target * 100)}%{/if}{#if live.quote} · quoting{/if}</span>{/if}
+						{#if live}<span class="num">{pct(live.ret)} · pos {Math.round(live.pos * 100)}%{#if live.target != null} → {Math.round(live.target * 100)}%{/if}{#if live.quote}{' · '}quoting{/if}</span>{/if}
 						{#if c.last}<span class={['st', c.last.status]}>{c.last.status} · turn {c.last.turn}</span>{/if}
 					</div>
 					{#if c.last}
@@ -164,7 +164,7 @@
 			{/each}
 		</ol>
 	</div>
-	{#if seat}<p class="tiny muted">Playing v{seat.prompt.version} · {bytesText(seat.prompt.bytes)}{#if seat.next} · v{seat.next.version} posted for the next heat{/if}</p>{/if}
+	{#if seat}<p class="tiny muted">Playing v{seat.prompt.version} · {bytesText(seat.prompt.bytes)}{#if seat.next}{' · '}v{seat.next.version} posted for the next heat{/if}</p>{/if}
 </section>
 
 <style>

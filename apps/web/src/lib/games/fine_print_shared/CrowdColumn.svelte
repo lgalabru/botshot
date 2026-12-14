@@ -54,7 +54,7 @@
 		</div>
 		<div class="meta num">
 			<span class="v">v{crowd.version} · {bytesText(crowd.bytes)}</span>
-			<span class="s">{rank ? `${rank}${rank === 1 ? 'st' : rank === 2 ? 'nd' : rank === 3 ? 'rd' : 'th'} · ` : ''}{points(seat?.points ?? 0)} pts{#if seat?.score != null && phase === 'heat'} · {pct(seat.score)}{/if}</span>
+			<span class="s">{rank ? `${rank}${rank === 1 ? 'st' : rank === 2 ? 'nd' : rank === 3 ? 'rd' : 'th'} · ` : ''}{points(seat?.points ?? 0)} pts{#if seat?.score != null && phase === 'heat'}{' · '}{pct(seat.score)}{/if}</span>
 		</div>
 	</header>
 
@@ -100,7 +100,7 @@
 		<div class="pool">
 			<div class="pool-head">
 				<span class="label">Picks · heat {crowd.pool.heat}</span>
-				<span class="num"><b>{chips(crowd.pool.total)}</b> pool{#if crowd.pool.carried} · {chips(crowd.pool.carried)} carried{/if} · {crowd.pool.pickers} picked</span>
+				<span class="num"><b>{chips(crowd.pool.total)}</b> pool{#if crowd.pool.carried}{' · '}{chips(crowd.pool.carried)} carried{/if} · {crowd.pool.pickers} picked</span>
 			</div>
 			{#if shownPicks.some((p) => p.stake > 0)}
 				<ol class="picks">

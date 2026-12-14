@@ -321,4 +321,7 @@
 	.num {
 		font-variant-numeric: tabular-nums;
 	}
+	.box:global([data-cut]) {
+		mask-image: linear-gradient(to bottom, #000 calc(100% - 2.2rem), transparent);
+	}
 </style>

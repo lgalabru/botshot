@@ -86,7 +86,7 @@
 				<div class="foot">
 					<span id="{uid}-help" class="help">{spec.text.help}</span>
 					<span id="{uid}-count" class={['count', { over: budget?.over, near: budget?.near }]} aria-live="polite">
-						{budget?.used.toLocaleString('en-US')} / {cap?.toLocaleString('en-US')} bytes{#if budget?.over} · {(budget.used - budget.cap).toLocaleString('en-US')} over{/if}
+						{budget?.used.toLocaleString('en-US')} / {cap?.toLocaleString('en-US')} bytes{#if budget?.over}{' · '}{(budget.used - budget.cap).toLocaleString('en-US')} over{/if}
 					</span>
 				</div>
 				<div class="row">

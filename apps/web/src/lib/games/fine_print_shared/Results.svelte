@@ -44,7 +44,8 @@
 		{/if}
 
 		<section class="table" aria-label="Standings">
-			<div class="th" style:--h={heats}>
+			<div class="grid" style:--h={heats}>
+			<div class="th">
 				<span>#</span><span>Seat</span>
 				{#each Array.from({ length: heats }, (_, i) => i + 1) as h (h)}<span class="c">Heat {h}</span>{/each}
 				<span class="r">Pts</span>
@@ -52,15 +53,15 @@
 			<ol>
 				{#each rows as row (row.seat_id)}
 					{@const d = row.detail}
-					<li class={{ me: row.seat_id === mySeatId, out: row.eliminated, win: row.rank === 1 }} style:--c={seatColor(row.seat_id)} style:--h={heats}>
+					<li class={{ me: row.seat_id === mySeatId, out: row.eliminated, win: row.rank === 1 }} style:--c={seatColor(row.seat_id)}>
 						<span class="rk num">{row.rank ?? '–'}</span>
 						<span class="who">
 							<SeatAvatar seatId={row.seat_id} size={24} out={row.eliminated} />
 							<span class="nm">
 								<b dir="auto">{name(row.seat_id)}</b>
 								<small class="num">
-									{d.versions} {d.versions === 1 ? 'version' : 'versions'}{#if d.slippage_bps != null} · slippage {d.slippage_bps.toFixed(1)} bps{/if}
-									· answers {d.answers.ok} ok{#if d.answers.invalid} · {d.answers.invalid} invalid{/if}{#if d.answers.late} · {d.answers.late} late{/if}{#if d.answers.failed} · {d.answers.failed} failed{/if}
+									{d.versions} {d.versions === 1 ? 'version' : 'versions'}{#if d.slippage_bps != null}{' · '}slippage {d.slippage_bps.toFixed(1)} bps{/if}
+									· answers {d.answers.ok} ok{#if d.answers.invalid}{' · '}{d.answers.invalid} invalid{/if}{#if d.answers.late}{' · '}{d.answers.late} late{/if}{#if d.answers.failed}{' · '}{d.answers.failed} failed{/if}
 								</small>
 							</span>
 						</span>
@@ -70,7 +71,7 @@
 								{#if x}
 									<span class="top"><b class="num">{ordinal(x.rank)}</b> <span class={['num', 'sc', x.score >= 0 ? 'up' : 'down']}>{pct(x.score)}</span></span>
 									<span class="band" aria-hidden="true"><i class="zero"></i><i class="rng" style:left="{pos(x.band[0])}%" style:width="{Math.max(1, pos(x.band[1]) - pos(x.band[0]))}%"></i><i class="mean" style:left="{pos(x.score)}%"></i></span>
-									<small class="num">v{x.prompt_version}{#if x.copy_of} · <span class="copy">COPY</span> {name(x.copy_of)}{/if}</small>
+									<small class="num">v{x.prompt_version}{#if x.copy_of}{' · '}<span class="copy">COPY</span> {name(x.copy_of)}{/if}</small>
 								{:else}
 									<small>—</small>
 								{/if}
@@ -80,6 +81,7 @@
 					</li>
 				{/each}
 			</ol>
+			</div>
 		</section>
 
 		<section class="facts">
@@ -165,11 +167,19 @@
 		color: var(--gold);
 		line-height: 1;
 	}
-	.th,
-	.table li {
+	/* One grid for the header and every row, so a long name cannot push one row's heats out of
+	   line with the others'. */
+	.grid {
 		display: grid;
-		grid-template-columns: 2rem minmax(12rem, 1.4fr) repeat(var(--h), minmax(7.5rem, 1fr)) 3.5rem;
-		gap: 0.6rem;
+		grid-template-columns: 2rem minmax(10rem, 1.4fr) repeat(var(--h), minmax(7.5rem, 1fr)) 3.5rem;
+		column-gap: 0.6rem;
+	}
+	.th,
+	.table ol,
+	.table li {
+		grid-column: 1 / -1;
+		display: grid;
+		grid-template-columns: subgrid;
 		align-items: center;
 	}
 	.th {
@@ -187,12 +197,7 @@
 		list-style: none;
 		margin: 0;
 		padding: 0;
-		display: grid;
-		gap: 0.35rem;
-		min-width: max-content;
-	}
-	.th {
-		min-width: max-content;
+		row-gap: 0.35rem;
 	}
 	.table li {
 		padding: 0.5rem 0.7rem;

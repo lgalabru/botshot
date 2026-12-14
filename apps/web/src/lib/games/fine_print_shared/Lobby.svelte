@@ -219,6 +219,11 @@
 		min-height: 0;
 		overflow: auto;
 	}
+	/* The broadcast cannot scroll: the house text fades out where the frame ends. */
+	:global(.broadcast) .ht {
+		overflow: hidden;
+		mask-image: linear-gradient(to bottom, #000 82%, transparent);
+	}
 	.num {
 		font-variant-numeric: tabular-nums;
 	}
@@ -226,5 +231,8 @@
 		.cols {
 			grid-template-columns: minmax(0, 1fr);
 		}
+	}
+	.box:global([data-cut]) {
+		mask-image: linear-gradient(to bottom, #000 calc(100% - 2.2rem), transparent);
 	}
 </style>

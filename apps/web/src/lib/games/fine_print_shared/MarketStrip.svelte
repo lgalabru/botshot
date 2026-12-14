@@ -55,7 +55,7 @@
 
 <section class="strip" aria-label="The market">
 	<div class="head">
-		<span class="label">INK{#if strip.heat} · heat {strip.heat}{/if}</span>
+		<span class="label">INK{#if strip.heat}{' · '}heat {strip.heat}{/if}</span>
 		{#if mark != null}<span class="mark num">{price(mark)}</span>{/if}
 		<span class={['chg', 'num', up ? 'up' : 'down']}>{pct(change)}</span>
 		{#if strip.fair != null}<span class="fair num">scored at {price(strip.fair)}</span>{:else if !heatOn}<span class="fair">{over ? 'final heat' : 'between heats'}</span>{/if}
