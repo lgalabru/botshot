@@ -247,6 +247,8 @@ function voids(record: RecordFrame[]): number[] {
 }
 
 const UNITS = 100_000_000n;
+/** The contract's liquidation penalty, section 2: not a setting. */
+const LIQUIDATION_PENALTY = 0.01;
 const big = (v: unknown) => BigInt(String(v));
 const unitsOf = (x: number) => BigInt(Math.round(x * 1e8));
 const credits = (u: bigint) => Number(u) / 1e8;
@@ -696,7 +698,7 @@ interface Replayed {
 }
 
 /** Replays one market from its fills and its steps' bleed. */
-function replayMarket(fills: any[][], steps: any[][], start: Record<string, any>, settings: Record<string, any>, stopAt: number | null): Omit<Replayed, 'round' | 'match' | 'market' | 'trader' | 'hunter'> {
+export function replayMarket(fills: any[][], steps: any[][], start: Record<string, any>, settings: Record<string, any>, stopAt: number | null): Omit<Replayed, 'round' | 'match' | 'market' | 'trader' | 'hunter'> {
 	const takerPpm = BigInt(Math.round(Number(settings.taker_fee_bps) * 100));
 	const mm = Number(settings.maintenance_margin);
 	const e0 = big(start.e0);
@@ -754,6 +756,17 @@ function replayMarket(fills: any[][], steps: any[][], start: Record<string, any>
 		const loss = 100_000 - (credits(h.cash) + h.pos * lastMark);
 		if (hunterLossBreach === null && loss >= lossCap) hunterLossBreach = step;
 		for (const f of keeper) apply(f);
+		// The keeper charges 1 % of the value it closed out of what equity is left, and pays any
+		// shortfall so a flat account ends at zero, as the exchange's run_keeper does.
+		for (const who of ['trader', 'hunter'] as const) {
+			const closed = keeper.filter((f) => f[2] === who || f[3] === who);
+			if (!closed.length) continue;
+			const a = acct[who]!;
+			const charge = closed.reduce((s, f) => s + BigInt(Math.round(Number(f[6]) * Number(f[5]) * LIQUIDATION_PENALTY * 1e8)), 0n);
+			const left = a.cash + BigInt(a.pos) * BigInt(Math.round(lastMark * 1e8));
+			a.cash -= charge < left ? charge : left > 0n ? left : 0n;
+			if (a.pos === 0 && a.cash < 0n) a.cash = 0n;
+		}
 		if (stopAt !== null && step >= stopAt) break;
 	}
 	const t = acct.trader!;
