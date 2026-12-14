@@ -43,7 +43,7 @@
 		<h3>The readers</h3>
 		<span class="hint">{phase === 'trading' ? 'scores stay sealed until the reveal' : phase === 'warmup' ? 'reading the warm-up' : 'total after the last reveal'}</span>
 	</header>
-	<ol style:--n={n}>
+	<ol style:--n={n} style:--cols={n <= 4 ? n : Math.ceil(n / 2)}>
 		{#each shownCards as r (r.seat_id)}
 			{@const shown = revealing ? r.before : r.score}
 			<li class={{ me: r.seat_id === mySeatId, out: r.out, winner: r.winner, baseline: r.baseline, lead: r.rank === 1 && !r.out && phase !== 'warmup' }}>

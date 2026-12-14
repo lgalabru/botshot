@@ -33,6 +33,7 @@
 <style>
 	.crowd {
 		display: grid;
+		align-content: start;
 		gap: 0.35rem;
 		padding: 0.6rem 0.7rem;
 		border-radius: var(--radius);

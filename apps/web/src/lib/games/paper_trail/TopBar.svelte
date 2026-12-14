@@ -60,7 +60,7 @@
 	{:else}
 		<div class="clock">
 			{#if pub.clock.ends_in_ms != null}
-				<Countdown ms={pub.clock.ends_in_ms} total={spanMs} label={clockWord(p)} {running} {rate} size={compact ? 54 : 66} urgentBelow={p === 'trading' ? 15_000 : 0} />
+				<Countdown ms={pub.clock.ends_in_ms} total={spanMs} label={clockWord(p)} {running} {rate} size={compact ? 62 : 66} urgentBelow={p === 'trading' ? 15_000 : 0} />
 			{/if}
 		</div>
 		<div class="insiders" aria-label="Insiders this round">

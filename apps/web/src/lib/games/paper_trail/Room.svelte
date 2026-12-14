@@ -30,7 +30,7 @@
 		<h3>{title}</h3>
 		<span class="key">
 			<span class="ramp" aria-hidden="true"></span>
-			<span class="num">prior {prob(pub.prior[1])} → line {prob(pub.threshold)}</span>
+			<span class="num">{compact ? `cells in % · line ${prob(pub.threshold)}` : `prior ${prob(pub.prior[1])} → line ${prob(pub.threshold)}`}</span>
 		</span>
 	</header>
 	<div class="grid" role="table">
@@ -59,7 +59,7 @@
 						{:else if cell.state === 'false-alarm'}
 							<span class="tag">Wrong</span>
 						{/if}
-						<span class="p num">{prob(cell.p)}</span>
+						<span class="p num">{compact ? prob(cell.p).replace(' %', '') : prob(cell.p)}</span>
 						{#if cell.state === 'hot'}
 							<span class="hold" aria-hidden="true"><i></i></span>
 							<span class="timer num">{secs(cell.overMs ?? 0)}</span>
@@ -197,15 +197,18 @@
 		white-space: nowrap;
 	}
 	.compact .oh b {
-		font-size: 0.56rem;
+		font-size: 0.5rem;
 		letter-spacing: 0;
+		white-space: normal;
+		line-height: 1.05;
 	}
 	.oh small {
 		font-size: 0.72rem;
 		font-weight: 800;
 	}
 	.compact .oh small {
-		font-size: 0.56rem;
+		font-size: 0.5rem;
+		white-space: nowrap;
 	}
 	.oh.none b {
 		color: var(--text-3);

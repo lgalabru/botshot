@@ -123,7 +123,7 @@
 
 			<div class="body">
 				<div class="room">
-					<Room {rows} {pub} {phase} title={reveal && flipped < pub.companies.length ? 'The room · revealing' : over ? 'The room · final round' : 'The room'} />
+					<Room {rows} {pub} {phase} {compact} title={reveal && flipped < pub.companies.length ? 'The room · revealing' : over ? 'The room · final round' : 'The room'} />
 				</div>
 				<div class="center">
 					{#if over}
@@ -139,7 +139,7 @@
 					<Crowd crowd={pub.crowd} {flow} myName={spectator?.name ?? null} />
 				</aside>
 				<div class="readers">
-					<Readers {cards} {pub} {phase} {truths} {settled} mySeatId={viewer.seat_id} />
+					<Readers {cards} {pub} {phase} {truths} {settled} mySeatId={viewer.seat_id} layout={compact ? 'list' : 'row'} />
 				</div>
 			</div>
 
@@ -266,8 +266,9 @@
 			grid-template-columns: minmax(0, 34rem) minmax(0, 1fr) minmax(0, 19rem);
 		}
 	}
-	/* A small laptop or a tablet: the rail goes under, the readers wrap. */
-	@container pt (max-width: 1150px) {
+	/* The site page tops out near 1220 px, so anything short of the broadcast stage lands here:
+	   the rail goes under, the readers wrap. */
+	@container pt (max-width: 1300px) {
 		.pt:not(.broadcast) {
 			height: auto;
 		}
@@ -283,8 +284,9 @@
 			grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
 			grid-template-rows: minmax(0, 1fr);
 		}
+		/* Two even rows: eight readers as four and four, not six and two. */
 		.pt:not(.broadcast) .readers :global(ol) {
-			grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+			grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
 		}
 	}
 	/* A phone: one column, every panel at its own height; a spectator's own cards already show

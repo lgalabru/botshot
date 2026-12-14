@@ -150,8 +150,11 @@
 		margin: 0;
 		font-size: 1rem;
 	}
+	h4:first-child {
+		margin-top: 0;
+	}
 	h4 {
-		margin: 0 0 0.3rem;
+		margin: 0.6rem 0 0.3rem;
 		font-size: 0.86rem;
 	}
 	.cols {
@@ -178,6 +181,12 @@
 		padding: 0.25rem 0.4rem;
 		text-align: left;
 		border-bottom: 1px solid var(--border);
+		vertical-align: top;
+	}
+	/* Codes and numbers stay whole; the words may wrap so the last column is never cut. */
+	td:first-child,
+	td:nth-child(2),
+	th {
 		white-space: nowrap;
 	}
 	.r {

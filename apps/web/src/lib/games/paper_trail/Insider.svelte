@@ -237,8 +237,22 @@
 		gap: 0.4rem;
 		padding: 0.5rem 0.6rem;
 		min-height: 2.75rem;
+		min-width: 0;
 		font-size: 0.84rem;
 		text-align: left;
+	}
+	/* Menu labels are long ("Leaked earnings: miss"); they wrap rather than widen the phone. */
+	.menu button span {
+		min-width: 0;
+		white-space: normal;
+		overflow-wrap: anywhere;
+		line-height: 1.2;
+	}
+	.menu button b {
+		white-space: nowrap;
+	}
+	.cos button {
+		min-width: 0;
 	}
 	.menu .rise b {
 		color: var(--up);
@@ -367,6 +381,10 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 		color: var(--text-2);
+	}
+	.seats b {
+		flex: none;
+		white-space: nowrap;
 	}
 	.seats li.hot b {
 		color: #ff9a94;

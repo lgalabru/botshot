@@ -87,8 +87,11 @@
 </section>
 
 <style>
+	/* On a tall stage the readers' list takes the spare height, not the gaps between rows. */
 	.lobby {
 		display: grid;
+		grid-template-rows: auto auto minmax(0, 1fr);
+		align-content: start;
 		gap: 1rem;
 		padding: 1.2rem 1.4rem;
 		border-radius: var(--radius);

@@ -248,9 +248,15 @@
 		font-size: 0.9rem;
 		font-weight: 800;
 	}
+	/* Sticky: the tap that hit the limit is usually far down the page. */
 	.wait {
-		background: color-mix(in srgb, var(--pt-amber) 22%, transparent);
+		position: sticky;
+		top: 0.4rem;
+		z-index: 5;
+		background: color-mix(in srgb, #3a2a05 92%, transparent);
+		border: 1px solid var(--pt-amber);
 		color: var(--pt-amber);
+		box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
 	}
 	.closed {
 		background: var(--surface-2);
