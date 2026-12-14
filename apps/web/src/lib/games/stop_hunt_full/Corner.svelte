@@ -398,9 +398,13 @@
 	.right .tension {
 		order: 4;
 	}
+	.right .stats {
+		grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 1.25fr);
+	}
 	/* A phone: two stats a row, the distance to the stop first on both sides. */
 	@container corner (max-width: 26rem) {
-		.stats {
+		.stats,
+		.right .stats {
 			grid-template-columns: repeat(2, minmax(0, 1fr));
 			row-gap: 0.35rem;
 		}

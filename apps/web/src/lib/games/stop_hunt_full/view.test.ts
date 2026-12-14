@@ -16,6 +16,7 @@ import {
 	knockoutsAt,
 	marketTrace,
 	mergeFills,
+	myMatch,
 	passText,
 	payoutIf,
 	payoutText,
@@ -276,6 +277,12 @@ describe('the bracket', () => {
 		expect(view[0][0].a.health).toBe(0.4);
 		expect(view[0][0].featured).toBe(true);
 		expect(view[1][0].a.seat_id).toBeNull();
+	});
+
+	test('a team finds its own match and corner; a spectator has none', () => {
+		const pub = readPublic(doc());
+		expect(myMatch(pub, 's3')).toMatchObject({ corner: 'b', match: { match: 2 } });
+		expect(myMatch(pub, null)).toBeNull();
 	});
 
 	test('no champion until the final is decided', () => {

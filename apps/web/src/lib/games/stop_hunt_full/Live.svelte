@@ -30,6 +30,7 @@
 		cornerTags,
 		cornerView,
 		featuredMatch,
+		myMatch,
 		fills,
 		knockoutsAt,
 		marketTrace,
@@ -85,7 +86,9 @@
 
 	const clock = $derived(boutClock(pub, settings));
 	const leftMs = $derived(clock.leftMs == null ? null : Math.max(0, clock.leftMs - ahead));
-	const feat = $derived(featuredMatch(pub));
+	// A team watches its own fight; everyone else, the match the game or the organizer puts on.
+	const own = $derived(broadcast || replay ? null : myMatch(pub, viewer.seat_id));
+	const feat = $derived(own?.match ?? featuredMatch(pub));
 	const k = $derived(feat?.match ?? 0);
 	const points = $derived(stepPoints(doc.series, k));
 	const allFills = $derived(fills(doc.series, k));

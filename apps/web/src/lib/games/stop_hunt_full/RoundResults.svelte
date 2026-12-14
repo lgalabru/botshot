@@ -23,7 +23,7 @@
 	};
 </script>
 
-<section class={['res', { dense: rows.length > 4 }]} aria-label="{pub.round_label} results">
+<section class={['res', { dense: rows.length > 4, few: rows.length <= 2 }]} aria-label="{pub.round_label} results">
 	<header>
 		<div class="eyebrow">{pub.round_label} · results</div>
 		<h2>{next ? `${next} set` : 'The final is over'}</h2>
@@ -77,9 +77,18 @@
 		margin: 0;
 		padding: 0;
 		display: grid;
-		align-content: center;
+		align-content: start;
 		gap: 0.5rem;
 		min-height: 0;
+	}
+	/* A semi-final or a final has one or two rows: bigger, so the panel does not sit empty. */
+	.few ol {
+		gap: 0.8rem;
+		margin-top: 1rem;
+	}
+	.few li {
+		padding: 1rem 1.1rem;
+		font-size: 1.15rem;
 	}
 	.dense ol {
 		gap: 0.3rem;
