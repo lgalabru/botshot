@@ -1,8 +1,8 @@
 # Secret Ingredient
 
-**Status: the rules and the harness scenario are built** (`crates/botshot-games/src/secret_ingredient/`,
-the training kit in `apps/harness/kit/secret_ingredient/`, the scenario in
-`apps/harness/src/games/secret_ingredient.ts`); the screens are not.
+**Status: built**: the rules (`crates/botshot-games/src/secret_ingredient/`), the training kit
+(`apps/harness/kit/secret_ingredient/`), the screens (`apps/web/src/lib/games/secret_ingredient/`)
+and the harness scenario (`apps/harness/src/games/secret_ingredient.ts`).
 [Games.md](../../Games.md#5-secret-ingredient) format 5, a module game on [the platform
 contract](../platform.md), the second whose entry is a trained model; it follows [The
 Squeeze](the-squeeze.md) for model files. Numbers are tuned by the sweep and the whole matches in
