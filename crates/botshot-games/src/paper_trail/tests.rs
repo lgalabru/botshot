@@ -923,8 +923,15 @@ fn a_demo_with_a_crowd_busts_and_pays_the_pot() {
         assert_eq!(bust["at_ms"].as_u64().unwrap(), last);
         assert!(last - first >= 4000);
         assert!(last - first < 4000 + 2000);
+        let threshold = super::settings::presets()
+            .into_iter()
+            .find(|p| p.id == "demo")
+            .unwrap()
+            .settings["bust_threshold"]
+            .as_f64()
+            .unwrap();
         for t in ticks {
-            assert!(t[1].as_f64().unwrap() >= 0.14);
+            assert!(t[1].as_f64().unwrap() >= threshold);
         }
         // Its choice opened at the bust, before the reveal.
         let open = stage
@@ -1006,13 +1013,16 @@ fn a_drawn_spectator_chooses_and_every_choose_error_is_named() {
             spectator(id),
             json!({"type": "choose", "company": "ZZZZ", "event": "merger"}),
         );
-        // Round 2 starts at 30 s; nobody chooses, and at 34 s it is too late.
-        m = m.act(
-            0,
-            34_000,
-            spectator(id),
-            json!({"type": "choose", "company": "HALO", "event": "recall"}),
-        );
+        // Round 2 starts at 30 s; nobody chooses, and at 34 s it is too late; at 36 s, with the
+        // choice made for it, it is still too late, not already chosen.
+        for at in [34_000, 36_000] {
+            m = m.act(
+                0,
+                at,
+                spectator(id),
+                json!({"type": "choose", "company": "HALO", "event": "recall"}),
+            );
+        }
     }
     let out = m.run();
     let stage = &out.stages[0];
@@ -1059,8 +1069,13 @@ fn a_drawn_spectator_chooses_and_every_choose_error_is_named() {
     );
     assert_eq!(mine[12], "already_chosen");
     assert_eq!(mine[13], "not_insider");
+    assert_eq!(mine[14], "not_insider");
     let theirs = answers(stage, &spectator(&second), "choose");
-    assert_eq!(theirs.last().unwrap(), "choose_closed", "{theirs:?}");
+    assert_eq!(
+        theirs[13..],
+        ["choose_closed", "choose_closed"],
+        "{theirs:?}"
+    );
     assert!(theirs[..13].iter().all(|a| a == "not_insider"));
     let commits = public_frames(stage, "pt.choice_commit");
     assert_eq!(commits[0]["by"], "person");
@@ -1078,6 +1093,65 @@ fn a_drawn_spectator_chooses_and_every_choose_error_is_named() {
         public.iter().filter(|e| e.kind == "insider_chosen").count(),
         2
     );
+}
+
+#[test]
+fn a_copy_of_a_house_reader_ranks_below_it_whatever_the_seat_order() {
+    // The copy sits first, so seat order would put it on top; it reads exactly as the house
+    // seat does and ties it to the last decimal.
+    let flow = super::house::house("flow_reader").unwrap().bytes;
+    let out = TestMatch::new(PaperTrail)
+        .preset("quick_test")
+        .seed(5)
+        .loader(Runner::steady())
+        .seat("Fixer", uploaded("flow_reader.onnx", flow.to_vec()))
+        .house("Flow reader", "flow_reader")
+        .house("Prior", "prior")
+        .run();
+    let rows = &out.results[0].rows;
+    let row = |id: &str| rows.iter().find(|r| r.seat_id == id).unwrap();
+    let (copy, house) = (row("s1"), row("s2"));
+    assert_eq!(copy.score, house.score, "the copy plays the same file");
+    assert_eq!(copy.rank.unwrap(), house.rank.unwrap() + 1, "{rows:?}");
+    assert_eq!(copy.detail["tie"]["by"], "copy");
+    assert_eq!(house.detail["tie"]["by"], "original");
+    assert_eq!(copy.detail["tie"]["with"], json!(["s2"]));
+    let events = out.stages[0].events(&Viewer::Public);
+    let ruling = events
+        .iter()
+        .find(|e| e.kind == "ruling" && e.data["copies"] == json!(["s1"]))
+        .expect("the tie is announced");
+    assert!(ruling.text.contains("house's own file"), "{}", ruling.text);
+    // The live board already shows them in that order.
+    let board = out.stages[0].view(&Viewer::Public).public["board"].clone();
+    let at = |id: &str| {
+        board
+            .as_array()
+            .unwrap()
+            .iter()
+            .position(|b| b["seat_id"] == id)
+    };
+    assert!(at("s2") < at("s1"));
+}
+
+#[test]
+fn ties_that_are_not_copies_are_drawn_and_shown() {
+    // Two uploads of the same file with no house seat of it: neither copies a seated house
+    // reader, so the draw decides, and both rows say so.
+    let flow = super::house::house("flow_reader").unwrap().bytes;
+    let out = TestMatch::new(PaperTrail)
+        .preset("quick_test")
+        .seed(5)
+        .loader(Runner::steady())
+        .seat("First", uploaded("a.onnx", flow.to_vec()))
+        .seat("Second", uploaded("b.onnx", flow.to_vec()))
+        .house("Prior", "prior")
+        .run();
+    let rows = &out.results[0].rows;
+    for id in ["s1", "s2"] {
+        let r = rows.iter().find(|r| r.seat_id == id).unwrap();
+        assert_eq!(r.detail["tie"]["by"], "draw", "{rows:?}");
+    }
 }
 
 /// Every patch before a round's reveal, for every tier, carries nothing that names who was drawn,
@@ -1613,4 +1687,46 @@ fn a_reader_that_will_not_load_reads_the_prior_out_of_the_pool() {
     for row in &out.results[0].rows {
         assert_eq!(row.score, 0.0);
     }
+}
+
+#[test]
+fn a_show_spreads_busts_getaways_and_false_alarms_over_its_six_rounds() {
+    // The whole show preset with the house readers and the backfill alone: the drama must not
+    // all land in one round. Whether the board stays open to the last round depends on the crowd
+    // (`paper_trail_sim sweep --preset show --crowd 30`), which this host does not play.
+    let out = game("show", 1).run();
+    let stage = &out.stages[0];
+    ledger_held(stage);
+    let events = stage.events(&Viewer::Public);
+    let at = |kind: &str, round: u64| {
+        events
+            .iter()
+            .find(|e| e.kind == kind && e.data["round"].as_u64() == Some(round))
+            .map(|e| e.at_ms)
+            .unwrap()
+    };
+    let reveals = public_frames(stage, "pt.reveal");
+    assert_eq!(reveals.len(), 6);
+    let (mut with_bust, mut with_getaway, mut with_false_alarm) = (0, 0, 0);
+    for reveal in &reveals {
+        let round = reveal["round"].as_u64().unwrap();
+        let insiders = reveal["insiders"].as_array().unwrap();
+        let busted = insiders.iter().filter(|i| i["busted"] == true).count();
+        with_bust += usize::from(busted > 0);
+        with_getaway += usize::from(busted < insiders.len());
+        let outcomes = reveal["outcomes"].as_array().unwrap();
+        let (from, to) = (at("round_started", round), at("reveal", round));
+        let false_alarms = events
+            .iter()
+            .filter(|e| e.kind == "line_crossed" && e.at_ms >= from && e.at_ms <= to)
+            .filter(|e| outcomes[e.data["company"].as_u64().unwrap() as usize] != e.data["outcome"])
+            .count();
+        with_false_alarm += usize::from(false_alarms > 0);
+    }
+    assert!(with_bust >= 3, "busts in only {with_bust} rounds");
+    assert!(with_getaway >= 3, "getaways in only {with_getaway} rounds");
+    assert!(
+        with_false_alarm >= 4,
+        "false alarms in only {with_false_alarm} rounds"
+    );
 }

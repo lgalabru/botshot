@@ -6,6 +6,7 @@ import { scenario as earningsCall } from './earnings_call.ts';
 import { scenario as finePrint } from './fine_print.ts';
 import { scenario as finePrintShared } from './fine_print_shared.ts';
 import { scenario as lastCall } from './last_call.ts';
+import { scenario as paperTrail } from './paper_trail.ts';
 import { scenario as pickOff } from './pick_off.ts';
 import { scenario as sandbox } from './sandbox.ts';
 import { scenario as secretIngredient } from './secret_ingredient.ts';
@@ -22,6 +23,7 @@ export const SCENARIOS: Record<string, Scenario> = {
 	fine_print: finePrint,
 	fine_print_shared: finePrintShared,
 	last_call: lastCall,
+	paper_trail: paperTrail,
 	pick_off: pickOff,
 	secret_ingredient: secretIngredient,
 	stop_hunt: stopHunt,

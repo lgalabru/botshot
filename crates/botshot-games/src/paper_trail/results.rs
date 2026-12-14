@@ -36,9 +36,11 @@ fn whole(x: f64) -> String {
 }
 
 impl Stage {
-    /// Ranks: score, last round score, fewer late and invalid calls, smaller file, then a draw
-    /// from `ctx.rng("tiebreak")`, announced as a ruling. Disqualified seats come last.
-    fn rank(&mut self, ctx: &mut StageCtx) -> Vec<usize> {
+    /// Ranks: score, last round score, fewer late and invalid calls, smaller file; then a seat
+    /// whose reader is a seated house reader's own file ranks below that house seat; then a draw
+    /// from `ctx.rng("tiebreak")`. Every tie is announced as a ruling and kept in `ties`, by seat.
+    /// Disqualified seats come last.
+    fn rank(&mut self, ctx: &mut StageCtx) -> (Vec<usize>, BTreeMap<usize, Value>) {
         let key = |s: &super::stage::Seat| {
             (
                 s.out,
@@ -59,6 +61,7 @@ impl Stage {
                 .then(a.cmp(&b))
         });
         let mut out = Vec::new();
+        let mut ties = BTreeMap::new();
         let mut i = 0;
         while i < order.len() {
             let mut j = i + 1;
@@ -67,21 +70,82 @@ impl Stage {
             }
             let mut group = order[i..j].to_vec();
             if group.len() > 1 {
-                self.tiebreak.shuffle(&mut group);
+                // Copies of a house reader in the group go below it; the rest are drawn.
+                let copies: Vec<usize> = group
+                    .iter()
+                    .copied()
+                    .filter(|&s| self.copies_house(s, &group))
+                    .collect();
+                let mut drawn: Vec<usize> = group
+                    .iter()
+                    .copied()
+                    .filter(|s| !copies.contains(s))
+                    .collect();
+                let mut below = copies.clone();
+                if drawn.len() > 1 {
+                    self.tiebreak.shuffle(&mut drawn);
+                }
+                if below.len() > 1 {
+                    self.tiebreak.shuffle(&mut below);
+                }
+                group = drawn.iter().chain(&below).copied().collect();
                 let names: Vec<&str> = group.iter().map(|&s| self.seats[s].name.as_str()).collect();
-                let text = format!("Tie on score: {} wins the draw.", names[0]);
-                let data =
-                    json!({"seat_id": self.seats[group[0]].id, "text": text, "order": names});
+                let text = if copies.is_empty() {
+                    format!("Tie on score: {} wins the draw.", names[0])
+                } else {
+                    let copied: Vec<&str> = copies
+                        .iter()
+                        .map(|&s| self.seats[s].name.as_str())
+                        .collect();
+                    format!(
+                        "Tie on score: {} {} the house's own file, so {} below it.",
+                        copied.join(" and "),
+                        if copies.len() == 1 { "plays" } else { "play" },
+                        if copies.len() == 1 {
+                            "it ranks"
+                        } else {
+                            "they rank"
+                        }
+                    )
+                };
+                let ids: Vec<&str> = group.iter().map(|&s| self.seats[s].id.as_str()).collect();
+                let data = json!({"seat_id": self.seats[group[0]].id, "text": text, "order": names,
+                                  "seats": ids, "copies": copies.iter().map(|&s| self.seats[s].id.as_str()).collect::<Vec<_>>()});
                 ctx.doc().event(
                     DocEventDraft::new("ruling", text)
                         .seat(&self.seats[group[0]].id)
                         .data(data),
                 );
+                for &s in &group {
+                    let by = if copies.contains(&s) {
+                        "copy"
+                    } else if drawn.len() > 1 {
+                        "draw"
+                    } else {
+                        "original"
+                    };
+                    let with: Vec<&str> = group
+                        .iter()
+                        .filter(|&&o| o != s)
+                        .map(|&o| self.seats[o].id.as_str())
+                        .collect();
+                    ties.insert(s, json!({"with": with, "by": by}));
+                }
             }
             out.extend(group);
             i = j;
         }
-        out
+        (out, ties)
+    }
+
+    /// Whether seat `s` uploaded the very file of a house seat in `group`.
+    pub(crate) fn copies_house(&self, s: usize, group: &[usize]) -> bool {
+        let seat = &self.seats[s];
+        seat.house.is_none()
+            && !seat.digest.is_empty()
+            && group.iter().any(|&o| {
+                o != s && self.seats[o].house.is_some() && self.seats[o].digest == seat.digest
+            })
     }
 
     /// Lead seconds per seat over the person insiders, for `lead_s` in the row's detail.
@@ -213,7 +277,7 @@ impl Stage {
 }
 
 pub(crate) fn finish(stage: &mut Stage, ctx: &mut StageCtx) -> StageEnd {
-    let ranking = stage.rank(ctx);
+    let (ranking, ties) = stage.rank(ctx);
     stage.final_order = ranking.clone();
 
     // The people.
@@ -280,6 +344,7 @@ pub(crate) fn finish(stage: &mut Stage, ctx: &mut StageCtx) -> StageEnd {
                 "busts_joined": seat.busts_joined, "false_alarms": seat.false_alarms,
                 "max_micros": seat.max_micros,
                 "lead_s": stage.lead_list(s),
+                "tie": ties.get(&s),
             }),
         });
     }

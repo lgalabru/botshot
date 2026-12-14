@@ -314,7 +314,7 @@ pub fn presets() -> Vec<Preset> {
             json!({"rounds": 3, "taker_fee_bps": 10, "warmup_s": 30, "trading_s": 120,
                    "choose_s": 20, "reveal_s": 10, "break_s": 10, "step_ms": 500, "call_ms": 2000,
                    "deadline_ms": 100, "max_model_bytes": 262_144, "insiders": 2,
-                   "real_first": true, "bust_threshold": 0.14, "floor_mix": 0.02,
+                   "real_first": true, "bust_threshold": 0.12, "floor_mix": 0.02,
                    "crowd_target": 100, "backfill_min": 10, "bust_hold_s": 4,
                    "backfill_gap_s": 60.0, "start_balance": 10_000, "max_notional": 20_000,
                    "taps_per_10s": 6, "eligible_trades": 2}),

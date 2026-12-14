@@ -77,7 +77,7 @@ READERS = [
     {"id": "prior"},
     {"id": "flow_reader", "features": FLOW_FEATURES, "temperature": 1.0, "prior_mix": 0.0},
     {"id": "whale_watcher", "features": WHALE_FEATURES, "temperature": 1.0, "prior_mix": 0.0},
-    {"id": "hothead", "features": WHALE_FEATURES, "temperature": 0.5, "prior_mix": 0.0},
+    {"id": "hothead", "features": WHALE_FEATURES, "temperature": 0.7, "prior_mix": 0.0},
     {"id": "skeptic", "features": FLOW_FEATURES, "temperature": 2.0, "prior_mix": 0.5},
 ]
 

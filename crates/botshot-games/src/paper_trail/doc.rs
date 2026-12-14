@@ -86,11 +86,15 @@ impl Stage {
             return self.final_order.clone();
         }
         let mut order: Vec<usize> = (0..self.seats.len()).collect();
+        // Until the end a copy of a house reader shows below the house seat it ties with, as the
+        // final ranking will put it; other ties show in seat order.
+        let all: Vec<usize> = (0..self.seats.len()).collect();
         order.sort_by(|&a, &b| {
             let (sa, sb) = (&self.seats[a], &self.seats[b]);
             sa.out
                 .cmp(&sb.out)
                 .then(sb.score.total_cmp(&sa.score))
+                .then(self.copies_house(a, &all).cmp(&self.copies_house(b, &all)))
                 .then(a.cmp(&b))
         });
         order
@@ -385,7 +389,13 @@ impl Stage {
                 let tr = &self.traders[s.trader];
                 let (pooled, over_ms) = s.choice.as_ref().map_or((0.0, 0), |c| {
                     let cell = OUTCOMES * c.company + c.event;
-                    (round3(self.pooled[cell]), self.round.holds[cell].over_ms(self.now))
+                    // A broken story's cell stops ticking, so its hold would only grow.
+                    let over = if s.bust.is_some() {
+                        0
+                    } else {
+                        self.round.holds[cell].over_ms(self.now)
+                    };
+                    (round3(self.pooled[cell]), over)
                 });
                 json!({
                     "slot": s.slot, "trader": code_text(tr.code),
