@@ -46,7 +46,7 @@
 				<span class="letter">{r.desk}</span>
 				<span class="who">
 					<span class="name" title={r.name}>{#if r.seat_id}<SeatAvatar seatId={r.seat_id} size={16} />{/if}<span class="nm">{r.name}</span></span>
-					<span class="sub">{#if r.control === 'console' && !over}<b class="live">● LIVE</b>{:else}house desk head{/if}{#if r.leader}{' · '}<b class="lead">{over ? 'top at the bell' : 'leads'}</b>{/if}</span>
+					<span class="sub">{#if r.leader}<b class="lead">{over ? 'top at the bell' : 'leads'}</b>{' · '}{/if}{#if r.control === 'console' && !over}<b class="live">● LIVE</b>{:else}house desk head{/if}</span>
 				</span>
 				<span class="worth num"><TickNumber value={r.worth} format={credits} /></span>
 				<span class={['delta', 'num', r.delta > 0 ? 'up' : r.delta < 0 ? 'down' : 'flat']}>{signedCredits(r.delta)}</span>
@@ -157,6 +157,10 @@
 		font-weight: 600;
 		color: var(--text-3);
 		white-space: nowrap;
+		/* On a phone the line is wider than its row: who leads comes first and the rest is cut
+		   with an ellipsis, not mid-word. */
+		overflow: hidden;
+		text-overflow: ellipsis;
 		letter-spacing: 0;
 		text-transform: none;
 	}
