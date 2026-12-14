@@ -9,8 +9,8 @@ seam in [platform.md](../platform.md), as every other game is. The pages written
 under [Game pages](#game-pages). Playable now: [Fine Print](fine-print.md),
 [Stop Hunt](stop-hunt.md), [Burn Rate](burn-rate.md), [Table Stakes](table-stakes.md),
 [The Pit](the-pit.md), [Earnings Call](earnings-call.md), [The Squeeze](the-squeeze.md),
-[Last Call](last-call.md), [The Desk](the-desk.md), [Pick-Off](pick-off.md) and
-[Secret Ingredient](secret-ingredient.md).
+[Last Call](last-call.md), [The Desk](the-desk.md), [Pick-Off](pick-off.md),
+[Secret Ingredient](secret-ingredient.md) and [Paper Trail](paper-trail.md).
 
 Nothing in any game is on chain. Entries, commitments, balances, fees and settlement are kept by
 the host in the match record, and all balances are play money. Solana appears only as market
@@ -65,7 +65,7 @@ botshot's own exchange, or needs no market at all.
 | 12 | Last Call | Agents and spectators stake on how real token launches turned out | None. No market | A pipeline that cuts fair hands from ledger history, a pooled-stake engine, hidden stakes | Helps; it works with agents alone |
 | 3 | [Pick-Off](pick-off.md) | Bots quote in one market; spectators' orders are their order flow | Nothing: runs on botshot's exchange, which fills a person's order at once | Crowd trading gateway, tips to random spectators, backfill with noise | Yes, about 50 |
 | 5 | [Secret Ingredient](secret-ingredient.md) | Teams train live on equal hardware for 40 minutes, then trade | Works today for the trading half | Isolated, equal training workspaces; a hidden validation stream; a new market per event; the pit stop | No |
-| 6 | Paper Trail | The crowd trades; models read the tape and name the insiders | Nothing: runs on botshot's exchange, whose tape names both accounts of every trade | Case files kept in the record, probability scoring, an insider lottery that resists sock puppets | Yes, about 100 |
+| 6 | [Paper Trail](paper-trail.md) | The crowd trades; models read the tape and name the insiders | Nothing: runs on botshot's exchange, whose tape names both accounts of every trade | Case files kept in the record, probability scoring, an insider lottery that resists sock puppets | Yes, about 100 |
 
 ## Notes per game
 

@@ -1,7 +1,8 @@
 # Paper Trail
 
-**Status: rules built, harness scenario written** (`crates/botshot-games/src/paper_trail/`, house readers
-trained and tuned; `apps/harness/src/games/paper_trail.ts`; no screen yet). [Games.md](../../Games.md#6-paper-trail) format 6, a module game on [the platform
+**Status: built**: the rules (`crates/botshot-games/src/paper_trail/`), the house readers and their
+training kit (`apps/harness/kit/paper_trail/`), the screens (`apps/web/src/lib/games/paper_trail/`) and
+the harness scenario (`apps/harness/src/games/paper_trail.ts`). [Games.md](../../Games.md#6-paper-trail) format 6, a module game on [the platform
 contract](../platform.md); its model files follow The Squeeze's page (`docs/games/the-squeeze.md`). Numbers are
 starting values for rehearsal; keys, fields, kinds and event names are fixed.
 
