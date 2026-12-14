@@ -376,7 +376,7 @@ Hunter), side (±1), price, size]`; `pool` `[at_ms, match, pool]` on each change
 | `match_ended` | `{ match, winner, by, step, equity_a, equity_b }` | Fortress beats Sitter on equity, 10,412 to 9,118. |
 | `walkover` | `{ match, seat_id, reason }` | Copycat's Trader failed to load: walkover. |
 | `eliminated` | `{ seat_id, round, cause: 'knockout' \| 'equity' \| 'walkover' \| 'disqualified' }` | Rider is out in the quarter-finals. |
-| `model_fault` | `{ seat_id, role, status, detail }` | Patient's Hunter failed to load. |
+| `model_fault` | `{ seat_id, role, status, detail, benched?, step? }` | Patient's Hunter failed to load. |
 | `picks_paid` | `{ match, pool, winners, paid, refunded }` | 640 paid to 5 who picked Fortress. |
 | `ruling` | `{ seat_id?, text }` | Equity tied to the credit: the better seed goes through. |
 | `stage_ended` | `{ round, winners }` | Semi-finals set. |
@@ -443,9 +443,11 @@ ledgers, timing and their four actions.
   (`rider`, `burst`) from `apps/harness/fixtures/stop_hunt_full/`. Before the lock `upload_rider`
   puts its Hunter file in `trader` (`not_a_model`) and 200 KiB in `hunter` (413), then fixes both.
 - **Crowd:** 24 spectators; in stage 1, 16 enter brackets favouring better seeds; each stage each
-  picks an open match with probability 0.6, 10–80 chips on the healthier corner. One sends every
-  error of section 6 once; a seat's `pick_match` expects `forbidden`. **Organizer:** `feature` then
-  `auto` in round 1; a 3 s pause in round 2; one `ruling`; each stage 5 s after the last.
+  picks an open match with probability 0.6, 10–80 chips on the healthier corner (while health is
+  level, the better seed six times in ten). One sends every error of section 6 once; a seat's
+  `pick_match` expects `forbidden`. **Organizer:** `feature` then `auto` in round 1; voids round 1
+  40 steps after its picks close and starts it again; a 3 s pause in round 2; one `ruling`; each
+  stage 5 s after the last.
 - **Checks**, from `record.jsonl`: each file within 131,072 bytes, its SHA-256 equal to
   `EntryFile.digest` and `hunt.entries`, written before any `hunt.match_start`; per market, cash and
   position replayed from `hunt.fills` and the bleed in `hunt.steps` give `e` and `m` at each mark,
@@ -454,7 +456,10 @@ ledgers, timing and their four actions.
   any fill its `spent` step; each `hunt.match_end` follows section 2; `n − 1` matches, winners
   advance, one champion, standings as section 8; cash 0 and positions net 0 in every `hunt.checks`;
   the crowd ledger balances and payouts recompute from `hunt.crowd`; a knockout and an equity
-  decision occur; no late calls; the chain verifies; no feed gaps; under 10 minutes.
+  decision occur; no late calls; the chain verifies; no feed gaps; under 10 minutes. **The void:**
+  the voided attempt's frames are the start of the re-run's, byte for byte; every spectator starts
+  the re-run with `crowd_start` chips, no pick and no bracket, and the re-run's first document
+  shows no pool, bracket pool or crowd house.
 - **Determinism:** a second run, same seed and entries, `--no-video`, no pause: `hunt.match_start`,
   `hunt.fills`, `hunt.steps`, `hunt.knockout`, `hunt.actions`, `hunt.match_end` and standings equal
   run 1's byte for byte. Picks touch no market. **Stills:** the drawn bracket; the first `push`; a
