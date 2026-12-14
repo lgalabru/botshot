@@ -235,12 +235,13 @@
 	.row input {
 		width: 6rem;
 	}
+	/* A long kitchen name wraps inside the button rather than running out of it. */
 	.go {
 		justify-self: start;
 		max-width: 100%;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
+		white-space: normal;
+		overflow-wrap: anywhere;
+		text-align: left;
 	}
 	.why {
 		color: var(--warn);

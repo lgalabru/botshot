@@ -93,7 +93,9 @@
 	/** End labels, pushed apart so none overlap. */
 	const labels = $derived.by(() => {
 		const gap = 13;
-		const items = drawn.filter((l) => !l.out).map((l) => ({ id: l.seat_id, want: view.y(l.last), y: view.y(l.last), val: l.last, benchmark: l.benchmark }));
+		// A narrow chart labels only the leaders, the line to beat and the viewer's own line.
+		const keep = w >= 440 ? null : new Set([...drawn].filter((l) => !l.benchmark).sort((a, b) => b.last - a.last).slice(0, 3).map((l) => l.seat_id));
+		const items = drawn.filter((l) => !l.out && (!keep || keep.has(l.seat_id) || l.benchmark || l.seat_id === mySeatId)).map((l) => ({ id: l.seat_id, want: view.y(l.last), y: view.y(l.last), val: l.last, benchmark: l.benchmark }));
 		items.sort((a, b) => a.want - b.want);
 		for (let i = 1; i < items.length; i++) items[i].y = Math.max(items[i].y, items[i - 1].y + gap);
 		const bottom = h - pad.b;

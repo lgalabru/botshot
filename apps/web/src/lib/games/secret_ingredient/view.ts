@@ -340,6 +340,14 @@ export function weights(n: number): string {
 	return Math.round(n).toLocaleString('en-US');
 }
 
+/** Weights in at most four characters, for a board cell: 834, 3.3k, 41k, 1.2M. */
+export function weightsShort(n: number): string {
+	if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+	if (n >= 10_000) return `${Math.round(n / 1000)}k`;
+	if (n >= 1000) return `${(n / 1000).toFixed(1).replace(/\.0$/, '')}k`;
+	return String(Math.round(n));
+}
+
 /** A model's shape in a few words: "2 layers · 10,240 w", "1 layer · 312 w · keeps state". */
 export function shapeWords(shape: Shape | null): string {
 	if (!shape) return '';
@@ -1028,6 +1036,22 @@ export function siMoment(e: DocEvent, ctx: MomentCtx): Moment | null {
 	}
 }
 
+/** The winner and a line about them: from the results when the page has them, else from the
+ *  document (a replay's page has no results), its winner row and the `stage_ended` event. */
+export function winnerOf(pub: SiPublic, events: DocEvent[], result: ModuleStageResult | null): { seatId: string; headline: string } | null {
+	const row = result?.rows.find((r) => r.rank === 1);
+	if (row) return { seatId: row.seat_id, headline: row.headline };
+	const seatId = pub.board.find((b) => b.status === 'winner')?.seat_id ?? pub.seats.find((s) => s.status === 'winner')?.seat_id;
+	if (!seatId) return null;
+	const ended = events.findLast((e) => e.kind === 'stage_ended');
+	const d = obj(ended?.data);
+	const seat = pub.seats.find((s) => s.seat_id === seatId);
+	const bytes = num(d.bytes, seat?.locked?.bytes ?? 0);
+	const ups = num(d.uploads, seat?.uploads ?? 0);
+	const parts = [signedCredits(num(d.profit, seat?.profit ?? 0)), bytes > 0 ? kib(bytes) : 'no model', `${ups} ${ups === 1 ? 'upload' : 'uploads'}`];
+	return { seatId, headline: parts.join(' · ') };
+}
+
 /** "Forager wins, +1,120, on a 41 KiB model: 2 layers · 10,240 w, 23 uploads." */
 export function winnerWords(w: string, d: Obj, ctx: MomentCtx): string {
 	const seat = ctx.seat(w);
@@ -1200,6 +1224,14 @@ export function usedFeeds(opened: Opened | null): Record<string, string> {
 }
 
 /** The payout's sentence, once the crowd is settled. */
+/** The pool as it stood: once paid out the document's pool is empty, so the payout's event
+ *  says what it was. */
+export function poolShown(pub: SiPublic, events: DocEvent[]): number {
+	if (pub.clock.phase !== 'over') return pub.crowd.pool;
+	const paid = events.findLast((e) => e.kind === 'backing_paid');
+	return paid ? num(obj(paid.data).pool, pub.crowd.pool) : pub.crowd.pool;
+}
+
 export function payoutText(events: DocEvent[]): string | null {
 	return events.findLast((e) => e.kind === 'backing_paid')?.text ?? null;
 }

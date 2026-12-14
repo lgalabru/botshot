@@ -27,6 +27,8 @@
 	import {
 		addFeeds,
 		finalResult,
+		winnerOf,
+		poolShown,
 		markPoints,
 		payoutText,
 		pitSpans,
@@ -77,6 +79,7 @@
 
 	const clock = $derived(siClock(pub, settings));
 	const result = $derived(finalResult(match.module_results));
+	const winner = $derived(over ? winnerOf(pub, doc.events, result) : null);
 	const dense = $derived(pub.seats.length > 8);
 	const seatIds = $derived(pub.seats.map((s) => s.seat_id));
 	const me = $derived(viewer.seat_id ? (pub.seats.find((s) => s.seat_id === viewer.seat_id) ?? null) : null);
@@ -136,7 +139,7 @@
 
 <div class={['frame', { broadcast }]}>
 	<div class={['si', phase, { broadcast, dense }]}>
-		<TopBar {clock} {pub} {ticking} {rate} {result} {seatName} tastingMs={settings.tasting_ms} />
+		<TopBar {clock} {pub} {ticking} {rate} {winner} pool={poolShown(pub, doc.events)} {seatName} tastingMs={settings.tasting_ms} />
 
 		{#if phase === 'reveal'}
 			<RevealCard {pub} {settings} matchId={match.id} {ticking} {rate} links={!broadcast} />

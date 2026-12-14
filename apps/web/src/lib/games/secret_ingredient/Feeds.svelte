@@ -28,7 +28,7 @@
 </script>
 
 <section class="feeds" aria-label="The ten feeds">
-	<h3>Feeds <span class="sub">the last {recent.length} steps seen</span></h3>
+	<h3>Feeds <span class="sub">{recent.length > 1 ? `now, and the last ${recent.length} steps seen` : 'now, against zero'}</span></h3>
 	<ol>
 		{#each names as f, i (f.id)}
 			{@const v = now[i] ?? null}
@@ -36,6 +36,11 @@
 				<span class="id">{f.id}</span>
 				<span class="nm" title={f.name}>{f.name}</span>
 				<span class="v num">{v == null ? '' : `${v < 0 ? '−' : '+'}${Math.abs(v).toFixed(2)}`}</span>
+				<!-- The value now against zero, three units each way: it reads the same on a page that
+				     has seen no history (a late join, a seek). -->
+				<span class="gauge" aria-hidden="true">
+					{#if v != null}<i class={{ neg: v < 0 }} style:left="{50 + Math.min(0, Math.max(-3, v)) * (50 / 3)}%" style:width="{(Math.min(3, Math.abs(v)) * 50) / 3}%"></i>{/if}
+				</span>
 				<span class="sp" bind:clientWidth={null, (cw) => { if (i === 0 && cw != null && cw > 0) width = cw; }}><Sparkline values={series[i]} {width} height={22} color={used[f.id] && used[f.id] !== 'decoy' ? 'var(--gold)' : 'var(--si-service)'} label={null} /></span>
 				{#if used[f.id]}<span class="u">{used[f.id]}</span>{/if}
 			</li>
@@ -86,8 +91,9 @@
 		position: relative;
 		display: grid;
 		grid-template-columns: auto minmax(0, 1fr) auto;
-		grid-template-rows: auto minmax(0, 1fr);
+		grid-template-rows: auto auto minmax(0, 1fr);
 		column-gap: 0.35rem;
+		row-gap: 0.15rem;
 		align-items: center;
 		padding: 0.2rem 0.35rem;
 		border-radius: var(--radius-sm);
@@ -126,6 +132,31 @@
 		display: grid;
 		min-width: 0;
 		overflow: hidden;
+	}
+	.gauge {
+		grid-column: 1 / -1;
+		position: relative;
+		height: 3px;
+		border-radius: 2px;
+		background: linear-gradient(90deg, transparent calc(50% - 0.5px), var(--text-3) calc(50% - 0.5px) calc(50% + 0.5px), transparent calc(50% + 0.5px)), var(--surface-3);
+	}
+	.gauge i {
+		position: absolute;
+		top: 0;
+		bottom: 0;
+		background: var(--si-service);
+		transition: left 0.25s, width 0.25s;
+	}
+	.gauge i.neg {
+		background: var(--down);
+	}
+	.used .gauge i {
+		background: var(--gold);
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.gauge i {
+			transition: none;
+		}
 	}
 	.u {
 		position: absolute;

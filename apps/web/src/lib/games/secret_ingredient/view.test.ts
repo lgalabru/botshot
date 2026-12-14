@@ -31,6 +31,9 @@ import {
 	uploadGate,
 	uploadMarks,
 	ordinal,
+	weightsShort,
+	poolShown,
+	winnerOf,
 	usedFeeds,
 	valLines,
 	valText,
@@ -224,6 +227,19 @@ describe('marks for a late page', () => {
 		]);
 		// An event for an upload the series already drew adds nothing.
 		expect(uploadMarks([ev(1, 30500, 'upload_scored', { seat_id: 'a', upload_id: 2, val: 5 })], lines, series)).toHaveLength(2);
+	});
+
+	test('weights in four characters', () => {
+		expect([834, 3300, 13_726, 1_250_000].map(weightsShort)).toEqual(['834', '3.3k', '14k', '1.3M']);
+	});
+
+	test('the winner and the pool come from the document when the page has no results', () => {
+		const pub = readPublic(training());
+		const over = { ...pub, clock: { ...pub.clock, phase: 'over' as const }, board: pub.board.map((b, i) => ({ ...b, status: i === 0 ? ('winner' as const) : b.status })), crowd: { ...pub.crowd, pool: 0 } };
+		const events = [ev(1, 9000, 'backing_paid', { pool: 912, winners: 3, paid: 909 }), ev(2, 9000, 'stage_ended', { winner: over.board[0].seat_id, profit: 120.5, bytes: 2048, uploads: 3 })];
+		expect(winnerOf(over, events, null)).toEqual({ seatId: over.board[0].seat_id, headline: '+121 · 2 KiB · 3 uploads' });
+		expect(poolShown(over, events)).toBe(912);
+		expect(poolShown(pub, events)).toBe(pub.crowd.pool);
 	});
 
 	test('ordinals', () => {

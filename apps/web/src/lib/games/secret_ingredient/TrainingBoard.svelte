@@ -8,7 +8,7 @@
 	import SeatAvatar from '../../show/SeatAvatar.svelte';
 	import { seatColor } from '../../show/seats.ts';
 	import type { SiSettings } from './types.ts';
-	import { agoText, kib, short, valText, weights, type TrainingRow } from './view.ts';
+	import { agoText, kib, short, valText, weightsShort, type TrainingRow } from './view.ts';
 
 	let {
 		rows,
@@ -36,11 +36,11 @@
 
 <section class={['board', { dense, locked }]} aria-label="The kitchens by val">
 	<div class="hd" aria-hidden="true">
-		<span>#</span><span class="mv"></span><span>Kitchen</span><span class="r">Val</span>
+		<span>#</span><span class="h-mv"></span><span>Kitchen</span><span class="r">Val</span>
 		{#if locked}
 			<span class="span2">Locked for service</span>
 		{:else}
-			<span>Current model</span><span class="r ups">Uploads</span><span class="r ago">Last</span>
+			<span>Current model</span><span class="r h-ups">Uploads</span><span class="r h-ago">Last</span>
 		{/if}
 	</div>
 	<ol>
@@ -58,7 +58,7 @@
 					<SeatAvatar seatId={s.seat_id} size={dense ? 20 : 24} out={r.out} />
 					<span class="nm">
 						<b title={s.name}>{s.name}</b>
-						{#if r.benchmark}<small class="tag-bench">the line to beat</small>{:else if s.note && !dense}<small title={s.note}>{s.note}</small>{/if}
+						{#if r.benchmark}<small class="tag-bench">the line to beat</small>{:else if none && !locked}<small class="tag-none">no passing model</small>{:else if s.note && !dense}<small title={s.note}>{s.note}</small>{/if}
 					</span>
 				</span>
 				<span class={['v', 'num', { neg: (r.val ?? 0) < 0 }]}>{r.out ? 'out' : r.label}</span>
@@ -86,7 +86,7 @@
 								<span>{kib(s.current.bytes)}</span>
 							</span>
 							{#if s.current.shape}
-								<span class="shape num">{s.current.shape.depth}L · {weights(s.current.shape.params)} w{s.current.shape.stateful ? ' · state' : ''}</span>
+								<span class="shape num">{s.current.shape.depth}L · {weightsShort(s.current.shape.params)} w{s.current.shape.stateful ? ' · state' : ''}</span>
 							{/if}
 						{:else}
 							<span class="nomodel"><span class="long">no passing model</span><span class="short">no model</span></span>
@@ -225,6 +225,10 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 	}
+	.tag-none {
+		color: var(--bad) !important;
+		font-weight: 750;
+	}
 	.tag-bench {
 		color: var(--gold) !important;
 		font-weight: 750;
@@ -279,6 +283,7 @@
 		position: relative;
 	}
 	.shape {
+		flex: none;
 		font-size: 0.8rem;
 		color: var(--text-2);
 		overflow: hidden;
@@ -394,6 +399,7 @@
 			--cols: 1.4rem 0.8rem minmax(0, 1fr) 5.6rem 4.9rem 2.8rem;
 		}
 		.ago,
+		.h-ago,
 		.model > b,
 		.pending {
 			display: none;
@@ -414,11 +420,20 @@
 	@container tboard (max-width: 420px) {
 		.hd,
 		.row {
-			--cols: 1.3rem minmax(0, 1fr) 5.2rem 4.6rem;
+			--cols: 1.3rem minmax(0, 1fr) auto;
 			column-gap: 0.5rem;
 		}
+		.locked .hd,
+		.locked .row {
+			--cols: 1.3rem minmax(0, 1fr) auto minmax(0, 6rem);
+		}
+		/* A phone: the kitchen and its val; the model is on the kitchen's own page. */
+		.model,
+		.hd > :nth-child(5),
 		.mv,
-		.ups {
+		.h-mv,
+		.ups,
+		.h-ups {
 			display: none;
 		}
 		.span2 {

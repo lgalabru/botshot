@@ -2,7 +2,6 @@
 	// Across the top: which half of the show is on, in big words; the match as four segments
 	// (reveal, training, the lock, service) with the current one filling; the next tasting or the
 	// pit window; the phase's countdown; the seal; the pool. When the match is over: the winner.
-	import type { ModuleStageResult } from '../../api/types.ts';
 	import Countdown from '../../show/Countdown.svelte';
 	import { countdownText } from '../../show/format.ts';
 	import TickNumber from '../../show/TickNumber.svelte';
@@ -14,7 +13,8 @@
 		pub,
 		ticking,
 		rate,
-		result,
+		winner,
+		pool,
 		seatName,
 		tastingMs
 	}: {
@@ -23,13 +23,14 @@
 		/** False when paused or over: nothing counts down. */
 		ticking: boolean;
 		rate: number;
-		result: ModuleStageResult | null;
+		winner: { seatId: string; headline: string } | null;
+		/** The pool, or what it was once paid out. */
+		pool: number;
 		seatName: (id: string | null) => string;
 		tastingMs: number;
 	} = $props();
 
 	const over = $derived(clock.phase === 'over');
-	const winner = $derived(result?.rows.find((r) => r.rank === 1) ?? null);
 	const sub = $derived(
 		clock.phase === 'training' || clock.phase === 'reveal' || clock.phase === 'buzzer'
 			? clock.of
@@ -63,7 +64,7 @@
 	{#if over}
 		<div class="final">
 			<span class="label">Winner</span>
-			<span class="who">{winner ? seatName(winner.seat_id) : 'Match over'}</span>
+			<span class="who">{winner ? seatName(winner.seatId) : 'Match over'}</span>
 			{#if winner}<span class="how num">{winner.headline}</span>{/if}
 		</div>
 	{:else}
@@ -102,7 +103,7 @@
 		</span>
 		<span class="pool">
 			<span class="label">Pool</span>
-			<b class="num"><TickNumber value={pub.crowd.pool} format={chips} /></b>
+			<b class="num"><TickNumber value={pool} format={chips} /></b>
 		</span>
 	</div>
 </header>

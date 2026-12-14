@@ -89,8 +89,10 @@
 	.join input {
 		width: 14rem;
 	}
+	/* A basis, so on a phone the summary wraps under the name instead of shrinking to a column
+	   one word wide. */
 	.in span.small {
-		flex: 1;
+		flex: 1 1 14rem;
 	}
 	.problem {
 		color: var(--bad);
