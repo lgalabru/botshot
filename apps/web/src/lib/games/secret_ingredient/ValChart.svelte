@@ -41,8 +41,8 @@
 	let w = $state(800);
 	let h = $state(320);
 	// The right margin holds each line's end label: its val and as much of the name as fits.
-	const pad = $derived({ l: 44, r: w >= 640 ? 200 : w >= 440 ? 160 : 112, t: 26, b: 22 });
-	const nameRoom = $derived(w >= 640 ? 16 : w >= 440 ? 11 : 6);
+	const pad = $derived({ l: 44, r: w >= 640 ? 200 : w >= 440 ? 160 : 120, t: 26, b: 22 });
+	const nameRoom = $derived(w >= 640 ? 16 : w >= 440 ? 11 : 5);
 	const clip = (name: string) => (name.length > nameRoom ? `${name.slice(0, nameRoom - 1).trimEnd()}…` : name);
 	const nameOf = (id: string) => seats.find((s) => s.seat_id === id)?.name ?? id;
 	const outOf = (id: string) => seats.find((s) => s.seat_id === id)?.status === 'out';
@@ -167,7 +167,7 @@
 
 			{#each labels as lb (lb.id)}
 				<line class="lead" x1={view.x(view.tNow) + 2} x2={w - pad.r + 6} y1={lb.want} y2={lb.y} style:stroke={lb.benchmark ? 'var(--gold)' : seatColor(lb.id)} />
-				<text class={['lab', { bench: lb.benchmark, mine: lb.id === mySeatId }]} x={w - pad.r + 9} y={lb.y + 4} style:fill={lb.benchmark ? 'var(--gold)' : seatColor(lb.id)}>
+				<text class={['lab', { bench: lb.benchmark, mine: lb.id === mySeatId, narrow: w < 440 }]} x={w - pad.r + 9} y={lb.y + 4} style:fill={lb.benchmark ? 'var(--gold)' : seatColor(lb.id)}>
 					<tspan class="lv">{valText(lb.val)}</tspan>
 					<tspan dx="5">{clip(nameOf(lb.id))}</tspan>
 				</text>
@@ -350,6 +350,10 @@
 	.lab {
 		font-size: 11.5px;
 		font-weight: 800;
+	}
+	/* A phone has room for the value and a few letters of the name only at a smaller size. */
+	.lab.narrow {
+		font-size: 10.5px;
 	}
 	.lab.mine {
 		font-weight: 900;

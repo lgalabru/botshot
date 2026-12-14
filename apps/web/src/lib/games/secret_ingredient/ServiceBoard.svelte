@@ -278,7 +278,7 @@
 	@container sboard (max-width: 560px) {
 		.hd,
 		.row {
-			--cols: 1.3rem minmax(0, 1fr) 4.8rem 4.2rem;
+			--cols: 1.3rem minmax(0, 1fr) 4.8rem 5.2rem;
 		}
 		.mv,
 		.hd > :nth-child(2),
@@ -294,12 +294,15 @@
 	@container sboard (max-width: 420px) {
 		.hd,
 		.row {
-			--cols: 1.2rem minmax(0, 1fr) auto 3.6rem;
+			--cols: 1.2rem minmax(0, 1fr) 4rem 4.3rem;
 			column-gap: 0.45rem;
 		}
 		.lv small,
 		.nm small .fault {
 			display: none;
+		}
+		.lv {
+			font-size: 0.85rem;
 		}
 		.p {
 			font-size: 0.98rem;

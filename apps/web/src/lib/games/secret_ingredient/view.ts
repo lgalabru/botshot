@@ -872,16 +872,19 @@ export interface UploadView extends MyUpload {
 }
 
 /** The seat's uploads, newest first, each with what happened to it in words. */
-export function myUploads(mine: SeatMine, seat: SeatView | null): UploadView[] {
+export function myUploads(mine: SeatMine, seat: SeatView | null, over = false): UploadView[] {
 	return [...mine.uploads].reverse().map((u) => {
+		const current = seat?.running ? seat.running.upload_id === u.upload_id : seat?.current?.upload_id === u.upload_id;
 		let words: string;
 		if (u.status === 'pending') words = 'being checked';
 		else if (u.status === 'failed') words = `failed: ${checkWords(u.code)}`;
+		else if (u.val == null && u.in_pit && current && !seat?.pit) words = over ? 'passed; traded to the end' : 'passed; trading now';
+		else if (u.val == null && over) words = u.in_pit ? 'passed; never took over' : 'passed; never scored';
 		else if (u.val == null) words = u.in_pit ? 'passed; takes over when the stop ends' : 'passed; scored at the next tasting';
 		else words = `${valText(u.val)} a slice on ${u.slices.length} ${u.slices.length === 1 ? 'slice' : 'slices'}`;
 		return {
 			...u,
-			current: seat?.running ? seat.running.upload_id === u.upload_id : seat?.current?.upload_id === u.upload_id,
+			current,
 			locked: seat?.locked?.upload_id === u.upload_id,
 			words
 		};

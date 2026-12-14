@@ -364,6 +364,15 @@ describe('the player console', () => {
 		]);
 	});
 
+	test('a retrained file says it is trading once the stop is over, and waits while it is not', () => {
+		const stopMine = readMine({ next_upload_in_ms: 0, uploads_left: 1, uploads: [{ upload_id: 9, seat_id: 'a', status: 'passed', val: null, in_pit: true, filename: 'r.onnx', slices: [] }] }) as SeatMine;
+		const back = readPublic(training({ clock: { phase: 'service' }, seats: [seat('a', { status: 'trading', running: { upload_id: 9, digest: 'x' } })] }));
+		expect(myUploads(stopMine, back.seats[0])[0].words).toBe('passed; trading now');
+		const inStop = readPublic(training({ clock: { phase: 'service' }, seats: [seat('a', { status: 'pit', pit: { start_step: 10, end_step: 190 } })] }));
+		expect(myUploads(stopMine, inStop.seats[0])[0].words).toBe('passed; takes over when the stop ends');
+		expect(myUploads(stopMine, back.seats[0], true)[0].words).toBe('passed; traded to the end');
+	});
+
 	test('the upload gate follows the phase', () => {
 		const pub = readPublic(training());
 		expect(uploadGate(pub, pub.seats[0], mine, settings)).toEqual({ why: null, waitMs: 6000, left: 2, inPit: false });

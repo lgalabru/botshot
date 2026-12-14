@@ -55,7 +55,7 @@
 	const pit = $derived(pitPreview(pub, seat, settings));
 	const step = $derived(pub.market?.step ?? 0);
 	const back = $derived(returnProblem(seat, mine, step));
-	const list = $derived(myUploads(mine, seat));
+	const list = $derived(myUploads(mine, seat, pub.clock.phase === 'over'));
 	const service = $derived(pub.clock.phase === 'service' || pub.clock.phase === 'over' || pub.clock.phase === 'buzzer');
 	const card = $derived(pub.card);
 	/** This seat's tape: the one its last pit stop published. */
@@ -141,7 +141,9 @@
 	<header>
 		<h3>{seat?.name ?? 'Your kitchen'}</h3>
 		{#if seat}
-			<span class={['st', seat.status]}>{statusWord[seat.status]}</span>
+			<!-- Once the match is over a seat's last state ("trading") would read as live. -->
+			{@const st = pub.clock.phase === 'over' && seat.status !== 'winner' && seat.status !== 'out' ? 'finished' : seat.status}
+			<span class={['st', st]}>{statusWord[st] ?? st}</span>
 			<span class="facts num">
 				rank {seat.rank}
 				{#if service}· profit {signedCredits(seat.profit)} · locked val {valText(seat.locked?.val)}{:else}· val {valText(seat.current?.val)} · best {valText(seat.best_val)}{/if}
@@ -149,7 +151,7 @@
 		{/if}
 	</header>
 
-	{#if service && pub.clock.phase !== 'buzzer'}
+	{#if pub.clock.phase === 'service'}
 		<div class={['block', 'pit', { instop: !!seat?.pit }]}>
 			{#if seat?.pit}
 				<h4>In the pit <span class="cd">ends in <b><Ticking ms={Math.max(0, seat.pit.end_step - Math.max(step, seat.pit.start_step - 1) - 1) * settings.step_ms} {rate} running={enabled} /></b></span></h4>
@@ -167,6 +169,10 @@
 					{#if pit.closesInMs != null}<span class="cd">window closes in <b><Ticking ms={pit.closesInMs} {rate} running={enabled} /></b></span>
 					{:else if pit.opensInMs != null}<span class="cd">window opens in <b><Ticking ms={pit.opensInMs} {rate} running={enabled} /></b></span>{/if}
 				</h4>
+				{#if (seat?.stops_left ?? 0) === 0 && settings.pit_stops > 0}
+					<!-- Spent: what a stop would cost no longer matters. -->
+					<p class="small muted">You have used your {settings.pit_stops === 1 ? 'pit stop' : `${settings.pit_stops} pit stops`}.</p>
+				{:else}
 				<div class="row">
 					<button class="primary big" disabled={!enabled || !!pit.why || busy} onclick={pitStop}>{busy ? 'Calling…' : 'Pit stop'}</button>
 					<span class="small">{seat?.stops_left ?? 0} of {settings.pit_stops} left</span>
@@ -176,6 +182,7 @@
 					<b class="num">{settings.idle_fee}</b> a minute while flat: about <b class="num">{signedCredits(-pit.idleCost)}</b> for the stop. You get every service row so far as a tape to retrain on.
 				</p>
 				{#if pit.why && enabled}<p class="why">{pit.why}</p>{/if}
+				{/if}
 			{/if}
 		</div>
 	{/if}
@@ -579,18 +586,60 @@
 		gap: 0.4rem;
 		color: var(--text-2);
 	}
+	/* On a phone each upload becomes a small card: a seven-column table cannot fit, and a
+	   scrolled one hides the result, which is the part that matters. */
 	@container siconsole (max-width: 520px) {
-		th:nth-child(4),
-		td:nth-child(4),
-		th:nth-child(7),
-		td:nth-child(7) {
+		table,
+		tbody {
+			display: block;
+		}
+		thead {
 			display: none;
 		}
-		.res {
-			min-width: 8rem;
+		tr {
+			display: grid;
+			grid-template-columns: auto minmax(0, 1fr) auto auto;
+			grid-template-areas: 'id fn size at' 'res res res res' 'val val slices slices';
+			column-gap: 0.5rem;
+			padding: 0.4rem 0.2rem;
+			border-top: 1px solid var(--border);
+		}
+		tr.current {
+			background: color-mix(in srgb, var(--accent) 9%, transparent);
+		}
+		tr.current td {
+			background: none;
+		}
+		td {
+			border: 0;
+			padding: 0.05rem 0.2rem;
+			min-width: 0;
+		}
+		td:nth-child(1) {
+			grid-area: id;
+		}
+		td:nth-child(2) {
+			grid-area: fn;
+		}
+		td:nth-child(3) {
+			grid-area: size;
+		}
+		td:nth-child(4) {
+			grid-area: at;
+		}
+		td:nth-child(5) {
+			grid-area: res;
+		}
+		td:nth-child(6) {
+			grid-area: val;
+			text-align: left;
+		}
+		td:nth-child(7) {
+			grid-area: slices;
+			justify-self: end;
 		}
 		.fn {
-			max-width: 7rem;
+			max-width: none;
 		}
 	}
 </style>

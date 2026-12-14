@@ -167,6 +167,10 @@
 		text-transform: uppercase;
 		letter-spacing: 0.08em;
 		color: var(--gold);
+		/* It sits over the sparkline: a backing keeps it readable where the line runs through. */
+		padding: 0 0.25rem;
+		border-radius: 0.2rem;
+		background: color-mix(in srgb, var(--surface) 88%, transparent);
 	}
 	.decoy .u {
 		color: var(--text-3);
