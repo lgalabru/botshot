@@ -13,7 +13,7 @@
 	const dense = $derived(rows.length > 4);
 </script>
 
-<section class={['card', { dense }]} aria-label="The card for {pub.round_label}">
+<section class={['fc', { dense }]} aria-label="The card for {pub.round_label}">
 	<header>
 		<div>
 			<div class="eyebrow">{pub.round === 1 ? 'The draw' : 'Next up'} · {pub.round_label}</div>
@@ -49,7 +49,7 @@
 </section>
 
 <style>
-	.card {
+	.fc {
 		display: grid;
 		grid-template-rows: auto minmax(0, 1fr) auto;
 		gap: 0.8rem;

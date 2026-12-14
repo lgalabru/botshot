@@ -14,13 +14,14 @@
 	};
 </script>
 
-<section class={['strip', { roomy: matches.length <= 4 }]} aria-label="The other matches">
+<section class={['strip', { roomy: matches.length <= 4, tight: matches.length > 5 }]} aria-label="The other matches">
 	<h3>Other matches</h3>
 	<ol style:--n={Math.max(1, matches.length)}>
 		{#each matches as m (m.match)}
 			{@const fl = flashing(m, now) && !over}
-			<li class={['card', { flash: fl, done: m.status === 'over', bye: !m.markets }]}>
-				<span class="no num">{m.match}</span>
+			<li class={['mc', { flash: fl, done: m.status === 'over', bye: !m.markets }]}>
+				<!-- The KO tag takes the number's place, so it never covers the next card. -->
+				{#if fl}<span class="kotag">KO</span>{:else}<span class="no num">{m.match}</span>{/if}
 				{#each ['a', 'b'] as const as c (c)}
 					{@const s = m.seats[c]}
 					{@const hp = health(m, c)}
@@ -37,7 +38,6 @@
 						{#if m.markets}<span class={['hb', healthTone(hp, lost && !!m.markets[c].trader.knocked_out)]}><i style:width="{hp * 100}%"></i></span>{/if}
 					</div>
 				{/each}
-				{#if fl}<span class="kotag">KO</span>{/if}
 			</li>
 		{/each}
 	</ol>
@@ -72,10 +72,10 @@
 		gap: 0.3rem;
 		min-height: 0;
 	}
-	.card {
+	.mc {
 		position: relative;
 		display: grid;
-		grid-template-columns: 1.1rem minmax(0, 1fr) minmax(0, 1fr);
+		grid-template-columns: 1.5rem minmax(0, 1fr) minmax(0, 1fr);
 		column-gap: 0.5rem;
 		align-items: center;
 		padding: 0.3rem 0.5rem;
@@ -85,15 +85,15 @@
 		min-width: 0;
 		min-height: 0;
 	}
-	.card.bye {
+	.mc.bye {
 		opacity: 0.7;
 	}
 	/* A few matches: one team a line, so long names show whole. */
 	.roomy ol {
 		grid-template-rows: repeat(var(--n), minmax(0, 4.4rem));
 	}
-	.roomy .card {
-		grid-template-columns: 1.1rem minmax(0, 1fr);
+	.roomy .mc {
+		grid-template-columns: 1.5rem minmax(0, 1fr);
 		row-gap: 0.3rem;
 	}
 	.roomy .side.b {
@@ -164,11 +164,32 @@
 		animation: flash 0.5s ease-in-out 6 alternate;
 		border-color: var(--bad);
 	}
+	/* Seven matches beside a sixteen-team bracket: one short line each, at a fixed height, so no
+	   card is squeezed into the next. */
+	.tight ol {
+		grid-template-rows: repeat(var(--n), 1.6rem);
+		gap: 0.22rem;
+		overflow: hidden;
+	}
+	.tight .mc {
+		padding: 0.1rem 0.45rem;
+	}
+	.tight .side {
+		row-gap: 0.1rem;
+		grid-template-rows: auto 0.15rem;
+	}
+	.tight .nm {
+		font-size: 0.72rem;
+	}
+	.tight .out {
+		font-size: 0.7rem;
+	}
+	.tight .hb {
+		height: 0.15rem;
+	}
 	.kotag {
-		position: absolute;
-		right: 0.4rem;
-		top: -0.45rem;
-		padding: 0 0.35rem;
+		justify-self: center;
+		padding: 0 0.2rem;
 		border-radius: 4px;
 		background: var(--bad);
 		color: #fff;

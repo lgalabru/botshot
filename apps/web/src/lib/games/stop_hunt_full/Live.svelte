@@ -124,7 +124,7 @@
 		<TopBar {pub} {clock} {leftMs} matchNo={view === 'fight' ? k : null} matchCount={pub.matches.length} {over} {paused} />
 
 		<div class="body">
-			<div class={['stage', view]}>
+			<div class="stage" data-view={view}>
 				{#if view === 'champion' && champ}
 					<Champion {pub} seatId={champ} {seatName} />
 				{:else if view === 'results'}
@@ -161,7 +161,7 @@
 			{/if}
 
 			<aside class="rail">
-				<Pools {pool} crowd={pub.crowd} {seatName} {over} settled={settled} leaders={others.length && view !== 'card' ? 3 : 6} />
+				<Pools {pool} crowd={pub.crowd} {seatName} {over} settled={settled} leaders={others.length && view !== 'card' ? (others.length > 5 ? 1 : 3) : 6} />
 				{#if others.length && view !== 'card'}<Strip matches={others} {now} {over} />{/if}
 			</aside>
 

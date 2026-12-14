@@ -107,10 +107,17 @@
 </section>
 
 <style>
+	/* Its own panel, so on a broadcast screen nothing runs to the edge. */
 	.lobby {
 		display: grid;
+		align-content: start;
 		gap: 1.2rem;
 		min-width: 0;
+		min-height: 100%;
+		padding: 1.3rem 1.5rem;
+		border-radius: var(--radius);
+		background: radial-gradient(55% 60% at 0% 0%, color-mix(in srgb, var(--bad) 11%, transparent), transparent 70%), var(--stage-bg);
+		border: 1px solid var(--stage-line);
 	}
 	.intro {
 		display: grid;
@@ -262,6 +269,9 @@
 		}
 	}
 	@media (max-width: 560px) {
+		.lobby {
+			padding: 0.9rem 0.8rem;
+		}
 		li {
 			grid-template-columns: 1.2rem auto minmax(0, 1fr) 1.2rem;
 		}
