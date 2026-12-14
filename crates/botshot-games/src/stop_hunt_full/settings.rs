@@ -196,7 +196,7 @@ pub(crate) fn fields() -> Vec<SettingField> {
             "Market",
             "Scales the path's volatility, drifts and shakes. The house models were trained at the default.",
         )
-        .float(0.0, 3.0, 0.05, 0.6, None),
+        .float(0.0, 3.0, 0.05, 0.5, None),
         field(
             "hunter_notional",
             "Hunter budget",

@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use botshot_exchange::Liquidation;
 use botshot_kit::commit::{Commitment, Opening};
-use botshot_kit::{DocEventDraft, Flow, Policy, PolicyError, StageCtx, StageEnd, Visibility};
+use botshot_kit::{DocEventDraft, Flow, PolicyError, StageCtx, StageEnd, Visibility};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
@@ -17,6 +17,7 @@ use super::market::{
     self, HUNTER_OBS, Market, PathEvent, Spent, StepOutcome, TRADER_OBS, UNITS, round2,
 };
 use super::settings::{Rules, Seeding};
+use super::worker::{self, Answer, LATE_LIMIT, Worker};
 
 /// Exchange steps between two `hunt.checks` frames.
 const CHECKS_EVERY: u64 = 50;
@@ -88,7 +89,8 @@ pub(super) struct LastCall {
 /// One of a seat's two models.
 pub(super) struct Model {
     pub file: Option<ModelFile>,
-    pub policy: Option<Box<dyn Policy>>,
+    /// The loaded model on its own thread; `None` when it failed to load or was benched.
+    pub policy: Option<Worker>,
     /// What loading said.
     pub load: String,
     pub calls: u32,
@@ -98,6 +100,9 @@ pub(super) struct Model {
     pub timing: (u64, u64, u64),
     pub last: Option<LastCall>,
     pub announced: bool,
+    pub late_in_row: u32,
+    /// The step it was benched at, for stalling or being late too often.
+    pub benched: Option<u64>,
 }
 
 impl Model {
@@ -112,6 +117,8 @@ impl Model {
             timing: (0, 0, 0),
             last: None,
             announced: false,
+            late_in_row: 0,
+            benched: None,
         }
     }
 
@@ -569,7 +576,10 @@ impl Stage {
                     model.load = "no_runner: this server cannot run model files".into();
                     continue;
                 };
-                match loader.load_layout(&file.bytes, &role.layout(), deadline) {
+                match loader
+                    .load_layout(&file.bytes, &role.layout(), deadline)
+                    .and_then(Worker::spawn)
+                {
                     Ok(policy) => {
                         model.policy = Some(policy);
                         model.load = "loaded".into();
@@ -765,10 +775,22 @@ impl Stage {
             Role::Trader => &mut s.trader,
             Role::Hunter => &mut s.hunter,
         };
-        let policy = model.policy.as_mut()?;
+        let policy = model.policy.as_ref()?;
         let started = Instant::now();
-        let result = policy.call(observation);
+        let answer = policy.call(observation, worker::stall_wait(self.rules.deadline_ms));
         let micros = started.elapsed().as_micros() as u64;
+        let stalled = matches!(answer, Answer::Stalled);
+        let result = match answer {
+            Answer::Done(result) => result,
+            Answer::Stalled => Err(PolicyError::Late {
+                limit_ms: self.rules.deadline_ms,
+            }),
+        };
+        if matches!(result, Err(PolicyError::Late { .. })) {
+            model.late_in_row += 1;
+        } else {
+            model.late_in_row = 0;
+        }
         model.calls += 1;
         model.timing.0 += 1;
         model.timing.1 = model.timing.1.max(micros);
@@ -825,6 +847,34 @@ impl Stage {
             ctx.doc()
                 .event(DocEventDraft::new("model_fault", text).seat(&id).data(data));
         }
+        if stalled || model.late_in_row >= LATE_LIMIT {
+            // Dropping the worker leaves its thread to end with its call.
+            model.policy = None;
+            model.benched = Some(self.step);
+            let why = if stalled {
+                format!(
+                    "no answer within {} ms",
+                    worker::stall_wait(self.rules.deadline_ms).as_millis()
+                )
+            } else {
+                format!("{LATE_LIMIT} late calls in a row")
+            };
+            let text = match role {
+                Role::Trader => format!(
+                    "{}'s Trader is benched ({why}): its last action stands for the rest of the round.",
+                    s.name
+                ),
+                Role::Hunter => format!(
+                    "{}'s Hunter is benched ({why}): it is out for the rest of the round.",
+                    s.name
+                ),
+            };
+            let data = json!({"seat_id": s.id, "role": role.slot(), "status": "late",
+                              "detail": why, "benched": true, "step": self.step});
+            let id = s.id.clone();
+            ctx.doc()
+                .event(DocEventDraft::new("model_fault", text).seat(&id).data(data));
+        }
         action
     }
 
@@ -853,6 +903,9 @@ impl Stage {
             };
             let action = self.call(ctx, seat, Role::Hunter, &obs);
             self.matches[m].markets[x].set_hunter_action(action, step);
+            if self.seats[seat].hunter.benched == Some(step) {
+                self.matches[m].markets[x].bench_hunter(step);
+            }
         }
         // (3) Orders, the Hunter first on odd steps. (4) The bleed. (5) The step.
         // The two markets share nothing, so each runs its own steps 3 to 5 in turn.

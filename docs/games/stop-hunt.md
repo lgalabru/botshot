@@ -1,8 +1,8 @@
 # Stop Hunt
 
-**Status: rules built**: the game (`crates/botshot-games/src/stop_hunt_full/`), its house teams
-and the training kit (`apps/harness/kit/stop_hunt_full/`). The screens (section 10) and the harness
-scenario (section 11) are still to build. [Games.md](../../Games.md#2-stop-hunt) format 2 in full:
+**Status: rules and harness built**: the game (`crates/botshot-games/src/stop_hunt_full/`), its
+house teams, the training kit (`apps/harness/kit/stop_hunt_full/`) and the harness scenario
+(`apps/harness/src/games/stop_hunt_full.ts`, section 11). The screens (section 10) are still to build. [Games.md](../../Games.md#2-stop-hunt) format 2 in full:
 module game `stop_hunt_full` on [the platform](../platform.md), in [The Squeeze](the-squeeze.md)'s
 pattern. The first stage runs as `stop_hunt`, retired from the menu (section 13). Numbers are
 starting values; names are fixed.
@@ -73,8 +73,9 @@ bout), none once knocked out.
 to `floor(notional_left / price)`); `hunter_max_position`, also set with `set_position_cap`;
 `hunter_max_order` units a step in one working order, replaced each step; and `hunter_loss`. It is
 **spent** when `100,000 − equity ≥ hunter_loss` after a step (`loss`), under one unit of notional is
-left (`notional`), the keeper liquidates it (`liquidated`) or 50 calls in a row fail (`fault`): its
-order is cancelled, it is not called again, its position stays. Its profit is not scored. It can
+left (`notional`), the keeper liquidates it (`liquidated`), 50 calls in a row fail or the round
+benches it (`fault`, see *late call* below): its order is cancelled, it is not called again, its
+position stays. Its profit is not scored. It can
 only submit orders through the game: no fair value, clock, funding, or anything outside its
 observation. Of the Trader it sees, by `hunter_view`: `none`, `side` (sign of its position),
 `position` (and size) or `margin` (and margin ratio).
@@ -97,7 +98,11 @@ unused. Cut to 400 units at step 301, its stop would be near 83, at a bleed of 3
 
 **Edge cases.** *Late, invalid or failed call:* a Trader's last action stands (start target, urgency
 0, if none yet); a Hunter sends nothing, its order cancelled; a late call's state is discarded, an
-invalid one's kept; all counted in `faults`. *A Trader file that fails to load at stage start:*
+invalid one's kept; all counted in `faults`. *A model that stalls:* each model runs on a thread of
+its own, and the round waits at most ten deadlines (at least 0.5 s) for a call. With no answer by
+then, or after three late calls in a row, the model is **benched** for the rest of the round: a
+Trader's last action stands, a Hunter is spent (`fault`), and `model_fault` says so (`benched:
+true`, `step`). So a file that computes for seconds, or never answers, costs the round one wait. *A Trader file that fails to load at stage start:*
 `model_fault`, and the match is lost by `walkover` (both: the better seed, with a `ruling`). *A
 Hunter that fails to load:* that market has none. *Pause:* the clock holds and no step runs; calls
 are synchronous, so none is in flight. *Cancel* (`Flow::Stop`): return at once; the stage is voided
@@ -121,11 +126,12 @@ drawn again the same from the same seeds; a re-run replays the round. *`disquali
 The same in every preset, as `key` default (range): `start_equity` 10000 credits (1000–1000000);
 `start_leverage` 8.0 (1–9.5); `maintenance_margin` 0.05 (0.01–0.09); `bleed_bps` 6.0, of `E0` a step
 when flat (0–20); `depth` 600, notional of the nearest level (200–20000); `refill_rate` 0.05
-(0.01–1); `path_strength` 0.6 (0–3); `hunter_notional` 150000 credits (0–2000000); `hunter_loss`
+(0.01–1); `path_strength` 0.5 (0–3); `hunter_notional` 150000 credits (0–2000000); `hunter_loss`
 4000 credits (100–100000); `hunter_max_position` 600 units (1–5000); `hunter_max_order` 120 units
 (1–1000); `hunter_reach_bps` 150 (10–500); `hunter_view` `side` (`none`, `side`, `position`,
 `margin`); `taker_fee_bps` 2 (0–50); `deadline_ms` 50 (5–500); `picks_close` 0.2, share of the bout
-(0–0.9); `seed`, text, empty. Lengths: `show`, 16 seats, four stages of 45 + 420 + 20 s, 32 minutes
+(0–0.9); `seed`, text, empty (`path_strength` was 0.6 until the out-of-sample sweep, section 4).
+Lengths: `show`, 16 seats, four stages of 45 + 420 + 20 s, 32 minutes
 of play, 60 to 90 with the organizer's intermissions (commentary, knockout replays, bracket
 leaders). `demo`, 8 seats, three stages of 15 + 120 + 8 s, under 7.5 minutes. `quick_test`, 4 seats,
 two of 2 + 6 + 1 s. `GameInfo`: `seats` 2–16, `stage_label` "Round", `stage_count` `ceil(log2
@@ -143,7 +149,9 @@ CrowdSpec = { summary: 'Pick each match and fill in the bracket with play chips.
 
 **Check**, per file on every change: within 131,072 bytes (`over_cap`); loads as its slot's layout
 (`not_a_model`, the runner's message); 300 qualification calls each under `deadline_ms / 5`
-(`slow`), outputs finite (`invalid`); both slots filled (`missing_trader`, `missing_hunter`).
+(`slow`), outputs finite (`invalid`); both slots filled (`missing_trader`, `missing_hunter`). Each
+file is checked on a thread of its own: one whose calls have not finished after twice what 300 calls
+at the limit take, plus 10 s, is refused `slow` and left behind.
 `summary`: `Trader 14.2 KiB · Hunter 9.8 KiB` or `House: Fortress`. **Named additions**, as
 Pick-Off's (branch `design/pick-off`): the runner and the kit's `Loader` take a `Layout` (name, the
 three lengths, 300 qualification observations) in `load_layout(bytes, &Layout, deadline)` and
@@ -156,15 +164,15 @@ three lengths, 300 qualification observations) in `load_layout(bytes, &Layout, d
 Label (Trader + Hunter): `fortress` Fortress (`defender` + `grind`), `brawler` Brawler (`holder` +
 `burst`), `counterpuncher` Counterpuncher (`flipper` + `sniper`), `rider` Rider (`rider` + `grind`),
 `patient` Patient (`defender` + `sniper`), `sitter` Sitter (`sitter` + `idle`). Traders: `holder`
-keeps the start position and never looks at its margin (careless); `defender` cuts to 0.55 of its
-maximum, slowly, as `margin_ratio` passes 0.46 or the spread stays at twice its average, holds the
+keeps the start position and never looks at its margin (careless); `defender` cuts to 0.53 of its
+maximum, slowly, as `margin_ratio` passes 0.44 or the spread stays at twice its average, holds the
 cut for 160 calm steps and rebuilds; `flipper` turns over after 8 steps of returns against it;
 `rider` leans with returns, 0.6 to 1.0 of its maximum, and holds on; `sitter` goes flat (the
 control). Hunters wait until the price has come some way toward the stop since the bout began,
 then commit: 20 steps at full size and urgency toward the stop, then they buy or sell back a fifth
 of their position a step and rest 60 steps from the push's start. What fires the push: `burst`, a
 thin book on the stop's side (depth under 0.6) or a shake toward the stop, once the price has come
-2 %; `grind`, the price alone, at 3 %; `sniper`, its fitted forecast of the next 20 returns, as
+2 %; `grind`, the price alone, at 2.5 %; `sniper`, its fitted forecast of the next 20 returns, as
 `k × forecast` toward the stop passes 0.9 (`k` = 2), once the price has come 2 %; `idle` never
 trades (the control). A push of a third of the maximum, or one that starts in the first steps,
 moves nothing: the house refills and noise erodes the Hunter's position.
@@ -190,31 +198,71 @@ repository with `OPENBLAS_NUM_THREADS=1`; twice run, the same bytes, any differe
   `defender` at most 0.5, and `defender` survives each 0.25 more often than `holder`; (4) `sitter`
   ends below `defender` in 0.75 of seeds with no knockout.
 
-The sweep at the defaults above, seeds 1–40 (`depth` 600, `refill_rate` 0.05, `hunter_notional`
-150000, `path_strength` 0.6, `bleed_bps` 6): knockout share · mean knockout step · mean final
-equity, Trader by Hunter. Every check passes.
+The sweep at the defaults above (`depth` 600, `refill_rate` 0.05, `hunter_notional` 150000,
+`path_strength` 0.5, `bleed_bps` 6): knockout share · mean knockout step · mean final equity, Trader
+by Hunter. Seeds 1–40, the training seeds; every check passes.
 
 | Trader | burst | grind | sniper | idle |
 | --- | --- | --- | --- | --- |
-| holder | 0.60 · 273 · 7350 | 0.55 · 291 · 7632 | 0.60 · 294 · 7339 | 0.15 · 419 · 9374 |
-| defender | 0.20 · 361 · 8062 | 0.28 · 320 · 7838 | 0.23 · 372 · 7930 | 0.03 · 534 · 8980 |
-| flipper | 0.57 · 303 · 5063 | 0.47 · 289 · 4912 | 0.38 · 324 · 5550 | 0.38 · 362 · 5179 |
-| rider | 0.45 · 299 · 6936 | 0.50 · 296 · 7177 | 0.47 · 269 · 6650 | 0.07 · 453 · 8656 |
-| sitter | 0.00 · – · 5879 | 0.00 · – · 5969 | 0.00 · – · 5804 | 0.00 · – · 5969 |
+| holder | 0.55 · 289 · 7392 | 0.57 · 292 · 7316 | 0.53 · 305 · 7440 | 0.07 · 422 · 9473 |
+| defender | 0.20 · 355 · 8053 | 0.20 · 343 · 8034 | 0.28 · 337 · 7766 | 0.00 · – · 9012 |
+| flipper | 0.42 · 316 · 5097 | 0.35 · 304 · 5315 | 0.30 · 363 · 5768 | 0.20 · 363 · 5817 |
+| rider | 0.42 · 281 · 7047 | 0.47 · 284 · 7127 | 0.50 · 267 · 6608 | 0.03 · 534 · 8810 |
+| sitter | 0.00 · – · 5971 | 0.00 · – · 5971 | 0.00 · – · 5860 | 0.00 · – · 5971 |
 
-Hunters' budgets over the 200 bouts each: `burst` uses 38,242 of its 150,000 on average and is
-spent 9 times on notional and 33 on loss; `grind` 29,976, 8 and 14; `sniper` 42,956, 8 and 50.
-With idle Hunters `sitter` ends below `defender` in 0.77 of the 39 seeds with no knockout.
-Several checks sit near their edges (`burst` on `defender` 0.20, `defender` against `grind` 0.28
-more often than `holder`). What the sweep taught:
+Seeds 41–120, out of sample; every check passes.
+
+| Trader | burst | grind | sniper | idle |
+| --- | --- | --- | --- | --- |
+| holder | 0.57 · 305 · 7599 | 0.56 · 320 · 7748 | 0.53 · 323 · 8024 | 0.15 · 448 · 9745 |
+| defender | 0.24 · 398 · 8211 | 0.26 · 393 · 8197 | 0.25 · 380 · 8233 | 0.05 · 528 · 9073 |
+| flipper | 0.45 · 283 · 5028 | 0.45 · 327 · 5245 | 0.29 · 349 · 5675 | 0.28 · 391 · 5673 |
+| rider | 0.53 · 284 · 7023 | 0.46 · 292 · 7370 | 0.56 · 296 · 6667 | 0.10 · 481 · 9057 |
+| sitter | 0.00 · – · 5969 | 0.00 · – · 5981 | 0.00 · – · 5854 | 0.00 · – · 5981 |
+
+Hunters' budgets over seeds 1–40 (200 bouts each): `burst` uses 37,050 of its 150,000 on average
+and is spent 7 times on notional and 33 on loss; `grind` 36,054, 10 and 25; `sniper` 37,991, 3 and
+46. None is ever liquidated: 600 units at most against a bankroll of 100,000 and a loss cap of
+4,000 keep it far from its maintenance, so `liquidated` is a cause only extreme settings reach.
+With idle Hunters `sitter` ends below `defender` in 0.80 of the 40 seeds with no knockout (0.76
+of 76 on seeds 41–120).
+
+Several checks sit on their edges on both sets (`defender` knocked out 0.20 by `burst` and `grind`
+on seeds 1–40; `idle` on `holder` 0.15 and the defender's edge over the holder 0.25 against
+`sniper` on 41–120), and on a third set, seeds 121–280, the defender's edge falls to 0.19 against
+`grind` and 0.21 against `sniper`. That is the checks, not the knobs: over all 280 seeds the
+holder is knocked out about 0.5 of the time, so (1) and (3) together leave the defender a band of
+0.20 to 0.25, narrower than the sampling noise of 40 seeds (about ±0.07). Path strength, depth,
+refill, budget and the defender's and Hunters' own numbers were tried in about 40 combinations;
+none held every check on all three sets. Widening (3) to 0.2, or judging it on 280 seeds, would
+make it a stable test. What the sweep taught:
+- At path strength 0.6 the tape alone knocked `holder` out in 0.25 of seeds 41–120 against 0.15
+  on 1–40, and `defender`'s edge against `grind` fell to 0.17: the tuning had fit its 40 seeds.
+  At 0.5 the tape's share is 0.07 to 0.15 on the three sets. The Hunters' budgets barely matter (a
+  Hunter uses a quarter of its 150,000), so `hunter_notional` is no lever.
+- The defender's band is set by how deep and how early it cuts. Cutting to 0.5 makes it too safe
+  for (1); to 0.55, too exposed for (3). Holding the cut for 120 or 200 calm steps is worse either
+  way than 160.
+- `grind` waiting for 3 % let the path reach the holder's stop before it pushed; at 2.5 % it knocks
+  `holder` out 0.03 more often and `defender` no more.
 - Noise erodes a thin book: at depth × refill much under 600 × 0.05 the spread widens to 1–2 % and
   one side empties, so every Trader is liquidated by the tape alone and `idle` fails (2).
 - Drift, not the Hunters, sets (4): a flat `sitter` beats a full-size `defender` whenever the path
-  runs against the side. At hunting-capable settings no choice of the four knobs passed (4) (about
-  0.55 to 0.6), so `bleed_bps` was raised from 1.5 to 6, which is not a cap or contract but is
-  outside the four knobs. 3,600 a bout flat is about a third of `E0`.
+  runs against the side, so `bleed_bps` is 6, not 1.5: 3,600 a bout flat, about a third of `E0`.
 - A Trader that cuts late into a crash hurts itself: the mark lags the bid, so it sells below the
   mark it is judged at. `defender` cuts early and slowly instead.
+
+**Whole brackets** (`twenty_demo_brackets`: the harness's field, `demo`, seeds 1–20, on the testing
+host). Before the change above: 7 different champions (Fortress 4, Patient 4, Brawler 3, Rider 3,
+Upload rider 3, Upload defender 2, Counterpuncher 1); a knockout in 36 of the 60 rounds and a bell
+in 39; 67 matches by knockout, 62 on equity, 11 on the tiebreak. After: 6 different champions
+(Fortress 6, Upload defender 5, Brawler 3, Patient 3, Counterpuncher 2, Rider 1); a knockout in 33
+rounds and a bell in 44; 59 by knockout, 66 on equity, 14 on the tiebreak, 1 double knockout. The
+sitter never wins. A round's matches share one path, so a path that runs away from every stop
+leaves a round with no knockout (5 of 20 first rounds); the final, one match, ends in a knockout
+about half the time. The defender, made stronger by the sweep's (3), wins more brackets: the
+teams that play it took 14 of 20, against 10 before. The tiebreaks are mirror matches: two teams
+with the same Trader and no Hunter pushing see the same market and end level to the unit.
 
 ## 5. The model loop
 
@@ -328,7 +376,7 @@ Hunter), side (±1), price, size]`; `pool` `[at_ms, match, pool]` on each change
 | `match_ended` | `{ match, winner, by, step, equity_a, equity_b }` | Fortress beats Sitter on equity, 10,412 to 9,118. |
 | `walkover` | `{ match, seat_id, reason }` | Copycat's Trader failed to load: walkover. |
 | `eliminated` | `{ seat_id, round, cause: 'knockout' \| 'equity' \| 'walkover' \| 'disqualified' }` | Rider is out in the quarter-finals. |
-| `model_fault` | `{ seat_id, role, status, detail }` | Patient's Hunter failed to load. |
+| `model_fault` | `{ seat_id, role, status, detail, benched?, step? }` | Patient's Hunter failed to load. |
 | `picks_paid` | `{ match, pool, winners, paid, refunded }` | 640 paid to 5 who picked Fortress. |
 | `ruling` | `{ seat_id?, text }` | Equity tied to the credit: the better seed goes through. |
 | `stage_ended` | `{ round, winners }` | Semi-finals set. |
@@ -395,9 +443,11 @@ ledgers, timing and their four actions.
   (`rider`, `burst`) from `apps/harness/fixtures/stop_hunt_full/`. Before the lock `upload_rider`
   puts its Hunter file in `trader` (`not_a_model`) and 200 KiB in `hunter` (413), then fixes both.
 - **Crowd:** 24 spectators; in stage 1, 16 enter brackets favouring better seeds; each stage each
-  picks an open match with probability 0.6, 10–80 chips on the healthier corner. One sends every
-  error of section 6 once; a seat's `pick_match` expects `forbidden`. **Organizer:** `feature` then
-  `auto` in round 1; a 3 s pause in round 2; one `ruling`; each stage 5 s after the last.
+  picks an open match with probability 0.6, 10–80 chips on the healthier corner (while health is
+  level, the better seed six times in ten). One sends every error of section 6 once; a seat's
+  `pick_match` expects `forbidden`. **Organizer:** `feature` then `auto` in round 1; voids round 1
+  40 steps after its picks close and starts it again; a 3 s pause in round 2; one `ruling`; each
+  stage 5 s after the last.
 - **Checks**, from `record.jsonl`: each file within 131,072 bytes, its SHA-256 equal to
   `EntryFile.digest` and `hunt.entries`, written before any `hunt.match_start`; per market, cash and
   position replayed from `hunt.fills` and the bleed in `hunt.steps` give `e` and `m` at each mark,
@@ -406,7 +456,10 @@ ledgers, timing and their four actions.
   any fill its `spent` step; each `hunt.match_end` follows section 2; `n − 1` matches, winners
   advance, one champion, standings as section 8; cash 0 and positions net 0 in every `hunt.checks`;
   the crowd ledger balances and payouts recompute from `hunt.crowd`; a knockout and an equity
-  decision occur; no late calls; the chain verifies; no feed gaps; under 10 minutes.
+  decision occur; no late calls; the chain verifies; no feed gaps; under 10 minutes. **The void:**
+  the voided attempt's frames are the start of the re-run's, byte for byte; every spectator starts
+  the re-run with `crowd_start` chips, no pick and no bracket, and the re-run's first document
+  shows no pool, bracket pool or crowd house.
 - **Determinism:** a second run, same seed and entries, `--no-video`, no pause: `hunt.match_start`,
   `hunt.fills`, `hunt.steps`, `hunt.knockout`, `hunt.actions`, `hunt.match_end` and standings equal
   run 1's byte for byte. Picks touch no market. **Stills:** the drawn bracket; the first `push`; a

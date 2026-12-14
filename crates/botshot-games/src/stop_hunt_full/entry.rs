@@ -301,6 +301,12 @@ pub(crate) fn qualify(
     }
 }
 
+/// How long the check waits for one file: twice what 300 calls at the limit would take, and ten
+/// seconds for loading it.
+fn check_wait(call_limit: Duration) -> Duration {
+    Duration::from_secs(10) + call_limit * (2 * QUALIFY_CALLS as u32)
+}
+
 /// Checks both files of an entry: within 131,072 bytes (`over_cap`), loads as its slot's layout
 /// (`not_a_model`), 300 qualification calls each under a fifth of the deadline (`slow`) with
 /// finite outputs (`invalid`), and both slots filled (`missing_trader`, `missing_hunter`). The
@@ -353,7 +359,23 @@ pub(crate) fn check(rules: &Rules, entry: &EntryDraft, env: &Env) -> EntryCheck 
                 continue;
             }
         };
-        match qualify(loader.as_ref(), role, &bytes, deadline) {
+        // On a thread of its own, so a file whose calls never end costs the check a bounded
+        // wait instead of holding it for ever.
+        let wait = check_wait(deadline);
+        let job = (loader.clone(), bytes.clone());
+        let checked = super::worker::bounded(wait, move || {
+            qualify(job.0.as_ref(), role, &job.1, deadline)
+        })
+        .unwrap_or_else(|| {
+            Err(Refusal {
+                name: "slow",
+                detail: format!(
+                    "the qualification calls had not finished after {} s",
+                    wait.as_secs()
+                ),
+            })
+        });
+        match checked {
             Ok(measured) => lines.push(format!(
                 "{slot}: {} bytes · {} · {measured}",
                 file.size,
