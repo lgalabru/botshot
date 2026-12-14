@@ -91,7 +91,7 @@ pub(crate) struct Trader {
     pub insider_rounds: Vec<u32>,
     /// Rounds it sent an order in.
     pub rounds_traded: BTreeSet<u32>,
-    /// Sent a `trade` this round: in line for the pot.
+    /// An order of its own filled this round: in line for the pot.
     pub traded_this_round: bool,
     pub last_action_ms: Option<u64>,
     /// When each recent tap was taken.

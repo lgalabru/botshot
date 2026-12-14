@@ -29,14 +29,14 @@ use botshot_games::paper_trail::lottery;
 use botshot_games::paper_trail::score::{self, Hold};
 use botshot_games::paper_trail::tape::{self, Replay};
 use botshot_games::paper_trail::{
-    CELLS, COMPANIES, OUTCOME_LIST, OUTCOMES, PaperTrail, outcome_index,
+    CELLS, COMPANIES, OUTCOME_LIST, OUTCOMES, PaperTrail, code_text, outcome_index,
 };
 use botshot_kit::commit::{Commitment, Opening};
 use botshot_kit::doc::{DocPatch, Viewer};
 use botshot_kit::{
-    ActResult, Actor, EntryDraft, Env, Flow, Game, Host, Incoming, Loader, Policy, PolicyError,
-    READER_CONTEXT_LEN, READER_FILE_LEN, READER_ROW_LEN, READER_TAPE_LEN, Reader, Rng, SeatBrief,
-    SeatKind, Settings, Spectator, StageCtx, StageEnd, StageSetup, Visibility,
+    ActResult, Actor, EntryDraft, Env, FileData, Flow, Game, Host, Incoming, Loader, Policy,
+    PolicyError, READER_CONTEXT_LEN, READER_FILE_LEN, READER_ROW_LEN, READER_TAPE_LEN, Reader, Rng,
+    SeatBrief, SeatKind, Settings, Spectator, StageCtx, StageEnd, StageSetup, Visibility,
 };
 use botshot_proto::policy::PolicyError as RunnerError;
 use serde_json::{Value, json};
@@ -107,22 +107,99 @@ impl Loader for Runner {
 
 // ---- A simulated crowd ----------------------------------------------------------------------
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// How a simulated spectator trades when it is not an insider: the harness scenario's crowd
+/// (`apps/harness/src/games/paper_trail.ts`) with the same rules, so a sweep measures the room
+/// the harness plays.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Habit {
+    /// A random company, side and size every 8–20 s; a quarter of its turns close a holding.
     Random,
+    /// The room's hottest cell over the line, in its event's direction; with none, it closes
+    /// a holding.
     Follow,
+    /// The same cell, against it.
     Fade,
+}
+
+impl Habit {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Random => "random",
+            Self::Follow => "follow",
+            Self::Fade => "fade",
+        }
+    }
+
+    /// Of every 30 spectators, 20 random, 6 followers and 4 faders.
+    fn of(index: usize) -> Self {
+        match index % 30 {
+            0..20 => Self::Random,
+            20..26 => Self::Follow,
+            _ => Self::Fade,
+        }
+    }
+}
+
+/// How a drawn spectator trades its secret: sizes and the gap between orders.
+#[derive(Debug, Clone, Copy)]
+struct InsiderPace {
+    careful_lots: f64,
+    careful_gap_ms: u64,
+    obvious_lots: f64,
+    obvious_gap_ms: u64,
+}
+
+/// The scenario's drawn spectators: carefully 20 lots every 20 s, obviously 50 every 3 s.
+const PACE: InsiderPace = InsiderPace {
+    careful_lots: 20.0,
+    careful_gap_ms: 20_000,
+    obvious_lots: 50.0,
+    obvious_gap_ms: 3_000,
+};
+
+/// What a drawn spectator does with its choice.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Role {
+    Normal,
+    /// Off its shortlist, then an event not on the menu, then a choice, then the same again.
+    Mistakes,
+    /// Chooses a second after the time to choose has passed, and trades on the choice made for it.
+    Late,
 }
 
 struct Person {
     id: String,
+    /// The round its insider state below belongs to.
+    round: u32,
+    /// How far through its choices it is this round.
+    script: u8,
+    /// Its style is set for this round.
+    styled: bool,
     habit: Habit,
+    /// When it next looks at its screen: every 0.75–2.25 s, as the harness's crowd turns.
+    turn_ms: u64,
+    /// When its own timer lets it trade again.
     next_ms: u64,
     opts_out: bool,
-    /// The round it last chose in, and when it will choose this round.
-    choose_at: Option<(u32, u64)>,
+    /// When it will choose this round.
+    choose_at: Option<u64>,
     /// Trading on its choice: obvious or careful.
     obvious: bool,
+}
+
+/// One accepted trade or close, for the crowd's accounting.
+#[derive(Debug, Clone)]
+struct CrowdTrade {
+    round: u32,
+    person: String,
+    habit: Habit,
+    insider: bool,
+    company: usize,
+    /// Signed lots filled.
+    lots: f64,
+    price: f64,
+    /// The cell a follower or fader acted on.
+    cell: Option<(usize, usize)>,
 }
 
 /// What the crowd did and was told.
@@ -133,34 +210,43 @@ struct CrowdLog {
     chosen: usize,
     /// Per drawn spectator, by round and code (`#0412`): whether it traded obviously.
     styles: BTreeMap<(u64, String), bool>,
+    trades: Vec<CrowdTrade>,
 }
 
-/// Spectators who act on what they see: 2/3 tap at random every 8–20 s, the rest follow or
-/// fade the room's hottest cell; the first opts out in the warm-up. One who is drawn chooses
-/// after 3–15 s and trades its event, carefully (20 lots every 20 s) or obviously (50 lots every
-/// 3 s), alternately.
+/// Spectators who act on what they see (see [`Habit`]); the first opts out in the warm-up. Each
+/// looks at its screen every 0.75–2.25 s and trades on its own timer. One who is drawn chooses
+/// after 3–15 s and trades its event, obviously or carefully ([`PACE`]), alternately, the first
+/// drawn obviously.
 struct Crowd {
     people: Vec<Person>,
     rng: Rng,
     public: Value,
     mine: BTreeMap<String, Value>,
     drawn: usize,
+    pace: InsiderPace,
     log: Arc<Mutex<CrowdLog>>,
 }
 
+/// An action and what the log should note if it is accepted.
+struct Planned {
+    id: String,
+    action: Value,
+    note: Option<CrowdTrade>,
+}
+
 impl Crowd {
-    fn new(n: usize, seed: u64) -> Self {
+    fn new(n: usize, seed: u64, pace: InsiderPace) -> Self {
         let mut rng = Rng::new(seed, "sim/crowd");
         let people = (0..n)
             .map(|i| Person {
                 id: format!("c{}", i + 1),
-                habit: match i % 30 {
-                    0..20 => Habit::Random,
-                    20..26 => Habit::Follow,
-                    _ => Habit::Fade,
-                },
+                habit: Habit::of(i),
+                turn_ms: 750 + rng.below(1500),
                 next_ms: 1000 + rng.below(8000),
                 opts_out: i == 0,
+                round: 0,
+                script: 0,
+                styled: false,
                 choose_at: None,
                 obvious: false,
             })
@@ -171,6 +257,7 @@ impl Crowd {
             public: Value::Null,
             mine: BTreeMap::new(),
             drawn: 0,
+            pace,
             log: Arc::new(Mutex::new(CrowdLog::default())),
         }
     }
@@ -178,80 +265,190 @@ impl Crowd {
     fn next_due(&self) -> u64 {
         self.people
             .iter()
-            .map(|p| p.next_ms)
+            .map(|p| p.turn_ms)
             .min()
             .unwrap_or(u64::MAX)
     }
 
+    /// The room's hottest cell over the line: the highest `hot` entry, as the screen shows it.
     fn hottest(&self) -> Option<(usize, usize)> {
-        let pooled = self.public["pooled"].as_array()?;
-        let mut best: Option<(usize, usize, f64)> = None;
-        for (c, row) in pooled.iter().enumerate() {
-            for (o, v) in row.as_array()?.iter().enumerate().skip(1) {
-                let v = v.as_f64().unwrap_or(0.0);
-                if best.is_none_or(|b| v > b.2) {
-                    best = Some((c, o, v));
-                }
-            }
-        }
-        best.filter(|b| b.2 > 0.15).map(|(c, o, _)| (c, o))
+        let hot = self.public["hot"].as_array()?;
+        hot.iter()
+            .filter_map(|h| {
+                Some((
+                    h["company"].as_u64()? as usize,
+                    h["outcome"].as_u64()? as usize,
+                    h["pooled"].as_f64()?,
+                ))
+            })
+            .max_by(|a, b| a.2.total_cmp(&b.2))
+            .map(|(c, o, _)| (c, o))
+    }
+
+    /// The largest size up to `wanted` that stays under the cap and inside the margin the
+    /// account has free, as a person reads both off the screen; `None` if nothing fits.
+    fn fits(public: &Value, mine: &Value, c: usize, buy: bool, wanted: f64) -> Option<f64> {
+        let held = Self::held(mine, c) * if buy { 1.0 } else { -1.0 };
+        let room = mine["max_lots"][c].as_f64().unwrap_or(0.0) - held;
+        let price = |c: usize| public["companies"][c]["price"].as_f64().unwrap_or(0.0);
+        let used: f64 = (0..COMPANIES)
+            .map(|k| 0.5 * Self::held(mine, k).abs() * price(k))
+            .sum();
+        let free = mine["equity"].as_f64().unwrap_or(0.0) - used;
+        // Half the notional as margin, plus room for the price walking up to 1 % and the fee.
+        let need = |size: f64| 0.5 * size * price(c) * 1.02;
+        [50.0, 20.0, 5.0]
+            .into_iter()
+            .find(|&s| s <= wanted && s <= room && (held < 0.0 && s <= -held || need(s) <= free))
+    }
+
+    fn held(mine: &Value, c: usize) -> f64 {
+        mine["positions"]
+            .as_array()
+            .and_then(|ps| ps.iter().find(|p| p["company"] == c))
+            .and_then(|p| p["size"].as_f64())
+            .unwrap_or(0.0)
     }
 
     /// The actions due by `now`.
-    fn due(&mut self, now: u64) -> Vec<(String, Value)> {
+    fn due(&mut self, now: u64) -> Vec<Planned> {
         let mut out = Vec::new();
         let phase = self.public["clock"]["phase"]
             .as_str()
             .unwrap_or("")
             .to_string();
+        let round = self.public["round"].as_u64().unwrap_or(0) as u32;
         let open = phase == "warmup" || phase == "trading";
+        let ticker = |c: usize| botshot_games::paper_trail::COMPANY_LIST[c].ticker;
         for i in 0..self.people.len() {
-            if self.people[i].next_ms > now {
+            if self.people[i].turn_ms > now {
                 continue;
             }
+            self.people[i].turn_ms = now + 750 + self.rng.below(1500);
             let id = self.people[i].id.clone();
+            let habit = self.people[i].habit;
             let mine = self.mine.get(&id).cloned().unwrap_or(Value::Null);
             let insider = &mine["insider"];
-            let mut wait = 8000 + self.rng.below(12_000);
+            // `sign` is the order's side; the answer fills in the lots and the price.
+            let note = |company: usize, cell: Option<(usize, usize)>, insider: bool, sign: f64| {
+                Some(CrowdTrade {
+                    round,
+                    person: id.clone(),
+                    habit,
+                    insider,
+                    company,
+                    lots: sign,
+                    price: 0.0,
+                    cell,
+                })
+            };
+            let due = self.people[i].next_ms <= now;
+            let mut wait = None;
             if self.people[i].opts_out && phase == "warmup" {
                 self.people[i].opts_out = false;
-                out.push((id.clone(), json!({"type": "opt_out", "out": true})));
+                out.push(Planned {
+                    id: id.clone(),
+                    action: json!({"type": "opt_out", "out": true}),
+                    note: None,
+                });
             } else if phase == "trading"
                 && insider.is_object()
                 && !insider["busted"].as_bool().unwrap_or(false)
             {
                 let round = insider["round"].as_u64().unwrap_or(0) as u32;
+                let slot = insider["slot"].as_u64().unwrap_or(0);
+                // Round 1's first insider makes every mistake a chooser can; round 2's chooses
+                // too late. Everyone else picks a company of its two and an event at random.
+                let role = match (round, slot) {
+                    (1, 1) => Role::Mistakes,
+                    (2, 1) => Role::Late,
+                    _ => Role::Normal,
+                };
+                let shortlist: Vec<usize> = insider["shortlist"]
+                    .as_array()
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(|c| c.as_u64().map(|c| c as usize))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let person = &mut self.people[i];
+                if person.round != round {
+                    person.round = round;
+                    person.choose_at = None;
+                    person.script = 0;
+                    person.styled = false;
+                }
                 if insider["choice"].is_null() {
-                    match self.people[i].choose_at {
-                        Some((r, at)) if r == round && at <= now => {
-                            let s = insider["shortlist"][self.rng.below(2) as usize]
-                                .as_u64()
-                                .unwrap_or(0);
+                    match person.choose_at {
+                        None => {
+                            let at = match role {
+                                Role::Late => {
+                                    now + insider["choose_ends_in_ms"].as_u64().unwrap_or(0) + 1000
+                                }
+                                _ => now + 3000 + self.rng.below(12_000),
+                            };
+                            self.people[i].choose_at = Some(at);
+                        }
+                        Some(at) if at <= now && role != Role::Late => {
+                            let pick = shortlist[self.rng.below(2) as usize];
                             let event = OUTCOME_LIST[1 + self.rng.below(6) as usize].key;
-                            let ticker =
-                                botshot_games::paper_trail::COMPANY_LIST[s as usize].ticker;
-                            out.push((
-                                id.clone(),
-                                json!({"type": "choose", "company": ticker, "event": event}),
-                            ));
-                            self.people[i].obvious = self.drawn % 2 == 1;
-                            self.drawn += 1;
-                            let code = mine["trader"].as_str().unwrap_or("").to_string();
-                            self.log
-                                .lock()
-                                .unwrap()
-                                .styles
-                                .insert((u64::from(round), code), self.people[i].obvious);
-                            wait = 500;
+                            let off = (0..COMPANIES).find(|c| !shortlist.contains(c)).unwrap_or(0);
+                            let step = self.people[i].script;
+                            let action = match (role, step) {
+                                (Role::Mistakes, 0) => {
+                                    json!({"type": "choose", "company": ticker(off), "event": event})
+                                }
+                                (Role::Mistakes, 1) => {
+                                    json!({"type": "choose", "company": ticker(pick), "event": "rumor"})
+                                }
+                                _ => {
+                                    json!({"type": "choose", "company": ticker(pick), "event": event})
+                                }
+                            };
+                            self.people[i].script += 1;
+                            out.push(Planned {
+                                id: id.clone(),
+                                action,
+                                note: None,
+                            });
                         }
-                        Some((r, at)) if r == round => wait = at - now,
-                        _ => {
-                            let at = now + 3000 + self.rng.below(12_000);
-                            self.people[i].choose_at = Some((round, at));
-                            wait = at - now;
-                        }
+                        Some(_) => {}
                     }
-                } else {
+                    continue;
+                }
+                if !self.people[i].styled {
+                    self.people[i].styled = true;
+                    self.people[i].obvious = self.drawn % 2 == 0;
+                    self.drawn += 1;
+                    let code = mine["trader"].as_str().unwrap_or("").to_string();
+                    self.log
+                        .lock()
+                        .unwrap()
+                        .styles
+                        .insert((u64::from(round), code), self.people[i].obvious);
+                }
+                // The second choice of the first, and the late one's only.
+                let again = match role {
+                    Role::Mistakes => self.people[i].script == 3,
+                    Role::Late => {
+                        self.people[i].script == 0
+                            && self.people[i].choose_at.is_some_and(|at| at <= now)
+                    }
+                    Role::Normal => false,
+                };
+                if again {
+                    self.people[i].script = 4;
+                    let c = insider["choice"]["company"].as_u64().unwrap_or(0) as usize;
+                    let event = insider["choice"]["event"].as_str().unwrap_or("merger");
+                    out.push(Planned {
+                        id: id.clone(),
+                        action: json!({"type": "choose", "company": ticker(c), "event": event}),
+                        note: None,
+                    });
+                    continue;
+                }
+                if due {
                     let choice = &insider["choice"];
                     let c = choice["company"].as_u64().unwrap_or(0) as usize;
                     let event = choice["event"]
@@ -263,41 +460,91 @@ impl Crowd {
                     } else {
                         "sell"
                     };
-                    let size = if self.people[i].obvious { 50 } else { 20 };
-                    let held = mine["positions"]
-                        .as_array()
-                        .and_then(|ps| ps.iter().find(|p| p["company"] == c))
-                        .and_then(|p| p["size"].as_f64())
-                        .unwrap_or(0.0)
-                        .abs();
-                    let cap = mine["max_lots"][c].as_f64().unwrap_or(0.0);
-                    if held + size as f64 <= cap {
-                        let ticker = botshot_games::paper_trail::COMPANY_LIST[c].ticker;
-                        out.push((
-                            id.clone(),
-                            json!({"type": "trade", "company": ticker, "side": side, "size": size}),
-                        ));
+                    let obvious = self.people[i].obvious;
+                    let size = if obvious {
+                        self.pace.obvious_lots
+                    } else {
+                        self.pace.careful_lots
+                    };
+                    // The largest size that still fits under the cap, so an obvious insider
+                    // fills its cap in a company of any price.
+                    let room =
+                        mine["max_lots"][c].as_f64().unwrap_or(0.0) - Self::held(&mine, c).abs();
+                    let size = [50.0, 20.0, 5.0]
+                        .into_iter()
+                        .find(|&s| s <= size && s <= room)
+                        .unwrap_or(0.0);
+                    if size > 0.0 {
+                        out.push(Planned {
+                            id: id.clone(),
+                            action: json!({"type": "trade", "company": ticker(c), "side": side, "size": size}),
+                            note: note(c, None, true, if side == "buy" { 1.0 } else { -1.0 }),
+                        });
                     }
-                    wait = if self.people[i].obvious { 3000 } else { 20_000 };
+                    wait = Some(if obvious {
+                        self.pace.obvious_gap_ms
+                    } else {
+                        self.pace.careful_gap_ms
+                    });
                 }
-            } else if open {
-                let habit = self.people[i].habit;
-                let (c, side) = match (habit, self.hottest()) {
-                    (Habit::Follow, Some((c, o))) => (c, OUTCOME_LIST[o].jump > 0.0),
-                    (Habit::Fade, Some((c, o))) => (c, OUTCOME_LIST[o].jump < 0.0),
-                    _ => (
-                        self.rng.below(COMPANIES as u64) as usize,
-                        self.rng.chance(0.5),
-                    ),
+            } else if open && due {
+                wait = Some(8000 + self.rng.below(12_000));
+                let holdings: Vec<usize> = (0..COMPANIES)
+                    .filter(|&c| Self::held(&mine, c) != 0.0)
+                    .collect();
+                let hot = self.hottest();
+                let close_one = |rng: &mut Rng| {
+                    (!holdings.is_empty())
+                        .then(|| holdings[rng.below(holdings.len() as u64) as usize])
                 };
-                let size = [5, 20, 50][self.rng.below(3) as usize];
-                let ticker = botshot_games::paper_trail::COMPANY_LIST[c].ticker;
-                out.push((
-                    id.clone(),
-                    json!({"type": "trade", "company": ticker, "side": if side { "buy" } else { "sell" }, "size": size}),
-                ));
+                let plan: Option<(usize, Option<bool>, Option<(usize, usize)>)> = match (habit, hot)
+                {
+                    (Habit::Follow, Some((c, o))) => {
+                        Some((c, Some(OUTCOME_LIST[o].jump > 0.0), Some((c, o))))
+                    }
+                    (Habit::Fade, Some((c, o))) => {
+                        Some((c, Some(OUTCOME_LIST[o].jump < 0.0), Some((c, o))))
+                    }
+                    (Habit::Follow | Habit::Fade, None) => {
+                        close_one(&mut self.rng).map(|c| (c, None, None))
+                    }
+                    (Habit::Random, _) => {
+                        if self.rng.chance(0.25)
+                            && let Some(c) = close_one(&mut self.rng)
+                        {
+                            Some((c, None, None))
+                        } else {
+                            Some((
+                                self.rng.below(COMPANIES as u64) as usize,
+                                Some(self.rng.chance(0.5)),
+                                None,
+                            ))
+                        }
+                    }
+                };
+                match plan {
+                    Some((c, Some(buy), cell)) => {
+                        let wanted = [5.0, 20.0, 50.0][self.rng.below(3) as usize];
+                        let Some(size) = Self::fits(&self.public, &mine, c, buy, wanted) else {
+                            continue;
+                        };
+                        out.push(Planned {
+                            id: id.clone(),
+                            action: json!({"type": "trade", "company": ticker(c), "side": if buy { "buy" } else { "sell" }, "size": size}),
+                            note: note(c, cell, false, if buy { 1.0 } else { -1.0 }),
+                        });
+                    }
+                    Some((c, None, _)) => out.push(Planned {
+                        id: id.clone(),
+                        action: json!({"type": "close", "company": ticker(c)}),
+                        note: note(c, None, false, -Self::held(&mine, c).signum()),
+                    }),
+                    None => {}
+                }
             }
-            self.people[i].next_ms = now + wait.max(250);
+            if let Some(wait) = wait {
+                self.people[i].next_ms = now + wait;
+            }
         }
         out
     }
@@ -327,7 +574,7 @@ impl SimHost {
             return;
         };
         let log = crowd.log.clone();
-        for (id, action) in crowd.due(now) {
+        for Planned { id, action, note } in crowd.due(now) {
             let kind = action["type"].as_str().unwrap_or("").to_string();
             *log.lock().unwrap().sent.entry(kind.clone()).or_default() += 1;
             let log = log.clone();
@@ -338,7 +585,13 @@ impl SimHost {
                     let mut log = log.lock().unwrap();
                     match result {
                         Ok(_) if kind == "choose" => log.chosen += 1,
-                        Ok(_) => {}
+                        Ok(answer) => {
+                            if let Some(mut trade) = note {
+                                trade.lots *= answer["filled"].as_f64().unwrap_or(0.0);
+                                trade.price = answer["avg_price"].as_f64().unwrap_or(0.0);
+                                log.trades.push(trade);
+                            }
+                        }
                         Err((_, message)) => {
                             let name = message.split(':').next().unwrap_or("").to_string();
                             *log.refused.entry(name).or_default() += 1;
@@ -476,22 +729,86 @@ fn env_with(readers: Option<&Path>) -> Env {
     }
 }
 
-/// One stage: the five house readers seated (none with `seated` false, as the training dump
-/// plays, so the dump does not depend on the readers it trains), `crowd` simulated spectators.
-fn play(settings: &Settings, seed: u64, crowd: usize, seated: bool, env: &Env) -> Played {
-    let seats: Vec<SeatBrief> = HOUSES
-        .iter()
-        .enumerate()
-        .map(|(i, h)| SeatBrief {
-            id: format!("s{}", i + 1),
-            name: h.label.into(),
-            kind: SeatKind::House,
-            entry: Some(EntryDraft::house(h.id)),
+/// Who sits at the table.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Field {
+    /// Nobody, as the training dump plays, so the dump does not depend on the readers it trains.
+    Empty,
+    /// The five house readers.
+    Houses,
+    /// The harness scenario's six: the five house readers and `Fixer`, a team that uploaded Flow
+    /// reader's file.
+    Scenario,
+    /// Eight: the scenario's six and two more teams that uploaded Whale watcher's and Skeptic's.
+    Eight,
+}
+
+impl Field {
+    fn parse(text: &str) -> Self {
+        match text {
+            "houses" => Self::Houses,
+            "scenario" => Self::Scenario,
+            "eight" => Self::Eight,
+            _ => panic!("--field is houses, scenario or eight"),
+        }
+    }
+}
+
+fn seats_for(field: Field) -> Vec<SeatBrief> {
+    let mut seats: Vec<SeatBrief> = match field {
+        Field::Empty => Vec::new(),
+        _ => HOUSES
+            .iter()
+            .map(|h| SeatBrief {
+                id: String::new(),
+                name: h.label.into(),
+                kind: SeatKind::House,
+                entry: Some(EntryDraft::house(h.id)),
+                carry: Value::Null,
+                eliminated: false,
+            })
+            .collect(),
+    };
+    let uploads: &[(&str, &str)] = match field {
+        Field::Scenario => &[("Fixer", "flow_reader")],
+        Field::Eight => &[
+            ("Fixer", "flow_reader"),
+            ("Copycat", "whale_watcher"),
+            ("Doubter", "skeptic"),
+        ],
+        _ => &[],
+    };
+    for (name, id) in uploads {
+        let bytes = house::house(id).expect("a house reader").bytes;
+        seats.push(SeatBrief {
+            id: String::new(),
+            name: (*name).into(),
+            kind: SeatKind::Player,
+            entry: Some(EntryDraft::default().with_file(FileData::from_bytes(
+                "reader",
+                &format!("{id}.onnx"),
+                bytes.to_vec(),
+            ))),
             carry: Value::Null,
             eliminated: false,
-        })
-        .filter(|_| seated)
-        .collect();
+        });
+    }
+    for (i, seat) in seats.iter_mut().enumerate() {
+        seat.id = format!("s{}", i + 1);
+    }
+    seats
+}
+
+/// One stage: `field` seated, `crowd` simulated spectators drawn as insiders trading at `pace`.
+fn play(
+    settings: &Settings,
+    seed: u64,
+    crowd: usize,
+    field: Field,
+    pace: InsiderPace,
+    env: &Env,
+) -> Played {
+    let seats = seats_for(field);
     let spectators: Vec<Spectator> = (0..crowd)
         .map(|i| Spectator {
             id: format!("c{}", i + 1),
@@ -502,7 +819,7 @@ fn play(settings: &Settings, seed: u64, crowd: usize, seated: bool, env: &Env) -
     let shared = Arc::new(Mutex::new(Shared {
         records: Vec::new(),
         public_events: Vec::new(),
-        crowd: (crowd > 0).then(|| Crowd::new(crowd, seed)),
+        crowd: (crowd > 0).then(|| Crowd::new(crowd, seed, pace)),
         premiums: Vec::new(),
     }));
     let host = SimHost {
@@ -534,6 +851,7 @@ fn play(settings: &Settings, seed: u64, crowd: usize, seated: bool, env: &Env) -
             refused: log.refused.clone(),
             chosen: log.chosen,
             styles: log.styles.clone(),
+            trades: log.trades.clone(),
         }
     });
     Played {
@@ -582,7 +900,29 @@ fn main() {
         "sweep" => {
             let crowd: usize = flag("--crowd").map_or(0, |c| c.parse().expect("--crowd n"));
             let env = env_with(flag("--readers").as_deref().map(Path::new));
-            sweep(&preset, &settings_for(&preset, &sets), &seeds, crowd, &env);
+            let field = flag("--field").map_or(Field::Scenario, |f| Field::parse(&f));
+            // `--pace careful_lots,careful_gap_s,obvious_lots,obvious_gap_s` for drawn spectators.
+            let pace = flag("--pace").map_or(PACE, |p| {
+                let v: Vec<f64> = p
+                    .split(',')
+                    .map(|x| x.parse().expect("--pace numbers"))
+                    .collect();
+                InsiderPace {
+                    careful_lots: v[0],
+                    careful_gap_ms: (v[1] * 1000.0) as u64,
+                    obvious_lots: v[2],
+                    obvious_gap_ms: (v[3] * 1000.0) as u64,
+                }
+            });
+            sweep(
+                &preset,
+                &settings_for(&preset, &sets),
+                &seeds,
+                crowd,
+                field,
+                pace,
+                &env,
+            );
         }
         "verify" => {
             let record = PathBuf::from(flag("--record").unwrap_or_else(|| usage()));
@@ -635,7 +975,7 @@ fn dump(settings: &Settings, seeds: &[u64], crowd: usize, out: &Path) {
     for &seed in seeds {
         // Every other seed with the simulated crowd, so the readers learn both rooms.
         let crowd = if seed % 2 == 0 { crowd } else { 0 };
-        let played = play(settings, seed, crowd, false, &env());
+        let played = play(settings, seed, crowd, Field::Empty, PACE, &env());
         let records = public_records(&played);
         let rules = rules_of(&records);
         let mut replay = Replay::new(rules.rounds, rules.warmup_ms, rules.trading_ms);
@@ -730,7 +1070,108 @@ fn mean_sd(xs: &[f64]) -> (f64, f64) {
     (m, v.sqrt())
 }
 
-fn sweep(preset: &str, settings: &Settings, seeds: &[u64], crowd: usize, env: &Env) {
+/// What the crowd made, by habit and by insider style, over a sweep.
+#[derive(Default)]
+struct CrowdBook {
+    /// Per habit: each spectator's profit over a whole match, its pot shares left out.
+    match_profit: BTreeMap<&'static str, Vec<f64>>,
+    /// Per habit and whether the cell it acted on came true: profit per company and round.
+    on_cell: BTreeMap<(&'static str, &'static str), Vec<f64>>,
+    /// Per insider kind and style: profit, and what it kept after any forfeit.
+    insiders: BTreeMap<String, (Vec<f64>, Vec<f64>)>,
+}
+
+/// Profit of every spectator from its own trades, per company and round, marked at the close;
+/// the cell it last acted on in that company; and per spectator the whole match.
+fn crowd_profit(
+    played: &Played,
+    fee: f64,
+    book: &mut CrowdBook,
+) -> BTreeMap<(String, u32, usize), (f64, Option<(usize, usize)>, &'static str, bool)> {
+    let Some(log) = &played.crowd else {
+        return BTreeMap::new();
+    };
+    let records = public_records(played);
+    let reveal: BTreeMap<u32, &Value> = records
+        .iter()
+        .filter(|(k, _)| k == "pt.reveal")
+        .map(|(_, b)| (b["round"].as_u64().unwrap() as u32, b))
+        .collect();
+    // (person, round, company) → (cash flow, lots, cell, habit, insider)
+    type Key = (String, u32, usize);
+    let mut books: BTreeMap<Key, (f64, f64, Option<(usize, usize)>, &'static str, bool)> =
+        BTreeMap::new();
+    for t in &log.trades {
+        let e = books
+            .entry((t.person.clone(), t.round, t.company))
+            .or_insert((0.0, 0.0, None, t.habit.as_str(), false));
+        e.0 -= t.lots * t.price + t.lots.abs() * t.price * fee;
+        e.1 += t.lots;
+        if t.cell.is_some() {
+            e.2 = t.cell;
+        }
+        e.4 |= t.insider;
+    }
+    let mut out = BTreeMap::new();
+    let mut per_person: BTreeMap<String, (&'static str, f64)> = BTreeMap::new();
+    for ((person, round, company), (cash, lots, cell, habit, insider)) in books {
+        // The warm-up settles at fair value: its close is round 1's open.
+        let close = match reveal.get(&round) {
+            Some(r) => r["closes"][company].as_f64().unwrap_or(0.0),
+            None => records
+                .iter()
+                .find(|(k, b)| k == "pt.round" && b["round"] == 1)
+                .map_or(0.0, |(_, b)| b["opens"][company].as_f64().unwrap_or(0.0)),
+        };
+        let pnl = cash + lots * close;
+        if !insider {
+            per_person.entry(person.clone()).or_insert((habit, 0.0)).1 += pnl;
+            // What the company's news did against the cell acted on: the cell itself, another
+            // event the same way, none (a false trail), or the other way.
+            let kind = match cell {
+                Some((c, o)) => {
+                    let truth = reveal
+                        .get(&round)
+                        .and_then(|r| r["outcomes"][c].as_str())
+                        .and_then(outcome_index)
+                        .unwrap_or(0);
+                    if truth == o {
+                        "the true cell"
+                    } else if truth == 0 {
+                        "a false trail"
+                    } else if OUTCOME_LIST[truth].jump.signum() == OUTCOME_LIST[o].jump.signum() {
+                        "another event the same way"
+                    } else {
+                        "an event the other way"
+                    }
+                }
+                None if habit == Habit::Random.as_str() && round > 0 => "any company",
+                None => "",
+            };
+            if !kind.is_empty() {
+                book.on_cell.entry((habit, kind)).or_default().push(pnl);
+            }
+        }
+        out.insert((person, round, company), (pnl, cell, habit, insider));
+    }
+    for (_, (habit, profit)) in per_person {
+        book.match_profit.entry(habit).or_default().push(profit);
+    }
+    out
+}
+
+fn sweep(
+    preset: &str,
+    settings: &Settings,
+    seeds: &[u64],
+    crowd: usize,
+    field: Field,
+    pace: InsiderPace,
+    env: &Env,
+) {
+    let fee = settings["taker_fee_bps"].as_f64().unwrap_or(0.0) / 10_000.0;
+    let mut book = CrowdBook::default();
+    let mut both = 0u64;
     let mut stats: BTreeMap<String, ReaderStats> = BTreeMap::new();
     let mut names: BTreeMap<String, String> = BTreeMap::new();
     let mut by_style: BTreeMap<String, (u64, u64)> = BTreeMap::new();
@@ -742,7 +1183,7 @@ fn sweep(preset: &str, settings: &Settings, seeds: &[u64], crowd: usize, env: &E
     let mut ledger_ok = true;
     let rounds_per = settings.get("rounds").and_then(Value::as_u64).unwrap_or(0);
     for &seed in seeds {
-        let played = play(settings, seed, crowd, true, env);
+        let played = play(settings, seed, crowd, field, pace, env);
         for (id, name) in &played.seats {
             names.insert(id.clone(), name.clone());
         }
@@ -783,6 +1224,44 @@ fn sweep(preset: &str, settings: &Settings, seeds: &[u64], crowd: usize, env: &E
             e.0 += 1;
             e.1 += u64::from(slot["busted"].as_bool().unwrap());
         }
+        crowd_profit(&played, fee, &mut book);
+        let list = played.end.summary["insider_list"].as_array().unwrap();
+        let busted = list.iter().filter(|s| s["busted"] == true).count();
+        let away = list.len() - busted;
+        both += u64::from(busted > 0 && away > 0);
+        let winner = played
+            .end
+            .rows
+            .iter()
+            .find(|r| r.rank == Some(1))
+            .map_or("?".to_string(), |r| names[&r.seat_id].clone());
+        let records = public_records(&played);
+        for (_, r) in records.iter().filter(|(k, _)| k == "pt.reveal") {
+            for i in r["insiders"].as_array().unwrap() {
+                let slot = list.iter().find(|s| {
+                    s["round"] == r["round"]
+                        && s["trader"].as_str()
+                            == Some(&code_text(i["trader"].as_u64().unwrap_or(0) as u32))
+                });
+                let Some(slot) = slot else { continue };
+                let person_style = played.crowd.as_ref().and_then(|log| {
+                    log.styles
+                        .get(&(
+                            slot["round"].as_u64().unwrap(),
+                            slot["trader"].as_str().unwrap().to_string(),
+                        ))
+                        .map(|&o| if o { "obvious" } else { "careful" })
+                });
+                let style = slot["style"].as_str().or(person_style).unwrap_or("auto");
+                let key = format!("{} {style}", slot["kind"].as_str().unwrap());
+                let profit = i["profit"].as_f64().unwrap_or(0.0);
+                let kept = profit - i["forfeit"].as_f64().unwrap_or(0.0);
+                let e = book.insiders.entry(key).or_default();
+                e.0.push(profit);
+                e.1.push(kept);
+            }
+        }
+        eprintln!("seed {seed}: {busted} busted, {away} away, winner {winner}");
         // Followers move prices: a company's premium over its fair value in the window after a
         // line is crossed against the window before, in the event's direction. Fair value
         // moves on its own; the premium is what trading adds.
@@ -880,6 +1359,30 @@ fn sweep(preset: &str, settings: &Settings, seeds: &[u64], crowd: usize, env: &E
         follow_moves.len()
     );
     println!("Winners: {winners:?}");
+    println!(
+        "Matches with a bust and an insider who got away: {both} of {}.",
+        seeds.len()
+    );
+    if crowd > 0 {
+        let line = |label: &str, xs: &[f64]| {
+            let (m, sd) = mean_sd(xs);
+            println!("- {label}: {m:+.1} (sd {sd:.1}, n {})", xs.len());
+        };
+        println!("Crowd profit over a match, pot shares left out:");
+        for (habit, xs) in &book.match_profit {
+            line(habit, xs);
+        }
+        println!("Profit per company and round on the cell acted on:");
+        for ((habit, kind), xs) in &book.on_cell {
+            line(&format!("{habit} on {kind}"), xs);
+        }
+        println!("Insiders' round profit, then what they kept:");
+        for (style, (profit, kept)) in &book.insiders {
+            let (p, _) = mean_sd(profit);
+            let (k, _) = mean_sd(kept);
+            println!("- {style}: {p:+.1} made, {k:+.1} kept (n {})", profit.len());
+        }
+    }
     println!("Slowest reader call: {slowest} µs. Ledger held: {ledger_ok}.");
     if crowd > 0 {
         println!("Crowd: {crowd_chosen} choices made; refusals {crowd_refused:?}");

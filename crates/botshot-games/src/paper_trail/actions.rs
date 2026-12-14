@@ -185,7 +185,7 @@ impl Stage {
                 )
             });
         }
-        self.send(ctx, i, company, side, size, true)
+        self.send(ctx, i, company, side, size)
     }
 
     fn close(&mut self, ctx: &mut StageCtx, i: usize, value: &Value) -> Result<Value, Refusal> {
@@ -204,7 +204,7 @@ impl Stage {
             ));
         }
         let side = if held > 0 { Side::Sell } else { Side::Buy };
-        self.send(ctx, i, company, side, held.unsigned_abs() as f64, false)
+        self.send(ctx, i, company, side, held.unsigned_abs() as f64)
     }
 
     /// One spectator order, 1 % through the touch.
@@ -215,7 +215,6 @@ impl Stage {
         company: usize,
         side: Side,
         size: f64,
-        trade: bool,
     ) -> Result<Value, Refusal> {
         let now = ctx.clock_ms();
         let no_liquidity = || Refusal {
@@ -226,9 +225,6 @@ impl Stage {
             return Err(no_liquidity());
         };
         self.tap(i, now)?;
-        if trade {
-            self.traders[i].traded_this_round = true;
-        }
         let report = match self.submit(i, company, side, size, price, now.max(self.now)) {
             Ok(report) => report,
             Err(Reject::InsufficientCash | Reject::InsufficientMargin) => {
@@ -251,6 +247,8 @@ impl Stage {
         if report.filled <= 0.0 {
             return Err(no_liquidity());
         }
+        // In line for the pot: an order of its own filled this round, as the tape shows.
+        self.traders[i].traded_this_round = true;
         self.dirty = true;
         let account = self.traders[i].account;
         Ok(json!({
@@ -273,11 +271,21 @@ impl Stage {
         else {
             return Err(refusal("not_insider", "You are not an insider this round"));
         };
-        if self.round.slots[s].choice.is_some() {
-            return Err(refusal("already_chosen", "Your choice is made"));
-        }
-        if ctx.clock_ms() >= self.phase.start_ms + self.rules.choose_ms {
-            return Err(refusal("choose_closed", "The time to choose has passed"));
+        // Late is late, whether or not the choice made for it has landed yet.
+        match &self.round.slots[s].choice {
+            Some(choice) if choice.by == By::Person => {
+                return Err(refusal("already_chosen", "Your choice is made"));
+            }
+            Some(_) => {
+                return Err(refusal(
+                    "choose_closed",
+                    "The time to choose has passed: the choice was made for you",
+                ));
+            }
+            None if ctx.clock_ms() >= self.phase.start_ms + self.rules.choose_ms => {
+                return Err(refusal("choose_closed", "The time to choose has passed"));
+            }
+            None => {}
         }
         let company = Self::company_of(value)?;
         if !self.round.slots[s].shortlist.contains(&company) {

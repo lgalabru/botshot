@@ -21,10 +21,10 @@
       ],
       "temperature": 1.0,
       "prior_mix": 0.0,
-      "train_gain_nats": 0.042771,
+      "train_gain_nats": 0.058849,
       "file": "flow_reader.onnx",
       "bytes": 3602,
-      "sha256": "2cf3f7c6460279b5685a47692fa80d399ee37c853959ad0aef14825bbf36f26b"
+      "sha256": "75ed9d6a6bdcb6d90298aee28b31cf8518c357801464ce8128b4f97fb618d0dd"
     },
     "whale_watcher": {
       "features": [
@@ -43,10 +43,10 @@
       ],
       "temperature": 1.0,
       "prior_mix": 0.0,
-      "train_gain_nats": 0.097834,
+      "train_gain_nats": 0.14825,
       "file": "whale_watcher.onnx",
       "bytes": 5247,
-      "sha256": "254fefdf36e0afa8cd937cd011d146c800b417f69fb035a492a5ee1de0aeb7f6"
+      "sha256": "b5521e5d50497fbe004f3d5c1ba19b47128c95208f2952a2d984659c2886f993"
     },
     "hothead": {
       "features": [
@@ -63,12 +63,12 @@
         "top_sq",
         "bottom_sq"
       ],
-      "temperature": 0.5,
+      "temperature": 0.7,
       "prior_mix": 0.0,
-      "train_gain_nats": 0.043431,
+      "train_gain_nats": 0.13912,
       "file": "hothead.onnx",
       "bytes": 5707,
-      "sha256": "ff9757ad68c1856c53305c4b31003c9d190f64eafad1263b66b192544a5ee4c4"
+      "sha256": "be6fd212b03f07f62d15b1a12dc51e8345f5f43f1eebfdf534bc43d1b85a5f9c"
     },
     "skeptic": {
       "features": [
@@ -82,10 +82,10 @@
       ],
       "temperature": 2.0,
       "prior_mix": 0.5,
-      "train_gain_nats": 0.01739,
+      "train_gain_nats": 0.024108,
       "file": "skeptic.onnx",
       "bytes": 4196,
-      "sha256": "fde62351155324bfae712287fdc27ea3aafd375344dd5b48e9cc4107a9eca28d"
+      "sha256": "821cda795b001acd0f93562a78736fe3d83f98664e2585af56dc6c2c78009233"
     }
   }
 }
