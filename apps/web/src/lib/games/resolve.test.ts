@@ -33,7 +33,9 @@ describe('the slate', () => {
 	test('knows which games are arena games', () => {
 		expect(isArenaGame('fine_print')).toBe(true);
 		expect(isArenaGame('stop_hunt')).toBe(true);
-		expect(SLATE.filter((g) => g.engine === 'arena').length).toBe(1);
+		expect(GAMES.filter((g) => g.engine === 'arena').length).toBe(2);
+		expect(SLATE.filter((g) => g.engine === 'arena').length).toBe(0);
+		expect(isArenaGame('stop_hunt_full')).toBe(false);
 		expect(isArenaGame('sandbox')).toBe(false);
 	});
 	test('a retired version leaves the slate but keeps its name, so its matches still read', () => {
@@ -41,6 +43,9 @@ describe('the slate', () => {
 		expect(SLATE.find((g) => g.number === 7)?.id).toBe('fine_print_shared');
 		expect(nameOf('fine_print')).toBe('Fine Print');
 		expect(gameMeta('fine_print')?.retired).toBe(true);
+		expect(SLATE.map((g) => g.id)).toContain('stop_hunt_full');
+		expect(SLATE.map((g) => g.id)).not.toContain('stop_hunt');
+		expect(nameOf('stop_hunt')).toBe('Stop Hunt (first stage)');
 	});
 	test('names unknown ids as themselves', () => {
 		expect(nameOf('table_stakes')).toBe('Table Stakes');

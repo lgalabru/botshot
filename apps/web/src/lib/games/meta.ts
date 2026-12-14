@@ -40,11 +40,23 @@ export const GAMES: readonly GameMeta[] = [
 	{
 		id: 'stop_hunt',
 		number: 2,
-		name: 'Stop Hunt',
-		tagline: 'A 1v1 bracket where each team brings a trader and a hunter.',
+		name: 'Stop Hunt (first stage)',
+		tagline: 'A 1v1 bracket of Trader models against a volatile scripted market.',
 		brings: 'Teams bring a Trader model',
 		family: 'trained',
 		engine: 'arena',
+		accent: '#e5484d',
+		glyph: '<circle cx="12" cy="12" r="7.5"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/>',
+		retired: true
+	},
+	{
+		id: 'stop_hunt_full',
+		number: 2,
+		name: 'Stop Hunt',
+		tagline: 'A 1v1 bracket where each team brings a trader and a hunter.',
+		brings: 'Teams bring a Trader model and a Hunter model',
+		family: 'trained',
+		engine: 'module',
 		accent: '#e5484d',
 		glyph: '<circle cx="12" cy="12" r="7.5"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/>'
 	},

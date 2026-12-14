@@ -30,6 +30,7 @@ export type GameId =
 	| 'earnings_call'
 	| 'table_stakes'
 	| 'last_call'
+	| 'stop_hunt_full'
 	| 'sandbox';
 
 /** Every game id, in Games.md order, then `sandbox`. */
@@ -47,6 +48,7 @@ export const GAME_IDS: readonly GameId[] = [
 	'earnings_call',
 	'table_stakes',
 	'last_call',
+	'stop_hunt_full',
 	'sandbox'
 ];
 
