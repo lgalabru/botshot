@@ -56,6 +56,16 @@ impl Rng {
         ((u128::from(self.next_u64()) * u128::from(n)) >> 64) as u64
     }
 
+    /// Approximately standard normal: the sum of twelve uniforms, less six, as the exchange
+    /// draws it. No logarithm or cosine, whose last bit can differ between maths libraries.
+    pub fn normal(&mut self) -> f64 {
+        let mut sum = 0.0;
+        for _ in 0..12 {
+            sum += self.uniform();
+        }
+        sum - 6.0
+    }
+
     /// True with probability `p`.
     pub fn chance(&mut self, p: f64) -> bool {
         self.uniform() < p

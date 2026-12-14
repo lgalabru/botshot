@@ -267,7 +267,7 @@
 		ctx.save();
 		ctx.font = `${Math.round(10 * dpr)}px system-ui, sans-serif`;
 		ctx.textBaseline = 'top';
-		// Labels that would overlap drop to a second or third row.
+		// Labels that would overlap drop to a second or third row; past that they are left off.
 		const rowEnds = [-Infinity, -Infinity, -Infinity];
 		const sorted = [...markers].sort((a, b) => a.x - b.x);
 		for (const m of sorted) {
@@ -279,6 +279,18 @@
 			ctx.lineWidth = (m.strong ? 1.6 : 1) * dpr;
 			ctx.setLineDash(m.strong ? [] : [4 * dpr, 4 * dpr]);
 			ctx.beginPath();
+			const w = m.label ? ctx.measureText(m.label).width + 8 * dpr : 0;
+			const lx = Math.min(Math.max(left, x - w / 2), left + width - w);
+			// A label with no room in any row would cover another: the flag keeps its line alone.
+			const row = m.label ? rowEnds.findIndex((end) => lx >= end + 2 * dpr) : -1;
+			if (m.label && row === -1) {
+				ctx.moveTo(x, top);
+				ctx.lineTo(x, top + height);
+				ctx.stroke();
+				ctx.setLineDash([]);
+				ctx.globalAlpha = 1;
+				continue;
+			}
 			if (!m.label) {
 				ctx.globalAlpha = 0.35;
 				ctx.lineWidth = dpr;
@@ -291,10 +303,6 @@
 				ctx.globalAlpha = 1;
 				continue;
 			}
-			const w = ctx.measureText(m.label).width + 8 * dpr;
-			const lx = Math.min(Math.max(left, x - w / 2), left + width - w);
-			let row = rowEnds.findIndex((end) => lx >= end + 2 * dpr);
-			if (row === -1) row = rowEnds.indexOf(Math.min(...rowEnds));
 			rowEnds[row] = lx + w;
 			const ly = top + row * 15 * dpr;
 			ctx.moveTo(x, ly + 14 * dpr);

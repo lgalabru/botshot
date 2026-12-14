@@ -14,6 +14,7 @@ pub mod last_call;
 #[cfg(feature = "sandbox")]
 pub mod sandbox;
 pub mod table_stakes;
+pub mod the_desk;
 pub mod the_pit;
 pub mod the_squeeze;
 
@@ -28,6 +29,7 @@ pub fn games() -> Vec<Arc<dyn Game>> {
     games.push(Arc::new(last_call::LastCall::default()));
     games.push(Arc::new(table_stakes::TableStakes));
     games.push(Arc::new(the_pit::ThePit));
+    games.push(Arc::new(the_desk::TheDesk));
     games.push(Arc::new(the_squeeze::TheSqueeze));
     #[cfg(feature = "sandbox")]
     games.push(Arc::new(sandbox::CoinToss));
