@@ -129,11 +129,15 @@ export async function runScenario(scenario: Scenario, opts: RunOptions, flags: R
 		const shotNames = new Set<string>();
 		const handleMoment = (event: MomentEvent) => {
 			if (!recorder?.active || !ctx) return;
-			const name = scenario.moment?.(event, ctx);
-			if (!name || shotNames.has(name) || shotNames.size >= 24) return;
-			shotNames.add(name);
-			// Give the page a moment to draw what just arrived.
-			setTimeout(() => recorder?.shot(name), 700);
+			const named = scenario.moment?.(event, ctx);
+			// One message can carry two moments (an opening and the end); each gets its own still.
+			const names = named == null ? [] : Array.isArray(named) ? named : [named];
+			for (const name of names) {
+				if (shotNames.has(name) || shotNames.size >= 24) continue;
+				shotNames.add(name);
+				// Give the page a moment to draw what just arrived.
+				setTimeout(() => recorder?.shot(name), 700);
+			}
 		};
 		publicFeed.options.onMessage = (msg) => {
 			if (ctx && msg.type !== 'snapshot' && msg.type !== 'match') handleMoment({ kind: 'feed', msg: msg as { type: string } });

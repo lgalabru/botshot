@@ -897,8 +897,9 @@ export const scenario: Scenario = {
 		const msg = event.msg as { type: string; events?: { kind: string; data?: Record<string, any> }[] };
 		if (msg.type !== 'doc') return null;
 		const has = (kind: string) => msg.events?.find((e) => e.kind === kind);
+		// The commitment opens in the same document that ends the stage.
+		if (has('ingredient_opened')) return has('stage_ended') ? ['ingredient-opened', 'winner'] : 'ingredient-opened';
 		if (has('stage_ended')) return 'winner';
-		if (has('ingredient_opened')) return 'ingredient-opened';
 		if (has('pit_ended')) return 'pit-return';
 		if (has('pit_called')) return 'pit-stop';
 		if (has('buzzer')) return 'the-lock';

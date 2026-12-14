@@ -129,7 +129,7 @@ export interface Scenario {
 	crowd?: CrowdBehaviour;
 	puppets?(ctx: Ctx): Puppet[];
 	/** A name for a still, or null. Each name is shot once. */
-	moment?(event: MomentEvent, ctx: Ctx): string | null;
+	moment?(event: MomentEvent, ctx: Ctx): string | string[] | null;
 	/** How long one stage may take before the run gives up. */
 	stageTimeoutMs(settings: Settings): number;
 	/** When to take the poster after the middle stage starts. */
