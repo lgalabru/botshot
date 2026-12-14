@@ -66,7 +66,17 @@ pub(crate) fn check(
         return Checked::failed("not_a_model", error, started);
     }
     let deadline = Duration::from_micros(deadline_ms * 1000 / 5);
-    let measured = match loader.qualify(bytes, deadline) {
+    // A call that misses the bound once may be the host's fault: on a busy machine a thread is
+    // set aside for a few milliseconds now and then, and a model answering in microseconds
+    // failed the check with another seat's identical file passing beside it. So the check runs
+    // twice before calling a model slow; one that is slow misses on both runs.
+    let measured = match loader.qualify(bytes, deadline).or_else(|error| {
+        if error.contains("no answer within") {
+            loader.qualify(bytes, deadline)
+        } else {
+            Err(error)
+        }
+    }) {
         Ok(measured) => measured,
         Err(error) if error.contains("no answer within") => {
             return Checked::failed(

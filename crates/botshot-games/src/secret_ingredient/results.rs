@@ -149,6 +149,7 @@ pub(super) fn end(stage: &Stage, ranking: &[usize]) -> StageEnd {
                 "faults": s.faults.json(),
                 "profit_at_twist": stage.profit_at_twist(seat).map(credits),
                 "slowest_call_us": s.slowest_call_us,
+                "slowest_call_step": s.slowest_call_step,
             }),
         });
     }
@@ -177,7 +178,7 @@ pub(super) fn end(stage: &Stage, ranking: &[usize]) -> StageEnd {
         "val_vs_profit": spearman(&vals, &profits),
         "pits": {"called": pits_called, "paid_off": paid_off},
         "crowd": {"backers": stage.crowd.backers.len(), "staked": stage.crowd.staked,
-                  "paid_out": stage.crowd.paid_out},
+                  "paid_out": stage.crowd.paid_out, "refunded": stage.crowd.refunded},
         "winner": stage.winner.map(|w| stage.seats[w].id.clone()),
         "ledger_ok": stage.ledger_ok,
     });

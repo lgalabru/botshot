@@ -220,6 +220,8 @@ pub(super) struct SeatState {
     pub fees: f64,
     pub volume: i64,
     pub slowest_call_us: u64,
+    /// The service step of the slowest call, for the commentary on what made it slow.
+    pub slowest_call_step: u64,
     /// Profit after each service step, in units.
     pub profits: Vec<i128>,
     /// `si.actions` bodies of the models that have stopped running.
@@ -282,6 +284,8 @@ pub(super) struct Stage {
     pub winner: Option<usize>,
     pub leader: Option<usize>,
     pub sync: bool,
+    /// The show clock at service's step 0, which steps are counted from.
+    pub service_ms: u64,
     pub loader: Option<Arc<dyn botshot_kit::Loader>>,
 }
 
@@ -311,7 +315,13 @@ pub(crate) fn run(ctx: &mut StageCtx) -> StageEnd {
         stage.house_boundary(ctx, k);
         k += 1;
     }
-    let buzzer = ctx.clock_ms();
+    // With `house_sync` the buzzer is the last tasting's time, not when the stage got to it, so
+    // that every time after it (a stop upload's arrival) repeats with the seed.
+    let buzzer = if stage.sync && !stage.end_training {
+        r.tasting_at(k).max(r.reveal_ms)
+    } else {
+        ctx.clock_ms()
+    };
     stage.set_phase(ctx, Phase::Buzzer, Some(buzzer + r.lock_ms));
     if stage.settle_checks(ctx, buzzer + r.lock_ms / 2) == Flow::Stop {
         return stage.cancel(ctx);
@@ -319,6 +329,7 @@ pub(crate) fn run(ctx: &mut StageCtx) -> StageEnd {
     stage.lock(ctx);
     stage.warm_up(ctx);
     let service = buzzer + r.lock_ms;
+    stage.service_ms = service;
     if stage.wait(ctx, service) == Flow::Stop {
         return stage.cancel(ctx);
     }
@@ -395,6 +406,7 @@ impl Stage {
                 fees: 0.0,
                 volume: 0,
                 slowest_call_us: 0,
+                slowest_call_step: 0,
                 profits: Vec::new(),
                 actions: Vec::new(),
                 cooked: BTreeMap::new(),
@@ -405,6 +417,7 @@ impl Stage {
         let dataset = Arc::new(pantry.dataset.clone());
         Self {
             sync: rules.house_sync,
+            service_ms: 0,
             tastings: rules.tastings,
             crowd: Crowd::new(rules.crowd_start),
             scorer: Scorer::new(ctx.loader()),
@@ -1083,8 +1096,12 @@ impl Stage {
     /// Submits each house seat's newest checkpoint made for a boundary up to `upto` (the last
     /// boundary passed when `None`). Returns whether one was submitted.
     fn submit_ready(&mut self, ctx: &mut StageCtx, upto: Option<u32>) -> bool {
+        // With `house_sync` a checkpoint arrives at its boundary's time, whatever the tick.
+        let now = match upto {
+            Some(k) if self.sync => ctx.clock_ms().min(self.rules.tasting_at(k)),
+            _ => ctx.clock_ms(),
+        };
         let upto = upto.unwrap_or(self.opened);
-        let now = ctx.clock_ms();
         let mut any = false;
         for seat in 0..self.seats.len() {
             if self.seats[seat].house.is_none() || !self.seats[seat].live() {

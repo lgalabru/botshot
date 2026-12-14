@@ -46,6 +46,8 @@ export interface Ctx {
 	llm: Llm | null;
 	log: Log;
 	matchId: string;
+	/** The run's folder, for files a scenario keeps beside the record (or works in and removes). */
+	dir: string;
 	/** The match settings the scenario asked for. */
 	settings: Settings;
 	joinCode: string | null;

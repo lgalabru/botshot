@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 
 /// The pool's account in the crowd ledger.
 pub(crate) const POOL: &str = "pool";
-/// Where integer remainders, and the whole pool when nobody backed the winner, go.
+/// Where integer remainders go.
 pub(crate) const HOUSE: &str = "crowd_house";
 
 #[derive(Debug, Clone, PartialEq)]
@@ -26,6 +26,8 @@ pub(crate) struct Payout {
     /// Per spectator, what they were paid.
     pub paid: BTreeMap<String, i64>,
     pub remainder: i64,
+    /// Per spectator, what was handed back because nobody backed the winner.
+    pub refunded: BTreeMap<String, i64>,
     /// Backings on the winner.
     pub winners: usize,
 }
@@ -47,6 +49,8 @@ pub(crate) struct Crowd {
     pub backers: BTreeSet<String>,
     pub staked: i64,
     pub paid_out: i64,
+    /// Handed back at the end because nobody backed the winner.
+    pub refunded: i64,
 }
 
 impl Crowd {
@@ -76,6 +80,16 @@ impl Crowd {
 
     pub fn pool(&self) -> i64 {
         self.ledger.balance(POOL)
+    }
+
+    /// What a chip on each backed seat would return if the pool were settled now: the pool over
+    /// the stakes on the seat, to two decimals.
+    pub fn odds(&self) -> BTreeMap<String, f64> {
+        let pool = self.pool() as f64;
+        self.stakes()
+            .into_iter()
+            .map(|(seat, stake)| (seat, (pool / stake as f64 * 100.0).round() / 100.0))
+            .collect()
     }
 
     /// Stakes per seat.
@@ -132,10 +146,29 @@ impl Crowd {
         refunds
     }
 
-    /// The end: stakes on `winner` share the pool pro rata, by integer division; the remainder,
-    /// or the whole pool when nobody backed the winner, goes to the crowd house.
+    /// The end: stakes on `winner` share the pool pro rata, by integer division, the remainder
+    /// to the crowd house. When nobody backed the winner every stake goes back: the house never
+    /// takes a pool it did not earn, and the odds on screen stay true for every backer.
     pub fn settle(&mut self, winner: Option<&str>) -> Payout {
         let pool = self.pool();
+        if !self
+            .backings
+            .iter()
+            .any(|b| Some(b.seat_id.as_str()) == winner)
+        {
+            // What was staked stays staked in the summary; what came back is `refunded`.
+            let staked = self.staked;
+            let refunded = self.void();
+            self.staked = staked;
+            self.refunded += refunded.values().sum::<i64>();
+            return Payout {
+                pool,
+                paid: BTreeMap::new(),
+                remainder: 0,
+                refunded,
+                winners: 0,
+            };
+        }
         let backings = std::mem::take(&mut self.backings);
         let winning: Vec<&Backing> = backings
             .iter()
@@ -168,6 +201,7 @@ impl Crowd {
             pool,
             paid,
             remainder: left,
+            refunded: BTreeMap::new(),
             winners: winning.len(),
         }
     }

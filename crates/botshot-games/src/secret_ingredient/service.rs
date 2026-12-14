@@ -127,13 +127,18 @@ impl Stage {
             equity: self.equity(seat) as f64 / (self.rules.start_equity as f64 * UNITS as f64),
         };
         let observation = observe(&self.rows, self.rows.len() - 1, view);
+        let step = self.step;
         let s = &mut self.seats[seat];
         let Some(running) = s.running.as_mut() else {
             return;
         };
         let started = Instant::now();
         let result = running.policy.call(&observation);
-        s.slowest_call_us = s.slowest_call_us.max(started.elapsed().as_micros() as u64);
+        let took = started.elapsed().as_micros() as u64;
+        if took > s.slowest_call_us {
+            s.slowest_call_us = took;
+            s.slowest_call_step = step;
+        }
         let error = match result {
             Ok(action) if action.len() == 2 && action.iter().all(|v| v.is_finite()) => {
                 for v in &action {
@@ -452,7 +457,11 @@ impl Stage {
                 if let Some(p) = self.seats[seat].pit.as_mut() {
                     p.house_due = None;
                 }
-                let now = ctx.clock_ms();
+                let now = if self.sync {
+                    self.service_ms + step * self.rules.step_ms
+                } else {
+                    ctx.clock_ms()
+                };
                 self.accept_upload(
                     ctx,
                     seat,
@@ -633,7 +642,7 @@ impl Stage {
             "si.crowd",
             json!({"kind": "payout", "winner": winner_id, "pool": payout.pool,
                    "paid": payout.paid, "remainder": payout.remainder,
-                   "winners": payout.winners}),
+                   "refunded": payout.refunded, "winners": payout.winners}),
             Visibility::Public,
         );
         if payout.pool > 0 {
@@ -645,11 +654,22 @@ impl Stage {
                     payout.paid.len(),
                     self.seats[w].name
                 ),
-                _ => "Nobody backed the winner: the pool goes to the house.".into(),
+                Some(w) => format!(
+                    "Nobody backed {}: {} chips go back to {} backers.",
+                    self.seats[w].name,
+                    super::stage::thousands_int(payout.pool),
+                    payout.refunded.len()
+                ),
+                None => format!(
+                    "Nobody is left to win: {} chips go back.",
+                    super::stage::thousands_int(payout.pool)
+                ),
             };
+            let refunded: i64 = payout.refunded.values().sum();
             ctx.doc()
                 .event(DocEventDraft::new("backing_paid", text).data(json!({
                     "pool": payout.pool, "winners": payout.paid.len(), "paid": paid,
+                    "refunded": refunded,
                 })));
         }
         let spectators: Vec<(String, String)> = ctx

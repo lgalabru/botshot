@@ -315,7 +315,7 @@ fn an_entry_may_be_empty_and_a_file_is_checked_before_the_match() {
 }
 
 #[test]
-fn the_crowd_pays_the_winner_pro_rata_and_the_rest_to_the_house() {
+fn the_crowd_pays_the_winner_pro_rata_and_refunds_a_pool_nobody_won() {
     let mut crowd = Crowd::new(100);
     for c in ["a", "b", "c"] {
         crowd.fund(c);
@@ -332,13 +332,23 @@ fn the_crowd_pays_the_winner_pro_rata_and_the_rest_to_the_house() {
     assert_eq!((payout.remainder, payout.winners), (1, 2));
     assert_eq!(crowd.ledger.balance(HOUSE), 1);
     assert_eq!(crowd.check()["ok"], true);
-    // Nobody backed the winner: the whole pool to the house.
+    assert_eq!(crowd.check()["ok"], true);
+    // Nobody backed the winner: every stake goes back and the house takes nothing.
     let mut crowd = Crowd::new(100);
     crowd.fund("a");
+    crowd.fund("b");
     crowd.back("a", "s1", 40).unwrap();
+    crowd.back("b", "s3", 15).unwrap();
+    assert_eq!(crowd.odds().get("s1"), Some(&1.38));
     let payout = crowd.settle(Some("s2"));
-    assert_eq!((payout.paid.len(), payout.remainder), (0, 40));
-    assert_eq!(crowd.balance("a"), 60);
+    assert_eq!(
+        (payout.paid.len(), payout.remainder, payout.pool),
+        (0, 0, 55)
+    );
+    assert_eq!(payout.refunded.get("a"), Some(&40));
+    assert_eq!((crowd.balance("a"), crowd.balance("b")), (100, 100));
+    assert_eq!(crowd.ledger.balance(HOUSE), 0);
+    assert_eq!((crowd.staked, crowd.refunded), (55, 55));
     assert_eq!(crowd.check()["ok"], true);
     // A disqualified seat's backers are refunded; a cancel refunds everyone.
     let mut crowd = Crowd::new(100);
@@ -892,7 +902,14 @@ fn the_crowd_backs_seats_until_the_buzzer_and_is_paid_at_the_end() {
             (ann["balance"].as_i64(), bo["balance"].as_i64()),
             (Some(150), Some(250))
         ),
-        _ => assert_eq!(payout["remainder"], 80),
+        _ => {
+            assert_eq!(payout["remainder"], 0);
+            assert_eq!(payout["refunded"]["c1"], 50);
+            assert_eq!(
+                (ann["balance"].as_i64(), bo["balance"].as_i64()),
+                (Some(200), Some(200))
+            );
+        }
     }
     let admin = s.view(&Viewer::Admin).admin;
     assert_eq!(admin["crowd_ledger"]["ok"], true);
@@ -1213,6 +1230,105 @@ fn a_time_compressed_demo_plays_to_the_end() {
     assert!(end.summary["val_vs_profit"].is_number() || end.summary["val_vs_profit"].is_null());
 }
 
+/// The show preset as it stands, four seeds on the in-memory host with the house in step: a full training
+/// window of forty tastings, a service of 2,100 steps whose twist falls inside the pit window
+/// with room after it for a stop to pay, and one winner. Run with
+/// `cargo test --release -p botshot-games the_show_preset_plays -- --ignored --nocapture`.
+#[test]
+#[ignore = "a whole show, about a minute in release"]
+fn the_show_preset_plays_a_full_training_and_service() {
+    for seed in 1..=4 {
+        let run = with_houses(game("show", seed))
+            .setting("house_sync", json!(true))
+            .run();
+        let s = stage(&run);
+        let end = s.end.as_ref().unwrap();
+        assert_eq!(end.summary["ledger_ok"], true);
+        assert_eq!(
+            frames(s, "si.tasting").len(),
+            40,
+            "a tasting a minute for forty minutes"
+        );
+        let events = s.events(&Viewer::Public);
+        let leaders: Vec<&str> = events
+            .iter()
+            .filter(|e| e.kind == "tasting")
+            .map(|e| e.data["leader"].as_str().unwrap_or(""))
+            .collect();
+        let opened = events
+            .iter()
+            .find(|e| e.kind == "ingredient_opened")
+            .unwrap();
+        let twist = opened.data["twist"]["step"].as_u64().unwrap();
+        // The pit window is 20 % to 75 % of 2,100 steps: 420 to 1,574.
+        assert!((420..1575).contains(&twist), "twist at {twist}");
+        assert!(
+            1575 - twist >= 300,
+            "room after the twist for a stop: {twist}"
+        );
+        let checks = frames(s, "si.check");
+        assert!(checks.iter().all(|c| c["status"] == "passed"));
+        let winners = end.rows.iter().filter(|r| r.rank == Some(1)).count();
+        assert_eq!(winners, 1);
+        println!(
+            "show, seed {seed}: twist {} at {twist}; {} uploads; lead changes in training {}; sous-chef stops {}; winner {} {:+.0}",
+            opened.data["twist"]["kind"],
+            checks.len(),
+            leaders.windows(2).filter(|w| w[0] != w[1]).count(),
+            frames(s, "si.pit").len(),
+            end.rows[0].seat_id,
+            end.rows[0].score
+        );
+    }
+}
+
+/// The most seats the game allows, twelve house kitchens, in a `demo` on the in-memory host:
+/// the match plays through, and it prints the wall time, the slowest upload check and the
+/// slowest model call with its step. Run with
+/// `cargo test --release -p botshot-games twelve_seats -- --ignored --nocapture`.
+#[test]
+#[ignore = "a study: a twelve-seat demo, half a minute in release"]
+fn twelve_seats_play_a_demo() {
+    let mut m = game("demo", 12).setting("house_sync", json!(true));
+    for i in 0..12 {
+        let (name, id) = HOUSES[i % HOUSES.len()];
+        m = m.house(&format!("{name} {}", i + 1), id);
+    }
+    let started = std::time::Instant::now();
+    let run = m.run();
+    let wall = started.elapsed();
+    let s = stage(&run);
+    let end = s.end.as_ref().unwrap();
+    assert_eq!(end.rows.len(), 12);
+    assert_eq!(end.summary["ledger_ok"], true);
+    let checks = frames(s, "si.check");
+    let slowest_check = checks
+        .iter()
+        .filter_map(|c| c["ms"].as_u64())
+        .max()
+        .unwrap_or(0);
+    let slowest_qualify = checks
+        .iter()
+        .filter_map(|c| c["qualify"]["slowest_us"].as_u64())
+        .max()
+        .unwrap_or(0);
+    let slowest_call = end
+        .rows
+        .iter()
+        .max_by_key(|r| r.detail["slowest_call_us"].as_u64().unwrap_or(0))
+        .unwrap();
+    println!(
+        "twelve seats: {:.1} s of wall time; {} checks, the slowest {} ms (qualify call {} µs); slowest model call {} µs by {} at step {}",
+        wall.as_secs_f64(),
+        checks.len(),
+        slowest_check,
+        slowest_qualify,
+        slowest_call.detail["slowest_call_us"],
+        slowest_call.seat_id,
+        slowest_call.detail["slowest_call_step"],
+    );
+}
+
 // ---- Twenty whole matches -----------------------------------------------------------------------
 
 /// Spearman's rank correlation, ties averaged.
@@ -1254,10 +1370,12 @@ fn twenty_demo_matches() {
     let mut rhos = Vec::new();
     let (mut after_stops, mut after_paid, mut before_stops, mut before_cost) = (0, 0, 0, 0);
     let (mut idle_wins, mut dark_ok, mut dark_cases) = (0, 0, 0);
+    let (mut winner_up, mut lead_moved, mut old_last) = (0, 0, 0);
+    let mut spreads = Vec::new();
     println!(
-        "| seed | drawn | twist | val at the buzzer | profit at the twist | profit at the end | sous-chef stop | winner |"
+        "| seed | drawn | twist | val at the buzzer | profit at the twist | profit at the end | sous-chef stop | winner | lead changes in training |"
     );
-    println!("| --- | --- | --- | --- | --- | --- | --- | --- |");
+    println!("| --- | --- | --- | --- | --- | --- | --- | --- | --- |");
     for seed in 1..=20u64 {
         let run = with_houses(game("demo", seed))
             .seat("Empty kitchen", EntryDraft::text("nothing to serve"))
@@ -1343,6 +1461,32 @@ fn twenty_demo_matches() {
         };
         let winner = run.standings.iter().find(|st| st.rank == Some(1)).unwrap();
         let wrow = row(s, &winner.seat_id);
+        if wrow.score > 0.0 {
+            winner_up += 1;
+        }
+        let trading: Vec<f64> = final_profit[..5].to_vec();
+        spreads.push(
+            trading.iter().cloned().fold(f64::MIN, f64::max)
+                - trading.iter().cloned().fold(f64::MAX, f64::min),
+        );
+        // The board in training: who led after each tasting, and last year's recipe at the buzzer.
+        let leaders: Vec<String> = s
+            .events(&Viewer::Public)
+            .into_iter()
+            .filter(|e| e.kind == "tasting")
+            .map(|e| e.data["leader"].as_str().unwrap_or("").to_string())
+            .collect();
+        let changes = leaders.windows(2).filter(|w| w[0] != w[1]).count();
+        if changes > 0 {
+            lead_moved += 1;
+        }
+        let old = val("s4");
+        if ["s1", "s2", "s3", "s5"]
+            .iter()
+            .all(|id| matches!((val(id), old), (Some(v), Some(o)) if v > o))
+        {
+            old_last += 1;
+        }
         if wrow.detail["volume"].as_i64().unwrap_or(0) == 0 {
             idle_wins += 1;
         }
@@ -1378,12 +1522,13 @@ fn twenty_demo_matches() {
             .map(|id| val(id).map_or("—".into(), |v| format!("{v:+.0}")))
             .collect();
         println!(
-            "| {seed} | {} | {twist_kind}@{twist} | {} | {} | {} | {stop_text} | {} |",
+            "| {seed} | {} | {twist_kind}@{twist} | {} | {} | {} | {stop_text} | {} {:+.0} | {changes} |",
             kinds.join("+"),
             vals.join(" "),
             fmt(&at_twist),
             fmt(&final_profit),
             winner.seat_id,
+            wrow.score,
         );
         let _ = rho;
     }
@@ -1401,6 +1546,15 @@ fn twenty_demo_matches() {
     );
     println!(
         "winners that never traded: {idle_wins}; trading seats in profit ranked above the dark seat: {dark_ok} of {dark_cases}"
+    );
+    spreads.sort_by(f64::total_cmp);
+    println!(
+        "winners in profit: {winner_up} of 20; spread between the first and last kitchen: median {:.0}, least {:.0}",
+        spreads[spreads.len() / 2],
+        spreads[0]
+    );
+    println!(
+        "the lead changed hands in training in {lead_moved} of 20; last year's recipe below every trained seat at the buzzer in {old_last} of 20"
     );
     assert!(winners.len() > 1, "the winner varies");
     // Sitting out can win only a match every kitchen lost money in; the

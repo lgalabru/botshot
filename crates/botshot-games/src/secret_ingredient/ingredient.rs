@@ -63,6 +63,12 @@ const FADE_D: (f64, f64) = (0.45, 0.75);
 const STORM_M: (f64, f64) = (1.0, 2.0);
 const DECOY_RHO: f64 = 0.6;
 const TWIST_AT: (f64, f64) = (0.30, 0.55);
+/// After a `flip` the lead runs reversed at this share of its strength, and after a `move` the
+/// old feed keeps this share beside the new lead at full strength. At full reversal and a
+/// clean move a model that did not adapt lost its whole edge and more, and every kitchen lost
+/// money in a quarter of the demo matches.
+const FLIP_KEEP: f64 = 0.6;
+const MOVE_KEEP: f64 = 0.3;
 
 /// One structure of the draw, with its hidden parameters.
 #[derive(Debug, Clone, PartialEq)]
@@ -453,13 +459,17 @@ impl<'a> Path<'a> {
         if let (true, Some(twist)) = (self.twisted(), &self.ingredient.twist) {
             match twist.kind {
                 TwistKind::Flip => {
-                    if let Structure::Lead { sign, .. } = &mut out[0].1 {
+                    if let Structure::Lead { sign, a, .. } = &mut out[0].1 {
                         *sign = -*sign;
+                        *a *= FLIP_KEEP;
                     }
                 }
                 TwistKind::Move => {
                     if let Some(lead) = &twist.lead {
-                        out[0].1 = lead.clone();
+                        if let Structure::Lead { a, .. } = &mut out[0].1 {
+                            *a *= MOVE_KEEP;
+                        }
+                        out.push((usize::MAX, lead.clone()));
                     }
                 }
                 TwistKind::Vanish => {
@@ -611,7 +621,7 @@ mod tests {
         // E[r/σ · f(t−2)] = −a E[f²] = −0.2.
         let slope = mean_where(&ing, None, |p, _| Some(p.history[1][2]));
         assert!((slope + 0.2).abs() < 0.03, "{slope}");
-        // A flip from step 1 reverses it.
+        // A flip from step 1 reverses it, at FLIP_KEEP of its strength.
         let mut flipped = ing.clone();
         flipped.twist = Some(Twist {
             kind: TwistKind::Flip,
@@ -620,7 +630,7 @@ mod tests {
             stops: None,
         });
         let slope = mean_where(&flipped, Some(1), |p, _| Some(p.history[1][2]));
-        assert!((slope - 0.2).abs() < 0.03, "{slope}");
+        assert!((slope - 0.2 * FLIP_KEEP).abs() < 0.03, "{slope}");
     }
 
     #[test]
@@ -715,7 +725,11 @@ mod tests {
         });
         let old = mean_where(&ing, Some(1), |p, _| Some(p.history[0][0]));
         let new = mean_where(&ing, Some(1), |p, _| Some(p.history[0][5]));
-        assert!(old.abs() < 0.03 && (new - 0.2).abs() < 0.03, "{old} {new}");
+        // The old feed keeps MOVE_KEEP of the lead; the new one pays in full.
+        assert!(
+            (old - 0.2 * MOVE_KEEP).abs() < 0.03 && (new - 0.2).abs() < 0.03,
+            "{old} {new}"
+        );
 
         let pair = Structure::Pair {
             feed: 1,

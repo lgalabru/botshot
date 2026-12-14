@@ -173,6 +173,7 @@ export async function runScenario(scenario: Scenario, opts: RunOptions, flags: R
 			llm: llm.configured ? llm : null,
 			log,
 			matchId,
+			dir,
 			settings,
 			joinCode: opened.join_code,
 			seats: [],

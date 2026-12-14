@@ -158,6 +158,11 @@ fn solve(mut a: Vec<f64>, b: &[f64], d: usize, lambda: f64) -> Option<Vec<f64>> 
 /// A weighted ridge readout on features `h` (one row each), intercept unpenalised:
 /// `(coefficients, intercept)`. λ = 10⁻³ × rows.
 pub fn ridge(h: &[Vec<f64>], y: &[f64], w: &[f64]) -> (Vec<f64>, f64) {
+    ridge_with(h, y, w, 1e-3)
+}
+
+/// [`ridge`] with λ = `per_row` × rows.
+pub fn ridge_with(h: &[Vec<f64>], y: &[f64], w: &[f64], per_row: f64) -> (Vec<f64>, f64) {
     let d = h.first().map_or(0, Vec::len);
     let total: f64 = w.iter().sum::<f64>().max(1e-12);
     let mut hm = vec![0.0; d];
@@ -194,7 +199,7 @@ pub fn ridge(h: &[Vec<f64>], y: &[f64], w: &[f64]) -> (Vec<f64>, f64) {
             a[j * d + i] = a[i * d + j];
         }
     }
-    let lambda = 1e-3 * h.len() as f64;
+    let lambda = per_row * h.len() as f64;
     let beta = solve(a, &b, d, lambda).unwrap_or_else(|| vec![0.0; d]);
     let intercept = ym - beta.iter().zip(&hm).map(|(b, m)| b * m).sum::<f64>();
     (beta, intercept)
@@ -323,10 +328,18 @@ fn hidden(scaler: &Scaler, units: &[Unit], beta: &[f64], intercept: f64) -> Vec<
     ]
 }
 
+/// The straight units [`adapt`] corrects: the first ten of the linear block, one a feed.
+pub const ADAPT_UNITS: usize = 10;
+/// [`adapt`]'s ridge, λ = 120 however long the tape: a few hundred rows of tape are noisy, and
+/// a light correction (λ = 10⁻³ × rows) fitted them so closely that a retrain lost money as
+/// often as it won; a λ growing with the tape held a long show tape's correction down to a
+/// seventh of what the twist took.
+pub const ADAPT_LAMBDA: f64 = 120.0;
+
 /// The forager's network refitted to a tape: its units and readout are kept, and a correction
-/// on the linear block (the units that each read one input) is fitted by ridge to what the
-/// network gets wrong on `tape`. What the network knew of the other structures stays; what
-/// changed in a straight line is relearned from the recent rows.
+/// on its straight feed units is fitted by ridge to what the network gets wrong on `tape`.
+/// What the network knew of the other structures stays; what changed in a straight line on a
+/// feed (the twist) is relearned from the recent rows.
 pub fn adapt(data: &Table, tape: &Table, width: usize, seed: u64) -> Vec<Dense> {
     let mut rng = Rng::new(seed, "rff");
     let mut units = linear_units(width);
@@ -343,7 +356,7 @@ pub fn adapt(data: &Table, tape: &Table, width: usize, seed: u64) -> Vec<Dense> 
     };
     let h: Vec<Vec<f64>> = data.x.iter().map(features).collect();
     let (beta, intercept) = ridge(&h, &data.y, &data.w);
-    let linear = linear_units(width).len();
+    let linear = ADAPT_UNITS.min(linear_units(width).len());
     let mut lin_h = Vec::with_capacity(tape.x.len());
     let mut residual = Vec::with_capacity(tape.x.len());
     for (x, y) in tape.x.iter().zip(&tape.y) {
@@ -352,7 +365,8 @@ pub fn adapt(data: &Table, tape: &Table, width: usize, seed: u64) -> Vec<Dense> 
         residual.push(y - p);
         lin_h.push(f[..linear].to_vec());
     }
-    let (delta, shift) = ridge(&lin_h, &residual, &tape.w);
+    let per_row = ADAPT_LAMBDA / tape.x.len().max(1) as f64;
+    let (delta, shift) = ridge_with(&lin_h, &residual, &tape.w, per_row);
     let mut beta = beta;
     for (b, d) in beta.iter_mut().zip(&delta) {
         *b += d;
