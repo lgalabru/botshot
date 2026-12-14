@@ -36,20 +36,34 @@ export function fitNow(node: HTMLElement, { max, min }: FitOptions): number {
 	return size;
 }
 
-/** A Svelte action: fits now, again when `key` changes and whenever the box resizes. */
+/** A Svelte action: fits now, again when `key` changes, and on the next frame whenever the box
+ *  or the text resizes: lines can change without the key (a line going live, a note appearing),
+ *  and a fit made against a box still settling must not stick. A refit that lands on the same size
+ *  leaves the text's size alone, so this settles. */
 export function fit(node: HTMLElement, options: FitOptions) {
 	let opts = options;
+	let frame = 0;
+	// Under reduced motion the app gives every property a tiny transition, so a size tried here
+	// would reach the text's lines only a frame later and every measure would be of the size
+	// before. The components that fit text switch transitions off under `[data-fit]`.
+	node.setAttribute('data-fit', '');
 	const run = () => fitNow(node, opts);
 	run();
-	const ro = new ResizeObserver(run);
+	const ro = new ResizeObserver(() => {
+		cancelAnimationFrame(frame);
+		frame = requestAnimationFrame(run);
+	});
 	if (node.parentElement) ro.observe(node.parentElement);
+	ro.observe(node);
 	return {
 		update(next: FitOptions) {
 			opts = next;
 			run();
 		},
 		destroy() {
+			cancelAnimationFrame(frame);
 			ro.disconnect();
 		}
 	};
 }
+

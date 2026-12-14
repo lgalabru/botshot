@@ -235,4 +235,10 @@
 	.box:global([data-cut]) {
 		mask-image: linear-gradient(to bottom, #000 calc(100% - 2.2rem), transparent);
 	}
+	@media (prefers-reduced-motion: reduce) {
+		:global([data-fit]),
+		:global([data-fit] *) {
+			transition: none !important;
+		}
+	}
 </style>
