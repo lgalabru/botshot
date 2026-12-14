@@ -158,10 +158,27 @@ record says; one winner; no call late, invalid or failed; the over-cap and non-m
 refused and the fixed ladder passes; a pause in a ring holds the clock and writes no game frame; a
 heckler's deliberate mistakes get the errors it expects; the ruling is shown; and a second match
 with the same seed, entries, hand drops and bets writes the same ring, cut, action and fill frames,
-the same standings and the same payouts).
+the same standings and the same payouts; Pick-Off: cash sums to zero and positions net to zero in
+every check frame, and maker profits plus people's extracted sum to zero at the end; every crowd
+order, replayed against the book rebuilt from each step's quotes and earlier fills, met the best
+opposite price and filled at it; profits recompute from the fills and the final reference, bonuses
+from the fills by the counting rule, then scores and the board; no seat is ever a taker and no taker
+counts over the cap for a maker in a window; every tip draw recomputes from the opened salt, its
+pool and its size, and each tipped spectator heard before the jump; the schedule opens to its
+commitment and every jump matches it; the people's board recomputes from the final balances; the
+skewer and its uploaded twin trade within a third of each other; at least one pick-off of 10 lots
+and one swarm; one winner everywhere; every maker is the file entered, none dark and no call late;
+the over-cap and text uploads are refused; two pauses, one while a tip is out, hold the clock,
+step, scores and series and leave the tip's jump as many steps away; the heckler's and the
+organizer's mistakes get the errors they expect, with `funds` and `no_quote` named as not reachable
+live; the ruling is on the record; orders arriving with the last step are answered `closed` and
+each has a `po.orders` row; spectators who never traded are in no tip pool; and 99 % of crowd
+actions are answered within 250 ms).
 
-`--model` means nothing to The Squeeze, whose entries are models already: the run notes it and
-goes on.
+`--model` means nothing to The Squeeze or Pick-Off, whose entries are models already: the run notes
+it and goes on. Pick-Off's team files come from its training kit
+(`apps/harness/kit/pick_off/make_makers.py --fixtures apps/harness/fixtures/pick_off`), which writes
+the same bytes every time; its load run is `bun run harness pick_off --crowd 300 --no-video`.
 
 Burn Rate's `--model test` puts every tier on the test model; otherwise the scenario uses the menu
 ids `small`, `medium` and `large` when the server offers them. With a model configured, run it with
