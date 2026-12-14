@@ -27,7 +27,8 @@ test('the gallery groups by game, newest first, escapes text and links relativel
 		{ path: 'stop_hunt/20260101-000000', summary: summary('stop_hunt', '2026-01-01T00:00:00Z', true, 'Bracket'), hasPoster: true, hasVideo: true }
 	]);
 	expect(html.indexOf('New run')).toBeLessThan(html.indexOf('Old &lt;win&gt;'));
-	expect(html.indexOf('<h2>fine_print')).toBeLessThan(html.indexOf('<h2>stop_hunt'));
+	expect(html.indexOf('<section id="fine_print">')).toBeGreaterThan(-1);
+	expect(html.indexOf('<section id="fine_print">')).toBeLessThan(html.indexOf('<section id="stop_hunt">'));
 	expect(html).toContain('src="fine_print/20260101-000000/video.webm"');
 	expect(html).toContain('poster="fine_print/20260101-000000/poster.png"');
 	expect(html).toContain('line 3: &lt;bad&gt;');
@@ -45,4 +46,41 @@ test('scanning skips folders without a summary and writes index.html', () => {
 	expect(scanRuns(root).length).toBe(1);
 	const file = writeGallery(root);
 	expect(readFileSync(file, 'utf8')).toContain('Only one');
+});
+
+test('each game opens with what it is, current formats before retired ones, and unknown ids as they are', () => {
+	const html = renderGallery([
+		{ path: 'stop_hunt/a', summary: summary('stop_hunt', '2026-01-01T00:00:00Z', true, 'Old bracket'), hasPoster: false, hasVideo: false },
+		{ path: 'the_pit/a', summary: summary('the_pit', '2026-01-01T00:00:00Z', true, 'Pit'), hasPoster: false, hasVideo: false },
+		{ path: 'burn_rate/a', summary: summary('burn_rate', '2026-01-01T00:00:00Z', true, 'Burn'), hasPoster: false, hasVideo: false },
+		{ path: 'new_game/a', summary: summary('new_game', '2026-01-01T00:00:00Z', true, 'New'), hasPoster: false, hasVideo: false }
+	]);
+	const at = (id: string) => html.indexOf(`<section id="${id}">`);
+	expect(at('burn_rate')).toBeLessThan(at('the_pit'));
+	expect(at('the_pit')).toBeLessThan(at('stop_hunt'));
+	expect(at('stop_hunt')).toBeLessThan(at('new_game'));
+	expect(html).toContain('<h2>Burn Rate');
+	expect(html).toContain('prices that double on a clock');
+	expect(html).toContain('retired first version');
+	expect(html).toContain('<h2>new_game');
+	expect(html).toContain('<a href="#the_pit">The Pit</a>');
+});
+
+test('a run with standings tells its story, and links its second video when there is one', () => {
+	const run = summary('some_game', '2026-01-01T00:00:00Z', true, 'A wins');
+	run.seats = ['A <b>', 'B', 'C'].map((name, i) => ({ seat_id: `s${i + 1}`, name, kind: 'house', how: '', persona: null, temperament: null, entries: [] }));
+	run.standings = [
+		{ seat_id: 's2', rank: 2, points: 5 },
+		{ seat_id: 's1', rank: 1, points: 9 },
+		{ seat_id: 's3', rank: 3, points: 1 }
+	];
+	run.options.pov = 'admin';
+	const html = renderGallery([{ path: 'some_game/a', summary: run, hasPoster: false, hasVideo: true, hasPov: true }]);
+	expect(html).toContain('<p class="story">A &lt;b&gt; won, ahead of B and C.</p>');
+	expect(html).toContain('href="some_game/a/video-pov.webm"');
+	expect(html).toContain('the organizer&#39;s view');
+	// No standings, no story: the card still stands.
+	const bare = renderGallery([{ path: 'some_game/b', summary: summary('some_game', '2026-01-01T00:00:00Z', false, 'Stopped early'), hasPoster: false, hasVideo: false }]);
+	expect(bare).not.toContain('class="story"');
+	expect(bare).toContain('Stopped early');
 });
