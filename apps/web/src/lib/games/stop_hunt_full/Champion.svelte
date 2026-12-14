@@ -120,8 +120,12 @@
 		font-size: 0.9rem;
 	}
 	@container hunt (max-width: 760px) {
+		/* The champion's whole name, on two lines if it must. */
 		h2 {
 			font-size: 1.8rem;
+			white-space: normal;
+			text-wrap: balance;
+			text-align: center;
 		}
 		li {
 			grid-template-columns: minmax(0, 1fr) auto;

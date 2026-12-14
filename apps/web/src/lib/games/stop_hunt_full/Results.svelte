@@ -69,7 +69,7 @@
 	{/if}
 
 	{#if bracket.length}
-		<div class="bracket"><Bracket rounds={bracket} champion={champ ? { seatId: champ, name: name(champ) } : null} dense={bracket[0].games.length > 4} /></div>
+		<div class={['bracket', { big: bracket[0].games.length > 4 }]}><Bracket rounds={bracket} champion={champ ? { seatId: champ, name: name(champ) } : null} dense={bracket[0].games.length > 4} /></div>
 	{/if}
 
 	{#each rounds as r, i (r.result.stage)}
@@ -121,7 +121,7 @@
 					<li class={{ mine: s.seat_id === mySeatId }} style:--c={seatColor(s.seat_id)}>
 						<span class="rk num">{s.rank}</span>
 						<SeatAvatar seatId={s.seat_id} size={20} out={s.eliminated} />
-						<span class="nm" title={name(s.seat_id)}>{name(s.seat_id)}</span>
+						<span class="sn" title={name(s.seat_id)}>{name(s.seat_id)}</span>
 						<span class="small muted num">{s.points} round{s.points === 1 ? '' : 's'} won</span>
 					</li>
 				{/each}
@@ -178,6 +178,10 @@
 		background: var(--surface);
 		border: 1px solid var(--border);
 		overflow: hidden;
+	}
+	/* Sixteen teams: sixteen rows in the first column. */
+	.bracket.big {
+		height: 31rem;
 	}
 	.round {
 		display: grid;
@@ -284,7 +288,7 @@
 		font-weight: 900;
 		text-align: center;
 	}
-	.standings .nm {
+	.standings .sn {
 		display: block;
 		white-space: nowrap;
 		overflow: hidden;
@@ -292,7 +296,8 @@
 		font-weight: 700;
 	}
 	@media (max-width: 560px) {
-		.bracket {
+		.bracket,
+		.bracket.big {
 			height: auto;
 			overflow-x: auto;
 		}
