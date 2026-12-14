@@ -599,6 +599,8 @@ export interface BoardLine {
 export function boardLines(pub: FpPublic): BoardLine[] {
 	const seats = new Map(pub.seats.map((s) => [s.seat_id, s]));
 	const rows = pub.board.length ? pub.board : pub.seats.map((s, i) => ({ seat_id: s.seat_id, rank: i + 1, value: s.points, label: '', delta: null, status: s.status }));
+	// Between heats the document has no live score: the column shows the last heat's.
+	const last = pub.clock.phase !== 'heat' ? pub.heats[pub.heats.length - 1] : undefined;
 	return rows.map((r) => {
 		const s = seats.get(r.seat_id);
 		return {
@@ -607,7 +609,7 @@ export function boardLines(pub: FpPublic): BoardLine[] {
 			rank: r.rank,
 			points: r.value,
 			delta: r.delta,
-			score: s?.score ?? null,
+			score: s?.score ?? last?.scores[r.seat_id] ?? null,
 			band: s?.band ?? null,
 			copies: (s?.copies ?? []).map((c) => ({ k: c.k, ret: c.ret, late: c.status === 'late', status: c.status })),
 			copy: (s?.prompt.copy_of ?? null) != null,

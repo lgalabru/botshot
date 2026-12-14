@@ -43,46 +43,45 @@
 		{#each lines as l (l.seat_id)}
 			{@const mean = l.score}
 			<li animate:flip={{ duration: prefersReducedMotion.current ? 0 : 450 }} class={{ out: l.out, me: l.seat_id === mySeatId, pinned: pinned === l.seat_id, shown: leaderId === l.seat_id }} style:--c={seatColor(l.seat_id)}>
-				<svelte:element
-					this={onpin ? 'button' : 'div'}
-					class="row"
-					type={onpin ? 'button' : undefined}
-					aria-pressed={onpin ? pinned === l.seat_id : undefined}
-					title={onpin ? (pinned === l.seat_id ? 'Unpin this prompt' : 'Show this prompt beside the leader’s') : undefined}
-					onclick={onpin ? () => onpin(l.seat_id) : undefined}
-				>
-					<span class="rank num">{l.rank}</span>
-					<SeatAvatar seatId={l.seat_id} size={dense ? 20 : 26} out={l.out} />
-					<span class="who">
-						<span class="name">{l.name}</span>
-						<span class="tags">
-							{#if l.kind === 'crowd'}<span class="tag crowd">crowd</span>{/if}
-							{#if l.copy}<span class="tag copy" title={`A copy of ${seatName(l.copyOf)}’s prompt`}>COPY{#if !dense}<span class="of"> · {seatName(l.copyOf)}</span>{/if}</span>{/if}
-							{#if l.posted}<span class="tag new">posted</span>{:else if l.nextVersion != null}<span class="tag new">v{l.nextVersion} next</span>{/if}
-							{#if l.out}<span class="tag outw">out</span>{/if}
-							{#if !dense && l.kind !== 'crowd'}<span class="ver num">v{l.version}</span>{/if}
-						</span>
-					</span>
-					<span class="pts num">{points(l.points)}{#if l.delta != null && heat}<small>+{points(l.delta)}</small>{/if}</span>
-					<span class={['score', 'num', { up: (mean ?? 0) > 0.00005, down: (mean ?? 0) < -0.00005 }]}>{mean != null ? pct(mean) : '—'}</span>
-					{#if heat && (l.band || l.copies.length)}
-						<span class="band" aria-label={l.band ? `Copies from ${pct(l.band[0])} to ${pct(l.band[1])}` : 'Copies'}>
-							<span class="zero"></span>
-							{#if l.band}
-								<span class="range" style:left="{bandPos(l.band[0], m) * 100}%" style:width="{Math.max(0.6, (bandPos(l.band[1], m) - bandPos(l.band[0], m)) * 100)}%"></span>
-							{/if}
-							{#each l.copies as c (c.k)}
-								<span class={['copy', { late: c.late, bust: c.status === 'busted' }]} style:left="{bandPos(c.ret, m) * 100}%" title={`Copy ${c.k}: ${pct(c.ret)}${c.late ? ', last answer late' : ''}`}></span>
-							{/each}
-							{#if mean != null}<span class="mean" style:left="{bandPos(mean, m) * 100}%"></span>{/if}
-						</span>
-					{/if}
-				</svelte:element>
+				{#if onpin}
+					<button type="button" class="row" aria-pressed={pinned === l.seat_id} title={pinned === l.seat_id ? 'Unpin this prompt' : 'Show this prompt beside the leader’s'} onclick={() => onpin(l.seat_id)}>{@render row(l, mean)}</button>
+				{:else}
+					<div class="row">{@render row(l, mean)}</div>
+				{/if}
 			</li>
 		{/each}
 	</ol>
 	{#if heat}<p class="key"><span class="k-range"></span> copies, worst to best · <span class="k-mean"></span> mean · <span class="k-late"></span> late</p>{/if}
 </section>
+
+{#snippet row(l: BoardLine, mean: number | null)}
+	<span class="rank num">{l.rank}</span>
+	<SeatAvatar seatId={l.seat_id} size={dense ? 20 : 26} out={l.out} />
+	<span class="who">
+		<span class="name">{l.name}</span>
+		<span class="tags">
+			{#if l.kind === 'crowd'}<span class="tag crowd">crowd</span>{/if}
+			{#if l.copy}<span class="tag copy" title={`A copy of ${seatName(l.copyOf)}’s prompt`}>COPY{#if !dense}<span class="of"> · {seatName(l.copyOf)}</span>{/if}</span>{/if}
+			{#if l.posted}<span class="tag new">posted</span>{:else if l.nextVersion != null}<span class="tag new">v{l.nextVersion} next</span>{/if}
+			{#if l.out}<span class="tag outw">out</span>{/if}
+			{#if !dense && l.kind !== 'crowd'}<span class="ver num">v{l.version}</span>{/if}
+		</span>
+	</span>
+	<span class="pts num">{points(l.points)}{#if l.delta != null && heat}<small>+{points(l.delta)}</small>{/if}</span>
+	<span class={['score', 'num', { up: (mean ?? 0) > 0.00005, down: (mean ?? 0) < -0.00005 }]}>{mean != null ? pct(mean) : '—'}</span>
+	{#if heat && (l.band || l.copies.length)}
+		<span class="band" aria-label={l.band ? `Copies from ${pct(l.band[0])} to ${pct(l.band[1])}` : 'Copies'}>
+			<span class="zero"></span>
+			{#if l.band}
+				<span class="range" style:left="{bandPos(l.band[0], m) * 100}%" style:width="{Math.max(0.6, (bandPos(l.band[1], m) - bandPos(l.band[0], m)) * 100)}%"></span>
+			{/if}
+			{#each l.copies as c (c.k)}
+				<span class={['copy', { late: c.late, bust: c.status === 'busted' }]} style:left="{bandPos(c.ret, m) * 100}%" title={`Copy ${c.k}: ${pct(c.ret)}${c.late ? ', last answer late' : ''}`}></span>
+			{/each}
+			{#if mean != null}<span class="mean" style:left="{bandPos(mean, m) * 100}%"></span>{/if}
+		</span>
+	{/if}
+{/snippet}
 
 <style>
 	.board {
@@ -138,12 +137,13 @@
 		width: 100%;
 		display: grid;
 		grid-template-columns: 1.3rem auto minmax(0, 1fr) 3.4rem 4.6rem;
+		/* The name gets the whole first line; the numbers sit beside the copies' band under it. */
 		grid-template-areas:
-			'rank av who pts score'
-			'band band band band band';
+			'rank av who who who'
+			'band band band pts score';
 		align-items: center;
 		column-gap: 0.45rem;
-		row-gap: 0.25rem;
+		row-gap: 0.3rem;
 		padding: 0.4rem 0.45rem 0.45rem;
 		border-radius: 6px;
 		background: color-mix(in srgb, var(--c) 7%, var(--surface-2));
@@ -261,7 +261,7 @@
 		font-size: 0.95rem;
 	}
 	.pts small {
-		display: block;
+		margin-left: 0.2rem;
 		font-size: 0.62rem;
 		font-weight: 750;
 		color: var(--up);

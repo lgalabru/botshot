@@ -54,30 +54,15 @@
 	</header>
 
 	<div class="box">
-		<ol class="lines" use:fit={{ max: 16.5, min: 10, key }}>
+		<ol class="lines" use:fit={{ max: 21, min: 10, key }}>
 			{#each rows as r (r.line)}
 				{@const choosable = onchoose != null}
 				<li class={{ newest: r.newest, removed: r.removed, empty: r.empty, pending: r.pending != null, mine: r.mine, chosen: chosen === r.line }}>
-					<svelte:element
-						this={choosable ? 'button' : 'div'}
-						type={choosable ? 'button' : undefined}
-						class="row"
-						onclick={choosable ? () => onchoose?.(r.line) : undefined}
-						aria-pressed={choosable ? chosen === r.line : undefined}
-					>
-						<span class="no num">{r.line}</span>
-						{#if r.removed}
-							<span class="bar" aria-label="Removed by the organizer"><span>removed</span></span>
-						{:else if r.empty}
-							<span class="bar blank" aria-label="Empty line"></span>
-						{:else}
-							<span class="t" dir="auto">{r.text}</span>
-						{/if}
-						<span class="side">
-							<span class="author" dir="auto">{r.authorName ?? (r.empty || r.removed ? '' : 'house')}</span>
-							<span class="fee num">{chips(r.nextFee)}</span>
-						</span>
-					</svelte:element>
+					{#if choosable}
+						<button type="button" class="row" aria-pressed={chosen === r.line} onclick={() => onchoose?.(r.line)}>{@render lineRow(r)}</button>
+					{:else}
+						<div class="row">{@render lineRow(r)}</div>
+					{/if}
 					{#if r.pending}
 						<div class="hold num">
 							<span class="dot"></span>
@@ -122,6 +107,21 @@
 		</div>
 	</div>
 </section>
+
+{#snippet lineRow(r: CrowdRow)}
+	<span class="no num">{r.line}</span>
+	{#if r.removed}
+		<span class="bar" aria-label="Removed by the organizer"><span>removed</span></span>
+	{:else if r.empty}
+		<span class="bar blank" aria-label="Empty line"></span>
+	{:else}
+		<span class="t" dir="auto">{r.text}</span>
+	{/if}
+	<span class="side">
+		<span class="author" dir="auto">{r.authorName ?? (r.empty || r.removed ? '' : 'house')}</span>
+		<span class="fee num">{chips(r.nextFee)}</span>
+	</span>
+{/snippet}
 
 <style>
 	.crowd {

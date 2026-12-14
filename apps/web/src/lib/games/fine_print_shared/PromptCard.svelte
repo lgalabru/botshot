@@ -81,7 +81,7 @@
 	{/if}
 
 	<div class="box">
-		<div class="inner" use:fit={{ max: 21, min: 10, key: [text, rows, card.copyOf, card.diffFrom?.version] }}>
+		<div class="inner" use:fit={{ max: 28, min: 10, key: [text, rows, card.copyOf, card.diffFrom?.version] }}>
 			{#if text == null}
 				<p class="withheld">{v?.copy_of ? 'This prompt is a copy of the crowd’s lines as they stood; its text is not repeated here.' : 'No text yet.'}</p>
 			{:else if rows}
