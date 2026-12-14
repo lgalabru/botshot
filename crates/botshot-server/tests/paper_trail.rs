@@ -344,6 +344,31 @@ async fn a_quick_test_paper_trail_plays_to_the_end_over_http() {
 
     server.action(&id, "lock").await;
     server.action(&id, "start").await;
+    // The stage qualifies its five readers before it answers anyone: 300 calls each, which in
+    // a debug build on a busy machine can outlast the two seconds the host waits for an answer
+    // (503). Staying in the draw changes nothing, so it is safe to send until it is answered.
+    let started = std::time::Instant::now();
+    loop {
+        let (status, body) = server
+            .act(&id, &crowd[0], json!({"type": "opt_out", "out": false}))
+            .await;
+        if status == StatusCode::OK {
+            break;
+        }
+        assert!(
+            status == StatusCode::SERVICE_UNAVAILABLE
+                || body["error"]["message"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .contains("not running"),
+            "{status} {body}"
+        );
+        assert!(
+            started.elapsed() < Duration::from_secs(120),
+            "the stage never answered"
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
 
     // Everyone trades in the warm-up.
     for (i, token) in crowd.iter().enumerate() {
