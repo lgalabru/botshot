@@ -61,9 +61,11 @@
 		spectator = spectatorFor(matchId);
 		connect(spectator?.token ?? null);
 		// Organizers may switch the replay to the admin tier; ask quietly whether this is one. Not
-		// in the broadcast view, which has no such switch: a 401 there is noise in a recording.
-		if (!broadcast)
-			admin.session(getAdminKey()).then(
+		// in the broadcast view, which has no such switch, and not without a key: a 401 is noise
+		// in every visitor's console.
+		const key = getAdminKey();
+		if (!broadcast && key)
+			admin.session(key).then(
 			() => (organizer = true),
 			() => {}
 		);

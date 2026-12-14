@@ -867,8 +867,11 @@ async fn uploaded_models_play_stop_hunt_on_the_practice_market() {
     assert_eq!(samples.len(), 3);
 
     let mut settings = stop_hunt_settings(&margin);
-    settings["decision_deadline_ms"] = json!(5);
-    settings["step_ms"] = json!(5);
+    // Real model files run here, 300 timed calls each before they may play. On a machine
+    // busy with other builds one call in a few hundred takes over 5 ms, which failed the
+    // check and this test with it; the test is about uploads, not about speed.
+    settings["decision_deadline_ms"] = json!(50);
+    settings["step_ms"] = json!(50);
     let created = server
         .ok(
             Method::POST,

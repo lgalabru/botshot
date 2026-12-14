@@ -27,8 +27,9 @@ export interface LiveProps {
 	doc: Doc;
 	viewer: Viewer;
 	/** Sends an action as the viewer. Never rejects: a refusal is shown as a toast and resolves
-	 *  to null. Disabled (resolves to null at once) while `replay` is true. */
-	act: (action: GameAction) => Promise<Json>;
+	 *  to null; with `onError` the words go there instead of the toast. Disabled (resolves to
+	 *  null at once) while `replay` is true. */
+	act: (action: GameAction, options?: { onError?: (text: string) => void }) => Promise<Json>;
 	/** True while a replay is playing: draw no action controls. */
 	replay: boolean;
 	// --- Beyond the contract's minimum, for convenience ---
