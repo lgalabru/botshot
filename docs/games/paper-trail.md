@@ -22,7 +22,7 @@ insider is **busted**: the story breaks and the round's profit goes to the **pot
 | One stage: a warm-up, then rounds as phases | Six 10-minute rounds | Accounts, codes and case files carry; the warm-up makes the first draw fair |
 | Six events: Games.md's four, leaked earnings split into beat and miss, plus a recall | Four events | Two events fall, so insiders short as well as buy |
 | Each insider is dealt two companies, distinct across insiders, and picks one | Picks any company | One outcome per company; no insider learns where another is |
-| A bust breaks the story: the event is published and the price jumps at once | Busted, forfeits profit | The readers' boards move prices, which Games.md intends |
+| A bust breaks the story: the event is published and the price jumps at once | Busted, forfeits profit | The readers' boards move prices through the bust, which Games.md intends |
 | The tape holds the orders the game sends and every fill; makers' quotes are the book, not rows | "Every order and fill" | Makers requote every step: noise |
 | Simulated traders backfill to `crowd_target` and can be drawn as insiders; commitments are record frames | "About 100 traders" | Owner decisions: any crowd, no chain |
 
@@ -176,30 +176,68 @@ human data before the first event, it trains on the game's own backfill.
   worse than the prior by being flatter than it; Skeptic then mixes half and half with the prior. Into 0–41.
   **Graph:** opset 13, IR 7, standard operators only. Sizes: Prior 1,247 bytes, Flow reader 3,602, Whale
   watcher 5,247, Hothead 5,707, Skeptic 4,196.
-- **Sweep:** `paper_trail_sim sweep --readers <dir> --seeds 1-50` seats the five on backfill rounds and prints
-  mean round score, bust rate and false alarms per reader (`--crowd 30` adds reacting spectators). It must show
-  `prior` at exactly 0, `flow_reader` above 0, `whale_watcher` above it, and 20–60 % of insiders busted at the
-  default threshold; if not, backfill styles or `bust_threshold` are retuned, never the contract.
+- **Sweep:** `paper_trail_sim sweep --readers <dir> --seeds 1-50` seats the readers on backfill rounds and prints
+  mean round score, bust rate and false alarms per reader; `--crowd 30` adds the harness scenario's 30
+  spectators (section 11, the same rules), `--field houses|scenario|eight` picks the seats (default
+  `scenario`: the five and Fixer, a team with Flow reader's file), `--preset show` the timings. Per seed it
+  writes to stderr who won, busts and getaways, and per round busted / got away / false alarms and whether the
+  board was still open before the last round. It must show `prior` at exactly 0, every reader above it,
+  careful insiders busted far less than obvious ones, and in at least 19 of 20 demo matches a bust and an
+  insider who got away; if not, backfill styles, the readers or `bust_threshold` are retuned, never the
+  contract.
 
-  The sweep as built: demo preset, seeds 1–50, three rounds each, no crowd, threshold 0.14, hold 4 s.
+  The house readers, no crowd (`--field houses --set bust_threshold=0.14`, demo, seeds 1–50):
 
   | Reader | Mean round score | Sd | False alarms per round | Busts joined | Wins |
   | --- | ---: | ---: | ---: | ---: | ---: |
-  | Prior | 0.0 | 0.0 | 0.00 | 0 | 2 |
-  | Flow reader | 48.8 | 61.6 | 2.29 | 29 | 3 |
-  | Whale watcher | 82.0 | 85.8 | 3.43 | 80 | 19 |
-  | Hothead | 84.3 | 144.0 | 11.30 | 80 | 25 |
-  | Skeptic | 17.9 | 17.5 | 0.03 | 0 | 1 |
+  | Prior | 0.0 | 0.0 | 0.00 | 0 | 4 |
+  | Flow reader | 47.2 | 79.0 | 3.53 | 50 | 3 |
+  | Whale watcher | 89.0 | 111.1 | 3.83 | 101 | 12 |
+  | Hothead | 94.3 | 143.6 | 7.14 | 102 | 31 |
+  | Skeptic | 19.6 | 21.3 | 0.16 | 0 | 0 |
 
-  300 insiders drawn, 80 busted (27 %): careful 3 of 132 (2 %), obvious 77 of 168 (46 %). A false alarm is a
-  reader's `q'` on an event that is not happening rising through the threshold.
+  300 insiders, 102 busted (34 %): careful 5 of 132 (4 %), obvious 97 of 168 (58 %); 45 of 50 matches with a
+  bust and a getaway. A false alarm is a reader's `q'` on an event that is not happening rising through the
+  threshold.
 
-  With 30 simulated spectators beside the backfill (`--crowd 30`, seeds 1–20, whole demo matches): Prior 0.0,
-  Flow reader 32.3, Whale watcher 36.3, Hothead −23.3, Skeptic 14.1; false alarms per round 0, 5.32, 8.98, 23.07
-  and 0.08. 36 of 120 insiders busted (30 %): careful people 7 of 41, obvious people 15 of 28, automatic choices 2
-  of 12, careful backfill 4 of 16, obvious backfill 8 of 23. Winners: Whale watcher 9, Flow reader 7, Skeptic 3,
-  Hothead 1. After a line is crossed with no bust, the price's premium over fair value moves 0.020 % (sd 0.114,
-  323 crossings) in the event's way over the next 15 s: the followers move prices, a little.
+  The harness room (`--crowd 30`, demo, the scenario's six seats, line 0.12), seeds 1–20:
+
+  | Reader | Mean round score | Sd | False alarms per round | Busts joined | Wins |
+  | --- | ---: | ---: | ---: | ---: | ---: |
+  | Prior | 0.0 | 0.0 | 0.00 | 0 | 0 |
+  | Flow reader | 20.4 | 75.1 | 13.63 | 33 | 2 |
+  | Whale watcher | 63.5 | 101.8 | 14.83 | 55 | 11 |
+  | Hothead | 48.9 | 131.4 | 20.70 | 55 | 5 |
+  | Skeptic | 16.8 | 18.7 | 1.00 | 0 | 2 |
+  | Fixer | 20.4 | 75.1 | 13.63 | 33 | 0 |
+
+  120 insiders, 57 busted (48 %): careful backfill 2 of 21, obvious backfill 17 of 25, careful people 5 of 31,
+  obvious people 33 of 43; 20 of 20 matches with a bust and a getaway. Seeds 21–100: 80 of 80; wins Whale
+  watcher 39, Hothead 20, Skeptic 14, Flow reader 6, Prior 1; 216 of 480 busted (45 %), careful people 17 %,
+  obvious people 75 %. Fixer scores exactly what Flow reader does and never wins: the tie rule puts a copy
+  below its house. Before the readers were refitted on this room (Hothead at 0.5, line 0.14) seeds 1–20 gave 12
+  of 20 matches with both, all misses for want of a bust.
+
+  The crowd in that room, per company and round on the cell acted on (seeds 21–100): random tapping −37.6
+  (−498 over a match, about 5 % of the stake); following +390 on the true cell and +407 on another event the
+  same way, −105 on a false trail and −1,013 on an event the other way; fading −422 on the true cell, −90 on a
+  false trail, +662 on an event the other way. Fading does no better than random on a false trail: a trail
+  never jumps, so there is nothing to win on either side of it, only fees and spread. Insiders' round profit
+  and what they kept: careful people +1,377 made, +1,138 kept; obvious people +1,968 made, +376 kept; careful
+  backfill +685 / +646; obvious backfill +1,582 / +545.
+
+  **Do followers move prices?** No, not measurably. After a line is crossed with no bust the price's premium
+  over fair value moves −0.005 % (sd 0.124, 1,742 crossings) in the event's way over the next 15 s. Makers
+  quote around fair value and refill each step, so a follower's buying is absorbed. Stronger followers were
+  tried (every 3 s, 2.5 × size, a 0.12 trigger): the premium rose to at most 0.17 %, the readers were fooled
+  more often (Skeptic and Prior won more) and busts did not rise, so the followers were left as they are. The
+  readers' boards move prices through the bust: a broken story jumps at once.
+
+  `--preset show --crowd 30`, seeds 1–10: busts, getaways and false alarms in every stretch of the six rounds
+  (busts in 48 of 60 rounds, getaways in 50, false alarms in all 60); the board still open before the last round
+  in 9 of 10 (the leader's margin under the spread of last-round scores); 89 of 180 insiders busted; wins Flow
+  reader 5, Skeptic 3, Whale watcher 1, Hothead 1. Without a crowd (`--field houses`) the board is open in 7 of
+  10.
 
 ## 5. The model loop
 
@@ -246,7 +284,8 @@ host's general codes and a message that starts with the error name. **Backfill.*
 orders with probability `step_ms / (1000 × backfill_gap_s)`, size 5, 20 or 50 (weights .6, .3, .1), 0.5 %
 through the touch, by a character fixed at stage start by `ctx.rng("backfill")`: `noise` .55, random company and
 side; `momentum` .20, the largest 30 s move, with it; `follower` .20, the pooled cell above 0.15 with the highest
-belief, in its event's direction, once every 20 s on average (else noise): how the readers' boards move prices;
+belief, in its event's direction, once every 20 s on average (else noise): the crowd reacting to the board (the
+makers absorb it: section 4);
 `trail` .05, a decoy company and side each round, traded like a careful insider on a decoy event of that side:
 false trails. A backfill **insider** trades its company in its event's direction until the mark has moved half
 the jump, sized to the news: its bet is `min(|jump| / 0.20, 1)` of its cap. `careful` orders once every 10 s on
