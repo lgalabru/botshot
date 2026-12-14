@@ -3,12 +3,13 @@
 [Games.md](../../Games.md) defines twelve candidate formats. This page says, for each, what a
 first version looks like on botshot's [architecture](../architecture.md), what it needs from MTX,
 and what botshot has to build. The two games built first have their own pages:
-[Fine Print](fine-print.md) and [Stop Hunt](stop-hunt.md). Both run on the engine's arena seam.
-The other ten are being built as *module games* on the seam in
-[platform.md](../platform.md); the pages written for them so far are listed under
-[Game pages](#game-pages). [Burn Rate](burn-rate.md), [Table Stakes](table-stakes.md),
-[The Pit](the-pit.md) and [Earnings Call](earnings-call.md) are playable; [Pick-Off](pick-off.md)'s
-rules are built.
+[Fine Print](fine-print.md) and [Stop Hunt](stop-hunt.md). Their first versions ran on the
+engine's arena seam and are retired; both have since been rebuilt in full as *module games* on the
+seam in [platform.md](../platform.md), as every other game is. The pages written so far are listed
+under [Game pages](#game-pages). Playable now: [Fine Print](fine-print.md),
+[Stop Hunt](stop-hunt.md), [Burn Rate](burn-rate.md), [Table Stakes](table-stakes.md),
+[The Pit](the-pit.md), [Earnings Call](earnings-call.md), [The Squeeze](the-squeeze.md),
+[Last Call](last-call.md), [The Desk](the-desk.md) and [Pick-Off](pick-off.md).
 
 Nothing in any game is on chain. Entries, commitments, balances, fees and settlement are kept by
 the host in the match record, and all balances are play money. Solana appears only as market

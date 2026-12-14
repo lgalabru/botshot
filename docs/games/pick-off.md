@@ -1,7 +1,7 @@
 # Pick-Off
 
-**Status: rules built and rehearsed** (`crates/botshot-games/src/pick_off/`, house makers, training
-kit and harness scenario included). [Games.md](../../Games.md#3-pick-off) format 3, a module game on [the platform
+**Status: built**: rules (`crates/botshot-games/src/pick_off/`), house makers, training kit,
+screens (`apps/web/src/lib/games/pick_off/`) and harness scenario. [Games.md](../../Games.md#3-pick-off) format 3, a module game on [the platform
 contract](../platform.md), the second whose entry is a trained model file; it follows [The
 Squeeze](the-squeeze.md). Numbers are for rehearsal; keys, fields, kinds and events are fixed.
 
