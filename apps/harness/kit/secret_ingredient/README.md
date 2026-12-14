@@ -18,6 +18,9 @@ export OPENBLAS_NUM_THREADS=1 PYTHONDONTWRITEBYTECODE=1
   --data si-dataset.csv --recipe rff --budget 128 --out kitchen.onnx
 "$VENV/bin/python" apps/harness/kit/secret_ingredient/chef.py train \
   --data si-dataset.csv si-tape-840.csv --recipe rff --budget 128 --weight-tail 120:5 --out stop.onnx
+# Or the house sous-chef's retrain: the dataset's network, its feed units corrected on the tape.
+"$VENV/bin/python" apps/harness/kit/secret_ingredient/chef.py train \
+  --data si-dataset.csv --tape si-tape-840.csv --recipe rff --budget 128 --weight-tail 210:10 --out stop.onnx
 
 # Paper-trade a file on each episode of a tape, as a tasting does.
 "$VENV/bin/python" apps/harness/kit/secret_ingredient/chef.py taste \
@@ -34,6 +37,10 @@ toward `tanh(S₄ / (0.5 σ₄))`, `S₄` the next four `fair_ret` summed:
   on the last quarter of the episodes.
 
 `--weight-tail <rows>:<w>` weights the last rows of the input `w` times, for a retrain on a tape.
+`--tape <csv>` (with `rff`) fits the network on `--data`, then a correction on its ten straight feed
+units, by ridge at λ 120, to what it gets wrong on the tape, `--weight-tail` weighting the tape's
+last rows: the house sous-chef's retrain, which weights the last 100 rows or the last quarter of
+the tape, whichever is longer, ten times.
 `--seed` picks the random units; `--urgency` is the constant second output. `taste` prints JSON:
 profit, trades and turnover per episode, and `val`, their mean; `--history` rows of each episode
 (16, a validation slice's) are only observed.
@@ -57,7 +64,7 @@ target/release/examples/secret_ingredient_market sweep --seeds 1-40         # in
 
 ## The test
 
-Run twice, `train` writes the same bytes, and `taste` agrees with the game's tasting to the
+Run twice, `train` writes the same bytes (a `--tape` refit too), and `taste` agrees with the game's tasting to the
 credit on a dumped validation stream:
 
 ```sh

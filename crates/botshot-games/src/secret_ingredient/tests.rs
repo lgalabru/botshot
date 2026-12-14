@@ -1281,6 +1281,53 @@ fn the_show_preset_plays_a_full_training_and_service() {
     }
 }
 
+/// The most seats the game allows, twelve house kitchens, in a `demo` on the in-memory host:
+/// the match plays through, and it prints the wall time, the slowest upload check and the
+/// slowest model call with its step. Run with
+/// `cargo test --release -p botshot-games twelve_seats -- --ignored --nocapture`.
+#[test]
+#[ignore = "a study: a twelve-seat demo, half a minute in release"]
+fn twelve_seats_play_a_demo() {
+    let mut m = game("demo", 12).setting("house_sync", json!(true));
+    for i in 0..12 {
+        let (name, id) = HOUSES[i % HOUSES.len()];
+        m = m.house(&format!("{name} {}", i + 1), id);
+    }
+    let started = std::time::Instant::now();
+    let run = m.run();
+    let wall = started.elapsed();
+    let s = stage(&run);
+    let end = s.end.as_ref().unwrap();
+    assert_eq!(end.rows.len(), 12);
+    assert_eq!(end.summary["ledger_ok"], true);
+    let checks = frames(s, "si.check");
+    let slowest_check = checks
+        .iter()
+        .filter_map(|c| c["ms"].as_u64())
+        .max()
+        .unwrap_or(0);
+    let slowest_qualify = checks
+        .iter()
+        .filter_map(|c| c["qualify"]["slowest_us"].as_u64())
+        .max()
+        .unwrap_or(0);
+    let slowest_call = end
+        .rows
+        .iter()
+        .max_by_key(|r| r.detail["slowest_call_us"].as_u64().unwrap_or(0))
+        .unwrap();
+    println!(
+        "twelve seats: {:.1} s of wall time; {} checks, the slowest {} ms (qualify call {} µs); slowest model call {} µs by {} at step {}",
+        wall.as_secs_f64(),
+        checks.len(),
+        slowest_check,
+        slowest_qualify,
+        slowest_call.detail["slowest_call_us"],
+        slowest_call.seat_id,
+        slowest_call.detail["slowest_call_step"],
+    );
+}
+
 // ---- Twenty whole matches -----------------------------------------------------------------------
 
 /// Spearman's rank correlation, ties averaged.

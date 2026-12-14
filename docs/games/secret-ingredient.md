@@ -1,7 +1,8 @@
 # Secret Ingredient
 
-**Status: the rules are built** (`crates/botshot-games/src/secret_ingredient/`, with the training
-kit in `apps/harness/kit/secret_ingredient/`); the screens and the harness scenario are not.
+**Status: the rules and the harness scenario are built** (`crates/botshot-games/src/secret_ingredient/`,
+the training kit in `apps/harness/kit/secret_ingredient/`, the scenario in
+`apps/harness/src/games/secret_ingredient.ts`); the screens are not.
 [Games.md](../../Games.md#5-secret-ingredient) format 5, a module game on [the platform
 contract](../platform.md), the second whose entry is a trained model; it follows [The
 Squeeze](the-squeeze.md) for model files. Numbers are tuned by the sweep and the whole matches in
@@ -58,8 +59,12 @@ structures scaled by `signal_strength` `s`: one `lead`, the others distinct kind
 
 Two unused feeds are **decoys**, correlated 0.6 with a used one; the rest are noise. The **twist**
 (when `twist`): at step `b` = round(U(0.30, 0.55) × `service_steps`), one of `flip` (the lead's sign
-reverses), `move` (the lead moves to an unused feed, same lag) or `vanish` (the strongest other
-structure stops and a second lead starts on an unused feed). Dataset and validation never contain it.
+reverses and it runs at 0.6 of its strength), `move` (a new lead at full strength starts on an
+unused feed, same lag, and the old feed keeps 0.3 of its lead) or `vanish` (the strongest other
+structure stops and a second lead starts on an unused feed). Dataset and validation never contain
+it. At a full reversal and a clean move a model that did not adapt lost all its edge and more, and
+every kitchen lost money in a quarter of the demo matches; a twist should hurt a model that does
+not adapt, not wipe the board.
 **It must take skill:** at `s` 1.0 over 40 seeds the sweep (section 4) must show `forager` above
 `line_cook` where a `pair` or `regime` is drawn, `old_recipe` below a flat seat on 70 % of seeds, a
 model trained before the twist losing half its edge after it, and a retrain on the pit tape winning
@@ -190,12 +195,13 @@ readout by ridge in float64 (λ = 10⁻³ × rows).
 | `forager` | Forager | Tanh features: 22 near-straight ones, the rest in fours over a random pair of feeds; width `32 × 2^⌊4(k+1)/K⌋`, at most 256, halved until within 0.9 × cap | Every 4th tasting: slow, then better | 0.5 |
 | `taster` | Taster | Draws 8 tanh units a tasting, keeps those that raise fit on held-out episodes | Each tasting: grows in steps | 0.6 |
 | `old_recipe` | Last year's recipe | The kit's `rff`, 128 units, on the dataset of ingredient seed `last-year` at the show's sizes, in the repository (13,726 bytes) | Once, at the start | 0.5 |
-| `sous_chef` | Sous-chef | `forager`; in the pit window, when its profit falls 150 over the last 10 % of service, it stops and retrains on the tape: the forager's units and readout kept, a correction on its straight units fitted to the tape, the last quarter weighted ×5 | As `forager`; one stop upload at half the stop | 0.5 |
+| `sous_chef` | Sous-chef | `forager`; in the pit window, when its profit falls 150 over the last 10 % of service, it stops and retrains on the tape: the forager's units and readout kept, a correction on its ten straight feed units fitted to the tape by ridge at λ 120 however long the tape, the last 100 rows or last quarter (whichever is longer) weighted ×10 | As `forager`; one stop upload at half the stop | 0.5 |
 
 **The training kit** (harness builder): `apps/harness/kit/secret_ingredient/chef.py`, `numpy` and
 `onnx` only, pinned, run with `OPENBLAS_NUM_THREADS=1`; it knows no ingredient, so it is public. `chef.py train --data <csv…> --recipe
 linear|rff|select --budget <n> [--weight-tail <rows>:<w>] --out <file>` writes an `si/1` file, same
-bytes every run; `chef.py taste --model <file> --data <csv>` paper-trades each episode by section 2's
+bytes every run; `--tape <csv>` with `rff` is the sous-chef's retrain (a correction on the feed
+units fitted to a pit tape); `chef.py taste --model <file> --data <csv>` paper-trades each episode by section 2's
 rule and prints the profits and val as JSON. Budgets: `linear` reads the first `n` rows (0: all),
 `rff` has `n` units, `select` draws `n` candidates. Its test checks both promises against the
 example's `taste` mode, which tastes a file through the runner as a tasting does.
@@ -213,59 +219,109 @@ model left alone against one retrained on the pit tape.
 
 | seed | drawn | twist | val line | val forager | old / flat | before / after a step | rest stale / retrained a step |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | lead+regime+pair | move@923 | +3475.6 | +4283.1 | +786 / -1399 | +11.384 / +1.207 | +4.563 / +6.311 |
-| 2 | lead+fade+pair | flip@1043 | +1120.4 | +1405.7 | -11234 / -1399 | +3.318 / -2.230 | -2.171 / +1.490 |
-| 3 | lead+storm+pair | move@864 | +1737.1 | +1874.7 | +141 / -1399 | +5.340 / +2.960 | +4.543 / +5.781 |
-| 4 | lead+regime+storm | move@808 | +2125.3 | +2251.9 | -1726 / -1399 | +3.770 / -1.340 | -1.047 / +2.134 |
-| 5 | lead+regime+pair | vanish@806 | +2370.1 | +2898.2 | -1160 / -1399 | +8.063 / +10.387 | +20.651 / +26.755 |
-| 6 | lead+storm+pair | move@683 | +437.8 | +736.0 | -2916 / -1399 | +1.414 / +0.284 | +1.049 / +1.922 |
-| 7 | lead+pair+fade | vanish@1039 | +587.5 | +1017.0 | -12388 / -1399 | +2.989 / -1.167 | -1.706 / +0.788 |
-| 8 | lead+fade+pair | vanish@1065 | +1173.7 | +1414.0 | -6205 / -1399 | +2.318 / +4.137 | +5.549 / +6.841 |
-| 9 | lead+fade+pair | move@800 | +647.0 | +1096.2 | -5039 / -1399 | +0.941 / +0.361 | +0.963 / +1.341 |
-| 10 | lead+fade+storm | vanish@1089 | -138.6 | -124.7 | -11416 / -1399 | -0.069 / -1.369 | -1.895 / -0.721 |
-| 11 | lead+fade+storm | move@693 | +709.8 | +701.4 | -8614 / -1399 | +1.763 / -1.346 | -1.005 / -0.813 |
-| 12 | lead+storm+pair | move@827 | +342.9 | +631.4 | -12650 / -1399 | +1.549 / -1.779 | -2.443 / +0.384 |
-| 13 | lead+fade+pair | move@1098 | +1871.5 | +2125.3 | -8503 / -1399 | +2.459 / -0.024 | -2.211 / +2.898 |
-| 14 | lead+storm+pair | vanish@658 | +1844.7 | +2113.3 | +1807 / -1399 | +5.843 / +1.636 | +0.535 / +2.453 |
-| 15 | lead+storm+pair | move@1062 | +1806.1 | +1899.4 | +677 / -1399 | +4.601 / -2.297 | -2.486 / +1.353 |
-| 16 | lead+fade+storm | move@655 | +496.6 | +540.1 | -8192 / -1399 | +1.829 / -1.024 | -1.288 / -0.359 |
-| 17 | lead+regime+storm | flip@823 | +2509.9 | +2900.8 | +6183 / -1399 | +13.427 / -0.314 | +1.293 / +10.778 |
-| 18 | lead+fade+pair | flip@923 | +204.9 | +387.0 | -6534 / -1399 | +0.280 / -4.032 | -4.299 / -0.616 |
-| 19 | lead+regime+pair | flip@955 | +2787.3 | +3386.5 | +5254 / -1399 | +19.954 / +5.885 | -0.266 / -0.485 |
-| 20 | lead+regime+fade | flip@825 | +533.0 | +907.1 | -4189 / -1399 | +2.596 / -1.726 | -0.962 / +2.883 |
-| 21 | lead+pair+fade | vanish@890 | +1130.3 | +1485.8 | -13314 / -1399 | +3.298 / -0.113 | -1.159 / +1.055 |
-| 22 | lead+storm+fade | vanish@801 | +684.3 | +661.2 | -6111 / -1399 | +0.353 / +0.397 | +0.460 / +2.242 |
-| 23 | lead+storm+pair | flip@973 | +283.9 | +605.6 | -6200 / -1399 | +0.180 / -2.066 | -1.020 / +3.174 |
-| 24 | lead+storm+fade | flip@1054 | -137.8 | -171.2 | -8255 / -1399 | -0.407 / -5.229 | -5.057 / -3.954 |
-| 25 | lead+fade+storm | flip@1016 | +1533.4 | +1466.4 | -6364 / -1399 | +3.438 / -6.179 | -4.726 / -2.087 |
-| 26 | lead+regime+fade | flip@928 | +2514.4 | +2829.4 | +3023 / -1399 | +5.352 / -4.791 | -6.890 / +1.487 |
-| 27 | lead+regime+storm | flip@763 | +1406.3 | +1941.5 | +1668 / -1399 | +5.052 / -2.801 | -2.347 / +6.194 |
-| 28 | lead+pair+storm | move@852 | +2000.8 | +2004.2 | -4467 / -1399 | +5.594 / -1.092 | +0.002 / +1.039 |
-| 29 | lead+pair+storm | move@1061 | +95.0 | +329.6 | -6936 / -1399 | -1.103 / +0.244 | -0.242 / +0.769 |
-| 30 | lead+regime+storm | move@982 | +1387.7 | +1421.1 | -9972 / -1399 | +5.090 / -2.937 | -4.519 / -4.856 |
-| 31 | lead+regime+fade | move@778 | +1228.1 | +1441.3 | -5710 / -1399 | +4.937 / -2.038 | -1.671 / +0.657 |
-| 32 | lead+storm+regime | flip@927 | +2732.3 | +3216.9 | +2730 / -1399 | +6.682 / -8.347 | -9.780 / +7.757 |
-| 33 | lead+regime+pair | flip@930 | +2240.1 | +2471.5 | +689 / -1399 | +2.841 / -0.656 | -0.880 / +4.600 |
-| 34 | lead+fade+pair | vanish@743 | +1076.7 | +1218.6 | -4903 / -1399 | +2.328 / +1.783 | +1.544 / +2.366 |
-| 35 | lead+pair+fade | move@1036 | +582.8 | +633.1 | -5344 / -1399 | +1.277 / -2.257 | -1.598 / -1.006 |
-| 36 | lead+pair+fade | move@1031 | +537.1 | +501.6 | -2697 / -1399 | +1.507 / -3.254 | -4.200 / -0.562 |
-| 37 | lead+fade+storm | move@1039 | +536.9 | +580.3 | -6403 / -1399 | +0.389 / -1.487 | -0.451 / -0.053 |
-| 38 | lead+pair+storm | vanish@1132 | +344.5 | +499.2 | -11554 / -1399 | +1.464 / +1.004 | +6.845 / +9.558 |
-| 39 | lead+pair+storm | move@683 | +1749.9 | +2063.9 | -3344 / -1399 | +3.775 / +2.006 | +1.477 / +1.180 |
-| 40 | lead+fade+regime | vanish@1057 | +2520.8 | +2918.9 | -8264 / -1399 | +11.215 / +2.410 | +7.252 / +8.755 |
+| 1 | lead+regime+pair | move@923 | +3475.6 | +4283.1 | +967 / -1399 | +11.386 / +2.611 | +6.695 / +7.239 |
+| 2 | lead+fade+pair | flip@1043 | +1120.4 | +1405.7 | -10892 / -1399 | +3.324 / -1.325 | -1.845 / +0.407 |
+| 3 | lead+storm+pair | move@864 | +1737.1 | +1874.7 | +960 / -1399 | +5.340 / +3.495 | +5.060 / +5.879 |
+| 4 | lead+regime+storm | move@808 | +2125.3 | +2251.9 | -1467 / -1399 | +3.771 / -0.067 | +0.232 / +2.074 |
+| 5 | lead+regime+pair | vanish@806 | +2370.1 | +2898.2 | -1160 / -1399 | +8.063 / +10.387 | +20.651 / +25.617 |
+| 6 | lead+storm+pair | move@683 | +437.8 | +736.0 | -2738 / -1399 | +1.414 / +0.738 | +1.589 / +2.365 |
+| 7 | lead+pair+fade | vanish@1039 | +587.5 | +1017.0 | -12388 / -1399 | +2.989 / -1.167 | -1.706 / -0.054 |
+| 8 | lead+fade+pair | vanish@1065 | +1173.7 | +1414.0 | -6205 / -1399 | +2.318 / +4.137 | +5.549 / +7.415 |
+| 9 | lead+fade+pair | move@800 | +647.0 | +1096.2 | -4809 / -1399 | +0.941 / +1.030 | +1.428 / +1.525 |
+| 10 | lead+fade+storm | vanish@1089 | -138.6 | -124.7 | -11416 / -1399 | -0.069 / -1.369 | -1.895 / +0.082 |
+| 11 | lead+fade+storm | move@693 | +709.8 | +701.4 | -8519 / -1399 | +1.763 / -0.379 | -0.168 / -0.003 |
+| 12 | lead+storm+pair | move@827 | +342.9 | +631.4 | -13215 / -1399 | +1.552 / -1.076 | -1.705 / +0.494 |
+| 13 | lead+fade+pair | move@1098 | +1871.5 | +2125.3 | -9442 / -1399 | +2.463 / +1.348 | -1.067 / +2.078 |
+| 14 | lead+storm+pair | vanish@658 | +1844.7 | +2113.3 | +1807 / -1399 | +5.843 / +1.636 | +0.535 / +3.232 |
+| 15 | lead+storm+pair | move@1062 | +1806.1 | +1899.4 | +730 / -1399 | +4.602 / -0.727 | -1.023 / +1.277 |
+| 16 | lead+fade+storm | move@655 | +496.6 | +540.1 | -8034 / -1399 | +1.829 / -0.308 | -0.528 / +0.454 |
+| 17 | lead+regime+storm | flip@823 | +2509.9 | +2900.8 | +4529 / -1399 | +13.437 / +0.390 | +2.044 / +4.936 |
+| 18 | lead+fade+pair | flip@923 | +204.9 | +387.0 | -6719 / -1399 | +0.285 / -3.029 | -3.130 / -1.366 |
+| 19 | lead+regime+pair | flip@955 | +2787.3 | +3386.5 | +4678 / -1399 | +19.962 / +6.628 | +0.039 / +1.445 |
+| 20 | lead+regime+fade | flip@825 | +533.0 | +907.1 | -4168 / -1399 | +2.600 / -1.053 | -0.202 / +1.259 |
+| 21 | lead+pair+fade | vanish@890 | +1130.3 | +1485.8 | -13314 / -1399 | +3.298 / -0.113 | -1.159 / +0.788 |
+| 22 | lead+storm+fade | vanish@801 | +684.3 | +661.2 | -6111 / -1399 | +0.353 / +0.397 | +0.460 / +1.780 |
+| 23 | lead+storm+pair | flip@973 | +283.9 | +605.6 | -6616 / -1399 | +0.188 / -1.643 | -0.826 / +3.125 |
+| 24 | lead+storm+fade | flip@1054 | -137.8 | -171.2 | -8451 / -1399 | -0.399 / -4.335 | -4.311 / -2.932 |
+| 25 | lead+fade+storm | flip@1016 | +1533.4 | +1466.4 | -6769 / -1399 | +3.444 / -4.358 | -2.983 / -2.764 |
+| 26 | lead+regime+fade | flip@928 | +2514.4 | +2829.4 | +2690 / -1399 | +5.361 / -1.864 | -3.699 / -1.589 |
+| 27 | lead+regime+storm | flip@763 | +1406.3 | +1941.5 | -23 / -1399 | +5.063 / -2.783 | -2.165 / +1.999 |
+| 28 | lead+pair+storm | move@852 | +2000.8 | +2004.2 | -4052 / -1399 | +5.608 / +1.217 | +2.460 / +3.377 |
+| 29 | lead+pair+storm | move@1061 | +95.0 | +329.6 | -6834 / -1399 | -1.101 / +0.790 | +0.354 / +1.427 |
+| 30 | lead+regime+storm | move@982 | +1387.7 | +1421.1 | -9796 / -1399 | +5.091 / -1.675 | -3.599 / -2.358 |
+| 31 | lead+regime+fade | move@778 | +1228.1 | +1441.3 | -5548 / -1399 | +4.939 / -0.739 | -0.352 / +1.033 |
+| 32 | lead+storm+regime | flip@927 | +2732.3 | +3216.9 | +936 / -1399 | +6.729 / -6.187 | -7.341 / -0.983 |
+| 33 | lead+regime+pair | flip@930 | +2240.1 | +2471.5 | -1549 / -1399 | +2.841 / -0.278 | -0.787 / +1.862 |
+| 34 | lead+fade+pair | vanish@743 | +1076.7 | +1218.6 | -4903 / -1399 | +2.328 / +1.783 | +1.544 / +2.484 |
+| 35 | lead+pair+fade | move@1036 | +582.8 | +633.1 | -5473 / -1399 | +1.279 / -1.125 | -0.235 / -0.128 |
+| 36 | lead+pair+fade | move@1031 | +537.1 | +501.6 | -2830 / -1399 | +1.513 / -2.687 | -3.513 / -1.051 |
+| 37 | lead+fade+storm | move@1039 | +536.9 | +580.3 | -6099 / -1399 | +0.390 / -0.699 | +0.232 / +0.849 |
+| 38 | lead+pair+storm | vanish@1132 | +344.5 | +499.2 | -11554 / -1399 | +1.464 / +1.004 | +6.845 / +8.351 |
+| 39 | lead+pair+storm | move@683 | +1749.9 | +2063.9 | -2664 / -1399 | +3.775 / +3.318 | +2.905 / +2.731 |
+| 40 | lead+fade+regime | vanish@1057 | +2520.8 | +2918.9 | -8264 / -1399 | +11.215 / +2.410 | +7.252 / +8.043 |
 
 - forager above line_cook where a pair or regime is drawn: 32 of 33 by val, 32 of 33 by service before the twist
-- old_recipe below a flat seat (both paying the idle fee): 29 of 40 (72 %)
-- forager's edge a step: +3.926 before the twist, -0.680 after (-17 % kept)
-- after a pit stop: stale -0.240 a step, retrained on the tape +2.736: 71 % of the lost edge won back
+- old_recipe below a flat seat (both paying the idle fee): 30 of 40 (75 %)
+- forager's edge a step: +3.930 before the twist, +0.108 after (3 % kept)
+- after a pit stop: stale +0.541 a step, retrained on the tape +2.310: 52 % of the lost edge won back
 
 Twenty whole `demo` matches (the study `twenty_demo_matches` in the rules' tests: training cut to
-36 s, the five house seats and one dark seat) back the rest of section 2's demands: the winner was
-`forager` 6 times, `sous_chef` 5, `taster` 4, `line_cook` 3, `old_recipe` 1 and the dark seat 1;
-val at the buzzer ranked with profit before the twist at a mean Spearman of +0.56; of the
-sous-chef's stops, 5 of 9 made after the twist paid against `forager` and 9 of 11 made before it
-cost; every trading seat that made money ranked above the dark seat (57 of 57). The dark seat's one
-win came on a seed where every kitchen lost more than its idle fee.
+36 s, the five house seats and one dark seat) back the rest of section 2's demands. Before the
+harness round's tuning (a full flip, a clean move, the retrain at λ 10⁻³ × rows on a quarter of the
+tape ×5) and after it:
+
+| seed | twist before / after | winner before | profit | winner after | profit |
+| --- | --- | --- | --- | --- | --- |
+| 1 | vanish@254 / vanish@254 | line_cook | +5453 | line_cook | +5452 |
+| 2 | move@329 / move@329 | taster | +3453 | taster | +3721 |
+| 3 | flip@343 / flip@343 | sous_chef | +4284 | sous_chef | +4364 |
+| 4 | vanish@265 / vanish@265 | line_cook | +1022 | line_cook | +1030 |
+| 5 | vanish@344 / vanish@344 | taster | +3167 | taster | +3152 |
+| 6 | vanish@384 / vanish@384 | forager | +6527 | forager | +6523 |
+| 7 | move@245 / move@245 | sous_chef | -135 | line_cook | +141 |
+| 8 | vanish@219 / vanish@219 | forager | +3847 | forager | +3847 |
+| 9 | vanish@240 / vanish@240 | sous_chef | +1785 | taster | +1779 |
+| 10 | move@243 / move@243 | forager | +845 | forager | +1445 |
+| 11 | flip@229 / flip@229 | dark | -480 | dark | -480 |
+| 12 | move@260 / move@260 | old_recipe | +3919 | old_recipe | +4255 |
+| 13 | vanish@348 / vanish@348 | taster | -287 | taster | -285 |
+| 14 | flip@249 / flip@249 | taster | -407 | taster | +203 |
+| 15 | flip@362 / flip@362 | sous_chef | +1170 | sous_chef | +2100 |
+| 16 | flip@364 / flip@364 | forager | +5078 | forager | +5368 |
+| 17 | flip@287 / flip@287 | line_cook | -229 | line_cook | +326 |
+| 18 | move@341 / move@341 | forager | +10725 | forager | +12116 |
+| 19 | vanish@231 / vanish@231 | forager | +2042 | forager | +2031 |
+| 20 | move@287 / move@287 | sous_chef | -339 | line_cook | -193 |
+
+- the winner ended in profit 17 of 20 times (14 before); the spread between the first and last
+  kitchen had a median of 4,000 (3,620) and was never under 547
+- the winner was `forager` 6 times, `line_cook` 5, `taster` 5, `sous_chef` 2, `old_recipe` 1 and
+  the dark seat 1 (seed 11, before and after: an early flip on a seed with a weak storm and fade,
+  where every kitchen lost over 1,100 and the dark seat lost its idle fee, 480); every trading seat
+  that made money ranked above the dark seat (68 of 68)
+- val at the buzzer ranked with profit before the twist at a mean Spearman of +0.57; the lead on
+  the training board changed hands in 19 of 20 matches, and last year's recipe was below every
+  trained seat at the buzzer in all 20
+- of the sous-chef's own stops, 5 of 9 made after the twist paid against `forager` and 7 of 11
+  made before it cost (9 of 11 before the tuning): its trigger, a fall of 150, is a crude rule
+
+**The pit study** (`secret_ingredient_market pits --seeds 1-40`, the demo's sizes): the forager's
+network at 128 units paper-trades the quiet service with the idle fee, left alone, or stopped at
+half of service or at the window's opening, flat for 12 steps (a tape fetched, a retrain, an upload
+checked), then running the sous-chef's retrain on the tape so far. Before the tuning a stop at half
+after the twist paid 9 of 32 (mean −659 against staying), one before it cost 8 of 8, and never
+stopping was best on 31 of 40 seeds. After it: a stop at half after the twist paid 21 of 32 (mean
++62), one before the twist cost 5 of 8 (mean −130), a stop at the window's opening, always before
+the twist, cost 28 of 40 (mean −165), and never stopping was best on 12 of 40. A weaker retrain
+(λ 30) paid as often after the twist but cost three times as much before it.
+
+The `show` preset (`the_show_preset_plays_a_full_training_and_service`, four seeds on the
+in-memory host): forty tastings, 102 uploads, the twist between steps 741 and 1,004 of 2,100,
+inside the pit window (420 to 1,574) with 570 steps or more after it, a sous-chef stop in each,
+one winner, every winner in profit (+2,097 to +10,551). The lead changed hands 1 to 9 times in
+training. Twelve seats, the most allowed (`twelve_seats_play_a_demo`): the demo plays through; the
+slowest upload check took 15 ms, the slowest qualification call 2.4 ms, the slowest model call
+78 µs.
 
 ## 5. The model loop
 
@@ -316,8 +372,10 @@ stores a match media file, served by the existing `/api/matches/{id}/media` rout
 `too_soon`: under `upload_gap_s` since the seat's last accepted upload (failed ones count, and count
 toward `max_uploads`). Check failures (`over_cap`, `not_a_model`, `slow`) arrive as `upload_failed`.
 **Backing** opens at the reveal and closes at the buzzer: one pool; at the end stakes on the winner
-share it pro rata (integer division; remainder, or the whole pool if nobody backed the winner, to the
-crowd house). Odds shown: `pool / stakes on the seat`. Crowd chips have their own `Ledger`.
+share it pro rata (integer division; the remainder to the crowd house). If nobody backed the
+winner, every stake goes back: the house never takes a pool it did not earn, and a chip on a seat
+returns what the odds said or comes home. Odds shown, `crowd.odds`: `pool / stakes on the seat`,
+to two decimals, what a chip on it returns if it wins. Crowd chips have their own `Ledger`.
 
 ## 7. The live document
 
@@ -338,7 +396,7 @@ interface SiPublic {
   market: { step: number; steps: number; mark: number; fair: number; bid: number | null;
             ask: number | null; volume: number; feeds: number[] } | null;      // service and over
   pit: { open: boolean; opens_in_ms: number | null; closes_in_ms: number | null; tapes: { name: string; step: number }[] };
-  crowd: { open: boolean; pool: number; stakes: Record<string, number>; backers: number };
+  crowd: { open: boolean; pool: number; stakes: Record<string, number>; odds: Record<string, number>; backers: number };
   opened: { kinds: Json[]; twist: { kind: 'flip' | 'move' | 'vanish'; step: number } | null } | null }  // over
 interface SeatPublic {
   seat_id: string; name: string; entry: string; note: string; house_id: string | null; status: Status;
@@ -376,7 +434,7 @@ k, val_0, …, val_n]` each tasting, `seats` order; `mark` `[at_ms, mark, fair]`
 | `pit_ended` | `{ seat_id, at_step, upload_id, digest, retrained }` | Ridge & Co is back on #44. |
 | `model_fault` | `{ seat_id, upload_id, status, detail }` | Taster's locked model failed to load: running #12. |
 | `ingredient_opened` | `{ kinds, twist }` | A lead on Freight at lag 2 and a regime on Search; the lead flipped at step 840. |
-| `backing_paid` | `{ pool, winners, paid }` | 2,400 paid to 9 who backed Forager. |
+| `backing_paid` | `{ pool, winners, paid, refunded }` | 2,400 paid to 9 who backed Forager. / Nobody backed Forager: 1,200 chips go back to 14 backers. |
 | `ruling` | `{ seat_id?, text }` | Upload #31 came after the buzzer; refused. |
 | `stage_ended` | `{ winner, profit, bytes, uploads }` | Forager wins, +1,120, on 41 KiB. |
 
@@ -385,7 +443,8 @@ k, val_0, …, val_n]` each tasting, `seats` order; `mark` `[at_ms, mark, fair]`
 `standings` by profit; ties: higher locked val, fewer uploads, `ctx.rng("tiebreak")`. Row: `score`
 profit; `headline` `+1,120 · 41 KiB · 23 uploads · 1 pit stop`; `detail` `{ profit, equity, fees,
 idle_paid, volume, uploads, failed, locked { upload_id, digest, bytes, val }, pit { start_step,
-end_step, upload_id, profit_before, profit_after } | null, faults }`. `summary` `{ ingredient, twist,
+end_step, upload_id, profit_before, profit_after } | null, faults, profit_at_twist, slowest_call_us,
+slowest_call_step }` (the last three for the commentary: a model call's time is wall time). `summary` `{ ingredient, twist,
 uploads { total, failed, by_seat }, val_vs_profit, pits { called, paid_off }, crowd { backers, staked,
 paid_out } }`: `val_vs_profit` the Spearman of locked val against profit; `paid_off` the stops after
 which profit per step beat the rate before.
@@ -406,7 +465,7 @@ which profit per step beat the rate before.
 | `si.actions` | per seat per running model: SHA-256 over the float32 bytes of every action; call counts | public |
 | `si.result` | per seat `{ E0, E1, profit, fees, idle_paid }`, 10⁻⁸ units | public |
 | `si.open` | the opening, at `over` | public |
-| `si.crowd` | each backing and the payout | public |
+| `si.crowd` | each backing, each refund on a disqualification, and the payout `{ winner, pool, paid, remainder, refunded, winners }` | public |
 | `si.checks` | every 100 steps: exchange cash sum, net position, crowd totals | admin |
 
 **Published at the end** (`AtEnd`): each upload as `upload-<digest>.onnx`, `si-validation.csv`,
@@ -443,28 +502,60 @@ and a button per organizer action.
 
 ## 11. The harness scenario
 
-`apps/harness/src/games/secret_ingredient.ts`, `demo`, 8 seats, 20 spectators, no gateway. Script
-teams fetch the reveal files from `/media`, run `chef.py` and upload over HTTP with seat tokens.
-- **Teams:** house `line_cook`, `forager`, `old_recipe`, `sous_chef`. `sprinter`: `linear`, growing
-  budget, uploads every 12 s from tasting 1, never stops. `slow_cook`: `select`, three uploads, the
-  last 5 s before the buzzer. `burnt_toast`: a text file (`not_a_model`), a 200 KiB file
-  (`over_cap`), one inside the gap (`too_soon`), a passing model, then one after the buzzer
-  (`not_open`). `pitter`: `rff`; `pit_stop` at half of service, retrains on the tape with
-  `--weight-tail 120:5`, uploads, sends `pit_return` once it passes.
-- **Crowd:** each backs 10–100 chips on one of the top three by val with probability 0.6; one sends
-  bad actions (backing after the buzzer or beyond its balance, `pit_stop` with a spectator token).
-- **Checks**, from `record.jsonl` and the published files: each `si.lock` is the latest passing
-  `si.upload` received before the buzzer; each file's SHA-256 equals its frames' digest; each
-  `si.taste` recomputes with `chef.py taste` on the opened slice to the credit, and each val in
-  `si.tasting` is the mean of its rows; no upload after the buzzer passed outside its seat's
-  `si.pit`, and a seat's running digest changes only at a `si.pit` end; in a stop, every fill of the
-  seat carries `pit_flatten` and `si.actions` counts no call; stops lie in the window, at most
-  `pit_stops` each; `si.open` matches `si.commit` and the dataset, slices and service path hash to
-  their digests; cash 0 and positions net 0 in every `si.checks`; the crowd payout recomputes;
-  standings recompute from `si.result`; one winner; the chain verifies; no feed gaps.
-- **Determinism:** `quick_test`, the five house seats, twice with one seed, `--no-video`: `si.upload`,
-  `si.taste`, `si.lock`, `si.pit`, `si.fills`, `si.actions` and the standings byte-identical.
-- **Stills:** the card; val a third in; a failed upload; the lock; a pit stop and return; the opening.
+`apps/harness/src/games/secret_ingredient.ts`, `demo`, 10 seats, 20 spectators, no gateway. Script
+teams fetch the reveal files from `/media`, run `chef.py` from a Python environment outside the
+repository (`BOTSHOT_SI_PYTHON`; without numpy and onnx the run stops at once and says how to make
+one) and upload over HTTP with seat tokens. `--model` means nothing here and is noted, not obeyed.
+- **Teams:** house `line_cook`, `forager`, `old_recipe`, `sous_chef` (with `--seats` over 10, then
+  `taster` and more house seats). `sprinter`: `linear` on 1,000 more rows each time, an upload every
+  12 s from the first tasting, never stops. `slow_cook`: `select` at 48, 96 and 160 candidates,
+  uploads at a third, two thirds and 5 s before the buzzer. `pitter` and `stayer` upload the same
+  `rff` file at tasting 2; at half of service `pitter` calls `pit_stop`, retrains with `--tape` on
+  the published tape (the last 100 rows or quarter weighted ×10), uploads and sends `pit_return`
+  once it passes; `stayer` never stops, so each run says whether the stop paid. `burnt_toast`: an
+  upload in the reveal (`not_open`), a text file (`not_a_model`), one at once (`too_soon`), a
+  200 KiB file (`over_cap`), a model too slow for the check (`slow`), then a passing file until
+  `upload_limit`; disqualified, it draws `seat_out`. `no_show` never uploads: a stop before the
+  window (`pit_closed`) and with no model (`dark`). The pitter's mistakes draw `not_in_pit`,
+  `bad_step`, `in_pit`, `no_upload` and `no_stops_left`.
+- **Crowd:** each spectator decides once a third of the tastings are in, and some again near the
+  end: the board's top three, anyone with a model, the long shot or a house fan, 10–100 chips; one
+  backs every kitchen with a model before the buzzer, so some backer of the winner is paid. A
+  heckler sends bad actions: a pit stop, an upload, `end_training` and a ruling with a spectator
+  token (`forbidden`), a stake beyond its balance (`insufficient`), of nothing or in words
+  (`bad_stake`), on nobody (`unknown_seat`), on the disqualified seat (`seat_out`), after the buzzer
+  (`betting_closed`), an unknown action (`unknown_action`), an upload with its token (`401`).
+- **Organizer:** a ruling and a blank one (`bad_text`); disqualifying nobody (`unknown_seat`),
+  `burnt_toast`, and it again (`seat_out`); `end_training` in service (`not_training`); a pause
+  of six seconds in training (the clock, the tasting clock and the sprinter's upload gap hold, and
+  an upload sent while paused is refused, `409`) and one in service after the pitter is back (no
+  step, no series point, no profit moves; a pit stop sent while paused is refused). `bad_file` is
+  the only error not drawn: the host refuses an upload to another slot before the game sees it.
+- **Checks**, from `record.jsonl` and the published files: every upload published under its
+  digest, its SHA-256, and the lock, taste and action frames naming it; the reveal's files, the
+  validation slices, the service path and every pit tape hash to what was committed before the
+  reveal, and the opening to the commitment; every `si.taste` recomputes with `chef.py taste` on
+  the opened slice to the credit, and each val in `si.tasting` is the mean of its rows; each
+  `si.lock` is the latest passing upload received before the buzzer; after the buzzer only a
+  seat's own stop takes uploads and what runs changes only at a stop's end; in a stop every fill
+  of the seat carries `pit_flatten` and no call is counted, stops lie in the window, at most
+  `pit_stops` each; cash 0 and positions net 0 in every `si.checks` and every organizer document;
+  standings recompute from `si.result`; one winner everywhere; the crowd pool replays from
+  `si.crowd` (paid pro rata, or every stake back when nobody backed the winner), the odds on screen
+  are the pool over each seat's stakes in every organizer document, and paid backers see their
+  winnings in their own documents; both pauses hold; every deliberate mistake gets its error; the
+  dark seat ranks below every kitchen that made money; the match's archive without the video is
+  under 60 MB; the chain verifies; no feed gaps.
+- **Determinism:** `quick_test`, the five house seats, twice with one seed, the second paused in
+  training and in service, `--no-video`: `si.upload`, `si.taste`, `si.lock`, `si.pit`, `si.fills`,
+  `si.actions` and the standings byte-identical.
+- **Stills:** the card; val a third in; a failed upload; the lock; a pit stop and its return; the
+  ingredient opened; the winner; each pause.
+- **The archive:** a demo's match archive is about 35 MB without the video, nearly all of it the
+  replay (every public and organizer document, about 20 KB each, twice a second); the uploads are
+  0.3 MB. The run folder holds that archive and the harness's own copies of the replay and the
+  public feed, about 80 MB: those copies, and the determinism matches' archives, need not be
+  published.
 
 ## 12. Open questions for the owner
 
