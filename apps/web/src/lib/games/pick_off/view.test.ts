@@ -178,10 +178,11 @@ describe('the book', () => {
 			]
 		});
 		const v = bookView(p, settings, 0, new Map([['d', 'ask']]));
+		// The news first: the fresh pull, then the full side, then the far quote.
 		expect(v.away.ask.map((c) => [c.seat_id, c.why])).toEqual([
+			['d', 'pulled'],
 			['b', 'full'],
-			['c', 'far'],
-			['d', 'pulled']
+			['c', 'far']
 		]);
 		// b still quotes the bid at the touch, so only its ask is away.
 		expect(v.away.bid.map((c) => c.seat_id)).toEqual(['c', 'd']);

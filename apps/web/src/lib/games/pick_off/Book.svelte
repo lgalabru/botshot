@@ -55,7 +55,7 @@
 	{@const chips = book.away[sd]}
 	<div class={['away', sd]}>
 		<span class="aw">{sd === 'ask' ? 'asks away' : 'bids away'}</span>
-		{#each chips.slice(0, 3) as c (c.seat_id)}
+		{#each chips.slice(0, 2) as c (c.seat_id)}
 			<span class={['chip', c.why]} style:--c={seatColor(c.seat_id)} title="{seatName(c.seat_id)}: {chipText(c)}">
 				<SeatAvatar seatId={c.seat_id} size={13} />
 				<span class="cn">{shortName(seatName(c.seat_id), 8)}</span>
@@ -64,7 +64,7 @@
 		{:else}
 			<span class="none">every maker is in the ladder</span>
 		{/each}
-		{#if chips.length > 3}<span class="more num">+{chips.length - 3}</span>{/if}
+		{#if chips.length > 2}<span class="more num">+{chips.length - 2}</span>{/if}
 	</div>
 {/snippet}
 

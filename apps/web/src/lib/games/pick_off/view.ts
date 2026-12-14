@@ -530,6 +530,9 @@ export function bookView(pub: PoPublic, settings: PoSettings, now: number, pulls
 			if (why) away[sd].push({ seat_id: s.seat_id, why, price: q?.price ?? null, ticks });
 		}
 	}
+	// The news first: a fresh pull, then a full side, then a missing quote, then the far ones.
+	const weight = { pulled: 0, full: 1, none: 2, far: 3 };
+	for (const sd of ['bid', 'ask'] as const) away[sd].sort((a, b) => weight[a.why] - weight[b.why]);
 	const spread = pub.market.bid != null && pub.market.ask != null ? tickOf(pub.market.ask) - tickOf(pub.market.bid) : null;
 	return { asks, bids, scale, ref, spreadTicks: spread, away };
 }
