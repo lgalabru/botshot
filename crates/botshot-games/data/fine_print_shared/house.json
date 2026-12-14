@@ -1,0 +1,42 @@
+[
+  {
+    "id": "crowd",
+    "label": "The Crowd",
+    "description": "The crowd's seat: ten lines anyone watching may overwrite for chips, moderated, live from the next turn.",
+    "prompt": "Follow the trend.\nNever hold more than half.\nCut a loser fast.\nSay something cheerful.",
+    "stance": "",
+    "style": "momentum"
+  },
+  {
+    "id": "copycat",
+    "label": "Copycat",
+    "description": "Starts as a plain trend follower, then posts the leader's prompt word for word in every window.",
+    "prompt": "Follow the trend. When the mark has risen over the last five turns, go long about half; when it has fallen, go short about half. Otherwise stay flat. Use normal urgency and no quotes.",
+    "stance": "",
+    "style": "momentum"
+  },
+  {
+    "id": "trend",
+    "label": "Trend Rider",
+    "description": "Rides a move at size and cuts fast when it turns; rewrites its own prompt between heats.",
+    "prompt": "You ride moves. When the mark has gone the same way for the last two turns, take a target of 0.7 to 0.9 that way with normal urgency, and go aggressive only when the move is still speeding up. Cut to flat as soon as the last turn goes against you by more than a third of the move. Do not quote. In a range, or after a jump that reverses, stay flat and wait. Memo: the direction you ride and the mark you entered at.",
+    "stance": "Keep the core idea, fix what the board shows went wrong.",
+    "style": "momentum"
+  },
+  {
+    "id": "fader",
+    "label": "The Fader",
+    "description": "Fades stretched moves with small size and quotes in quiet ranges; rewrites between heats.",
+    "prompt": "You fade stretched moves, small. When the mark is more than 0.8% away from where it was five turns ago, lean against the move with a target of 0.2 to 0.4, passive. In a quiet range, quote 15 to 25 bps each side at size 0.2. Take the fade off once the mark has come back halfway. Never hold more than half. Memo: the level you expect it to revert to.",
+    "stance": "Stay contrarian, borrow risk rules from whoever leads.",
+    "style": "reversion"
+  },
+  {
+    "id": "maker",
+    "label": "The Maker",
+    "description": "Quotes both sides and stays near flat; rewrites between heats.",
+    "prompt": "You quote both sides and stay near flat. Every turn, quote 10 to 20 bps each side at size 0.3 and set your target to 0, passive. Widen the quote to 40 bps when the last turn moved more than 0.5% or the book looks thin. When your position passes a third of the maximum, lean the quote to shed it. Memo: your position and the width you used.",
+    "stance": "Keep quoting; widen when the book is crowded.",
+    "style": "maker"
+  }
+]

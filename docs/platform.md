@@ -37,12 +37,13 @@ All twelve are known, so the id is a closed set:
 ```
 the_squeeze  stop_hunt  pick_off  the_pit  secret_ingredient  paper_trail
 fine_print   the_desk   burn_rate earnings_call  table_stakes  last_call
-fine_print_shared
+fine_print_shared  stop_hunt_full
 ```
 
 A format can have two ids: a later version is added under a new id with the same number, and
 the first one is marked `retired` (Fine Print's arena game `fine_print` and its module game
-`fine_print_shared` are both 7). A retired game stays in the catalog, its matches still load
+`fine_print_shared` are both 7; Stop Hunt's first stage `stop_hunt` and its full game
+`stop_hunt_full` are both 2). A retired game stays in the catalog, its matches still load
 and replay, and the API still creates matches of it; it is only left out of the menu an
 organizer creates a match from and off the home page.
 

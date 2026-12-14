@@ -4,6 +4,7 @@
 	import { onMount } from 'svelte';
 	import Banner from '#lib/show/Banner.svelte';
 	import Board, { type BoardRow } from '#lib/show/Board.svelte';
+	import Bracket, { type BracketRound } from '#lib/show/Bracket.svelte';
 	import ChatFeed, { type ChatMessage } from '#lib/show/ChatFeed.svelte';
 	import Confetti from '#lib/show/Confetti.svelte';
 	import Countdown from '#lib/show/Countdown.svelte';
@@ -26,6 +27,24 @@
 	// One roster on screen: twelve seats, twelve colours.
 	assignSeats(SEATS.map((s) => s.id));
 	const seatName = (id: string | null) => SEATS.find((s) => s.id === id)?.name ?? id ?? '';
+
+	// --- Bracket: eight seats, the first round decided, a semi-final live ---
+	let mirror = $state(true);
+	const team = (i: number, won: boolean | null, health: number | null = null) => ({ seatId: SEATS[i]!.id, name: SEATS[i]!.name, seed: i + 1, won, health });
+	const none = { seatId: null, name: '', seed: null, won: null };
+	const bracketRounds: BracketRound[] = [
+		{
+			label: 'Quarter-finals',
+			games: [
+				{ key: 'q1', a: team(0, true), b: team(7, false), tag: 'KO' },
+				{ key: 'q2', a: team(3, false), b: team(4, true), tag: 'EQ' },
+				{ key: 'q3', a: team(1, true), b: team(6, false), tag: 'EQ' },
+				{ key: 'q4', a: team(2, true), b: team(5, false), tag: 'KO' }
+			]
+		},
+		{ label: 'Semi-finals', current: true, games: [{ key: 's1', a: team(0, null, 0.82), b: team(4, null, 0.31), live: true, featured: true }, { key: 's2', a: team(1, null, 0.9), b: team(2, null, 0.64), live: true }] },
+		{ label: 'Final', games: [{ key: 'f', a: none, b: none }] }
+	];
 
 	// --- Board ---
 	let values = $state(SEATS.slice(0, 8).map(() => 1000));
@@ -274,6 +293,14 @@
 		<section class="panel" aria-labelledby="h-depth">
 			<h2 id="h-depth">Depth chart</h2>
 			<DepthChart {bids} {asks} height={220} label="Order book depth" />
+		</section>
+
+		<section class="panel span3" aria-labelledby="h-bracket">
+			<div class="spread">
+				<h2 id="h-bracket">Bracket</h2>
+				<label class="small"><input type="checkbox" bind:checked={mirror} /> Two halves facing the final</label>
+			</div>
+			<Bracket rounds={bracketRounds} {mirror} />
 		</section>
 
 		<section class="panel span3" aria-labelledby="h-crawl">

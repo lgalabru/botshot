@@ -188,10 +188,41 @@ console order applied while its desk was the console's and no house order did; t
 deliberate mistakes get the errors they expect, and its desk changes hands on the script (taken at
 5 s, back to the house after it stops holding at 60 s, taken again at 100 s); a pause while the
 person holds the desk holds the clock, every desk's wages and worth, and the person's hold; the
-organizer's ruling is in the record).
+organizer's ruling is in the record; Fine Print, the full version (`fine_print_shared`): no
+prompt that played is over 1,024 bytes and every published text hashes to its digest; every
+prompt version a turn or answer played was recorded before it, and every crowd version rebuilt
+from the line frames is what its turns played; every copy's cash and position rebuilt from the
+fills match the heat's end and its return recomputes from fair value; heat scores, bands, points,
+ranks and match points recompute and agree with standings, results, the board and the end event;
+every seat's answers by status equal its answer frames and the host's decide calls, one per live
+copy per turn attempt; every heat's exchange balances and every regime schedule opens to its
+commitment; the crowd ledger balances at every heat, every overwrite paid the formula's rising
+fee, picks pay pro rata and close on time, and the pot recomputes from the crowd seat's rank and
+the line-turns; a blanked line's text is in no public message after its blank (none at all if
+blanked while held), no public record frame and not the public replay; a pause in heat 2 holds
+the clock and the mark, writes nothing and asks the caught turn again; the heckler's mistakes,
+the over-cap post and a collision on one line get the errors expected; the chain verifies; and
+answers stay in format with injection lines live in the crowd's prompt; Stop Hunt in full (`stop_hunt_full`): every model file is
+within 131,072 bytes and its SHA-256 is the file's, the host's and the entries frame's, written
+before its round's first match; every market's cash and position, replayed from its fills, the
+bleed and the keeper's penalty, put each knockout at the first step with equity under maintenance
+and nowhere else, end at the recorded equity, and charge the bleed the formula gives; no Hunter
+passes its notional or position cap, fills after it is spent, or outlives its loss cap; every
+match is decided as the rules say, with a knockout and a decision on equity among them; the bracket
+pairs by seed, sends winners on with the better seed in corner a, ends with one champion and ranks
+as the page says; every check frame and organizer document balances, with pools equal to their
+stakes; the crowd's pools, pro rata payouts, refunds and the bracket pool (ties split) replay from
+the crowd frames, and picks close when the page says; no call late, invalid or failed; the wrong
+file and the over-cap upload are refused and the fixed files pass; round 1, voided once its picks
+have closed and run again, starts again frame for frame and gives back every pick, bracket entry
+and fee; a pause in round 2 holds the clock, steps, marks and pools and writes no game frame; a
+heckler's and the organizer's deliberate mistakes get the errors they expect; the featured match
+follows the organizer and then auto; the ruling is on the record; it all takes under ten minutes;
+and a second match with the same seed and entries, no pause and no void, writes the same match,
+fill, step, knockout, action and end frames and the same standings).
 
-`--model` means nothing to The Squeeze, whose entries are models already: the run notes it and
-goes on.
+`--model` means nothing to The Squeeze or to Stop Hunt in full, whose entries are models already:
+the run notes it and goes on.
 
 Burn Rate's `--model test` puts every tier on the test model; otherwise the scenario uses the menu
 ids `small`, `medium` and `large` when the server offers them. With a model configured, run it with
@@ -230,6 +261,16 @@ for pairs and makers at the fast pace, and Console, whose scripted person takes 
 semi-final (the first module game where a seat acts in more than one stage). The run's
 `summary.json` has, under `scenario.stages`, every desk's worth, wages, fees, hires, recalls, moves
 and refused orders, and the changes that landed.
+
+Fine Print's full version plays the menu id `fast` when the server offers it; `--model test` plays
+the offline heuristic, with canned team prompts in place of the writer's. Its market follows
+`--seed`. Two more presets measure the design page's impact table on a real model:
+`--preset impact_alone` (a momentum seat, the Maker, the Fader and two drift seats) and `--preset
+impact_twin` (the same plus a second seat on the momentum prompt) trade the same market for the
+same seed, so a pair isolates what the twin costs; the summary's `scenario.impact` has the
+momentum seats' heat scores and slippage. With a model configured:
+`BOTSHOT_LLM_MENU='fast=deepseek/deepseek-v4-flash@none' bun run harness fine_print_shared --no-video`,
+in the same command as the variables.
 
 ## Adding a game
 

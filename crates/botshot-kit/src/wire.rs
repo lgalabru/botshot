@@ -39,12 +39,14 @@ pub enum GameId {
     LastCall,
     /// Fine Print's full version, a module game beside the first one's arena game.
     FinePrintShared,
+    /// Stop Hunt's full version, a module game beside the first stage's arena game.
+    StopHuntFull,
     /// The reference module game. Compiled into the server only with its `sandbox` feature.
     Sandbox,
 }
 
 impl GameId {
-    pub const ALL: [GameId; 14] = [
+    pub const ALL: [GameId; 15] = [
         Self::TheSqueeze,
         Self::StopHunt,
         Self::PickOff,
@@ -58,6 +60,7 @@ impl GameId {
         Self::TableStakes,
         Self::LastCall,
         Self::FinePrintShared,
+        Self::StopHuntFull,
         Self::Sandbox,
     ];
 
@@ -77,17 +80,19 @@ impl GameId {
             Self::TableStakes => "table_stakes",
             Self::LastCall => "last_call",
             Self::FinePrintShared => "fine_print_shared",
+            Self::StopHuntFull => "stop_hunt_full",
             Self::Sandbox => "sandbox",
         }
     }
 
     /// Its number in `Games.md`; 0 for `sandbox`, which is not one of the twelve. Written out
     /// per id because a format can have two ids: a later version beside a first one that keeps
-    /// its recorded matches (`fine_print` and `fine_print_shared` are both 7).
+    /// its recorded matches (`fine_print` and `fine_print_shared` are both 7, `stop_hunt` and
+    /// `stop_hunt_full` both 2).
     pub fn number(self) -> u32 {
         match self {
             Self::TheSqueeze => 1,
-            Self::StopHunt => 2,
+            Self::StopHunt | Self::StopHuntFull => 2,
             Self::PickOff => 3,
             Self::ThePit => 4,
             Self::SecretIngredient => 5,
@@ -449,6 +454,8 @@ mod tests {
         }
         assert_eq!(GameId::TheSqueeze.number(), 1);
         assert_eq!(GameId::StopHunt.number(), 2);
+        assert_eq!(GameId::StopHuntFull.number(), 2);
+        assert_eq!(GameId::StopHuntFull.as_str(), "stop_hunt_full");
         assert_eq!(GameId::FinePrint.number(), 7);
         assert_eq!(GameId::FinePrintShared.number(), 7);
         assert_eq!(GameId::TheDesk.number(), 8);
@@ -470,6 +477,8 @@ mod tests {
         }
         let sevens: Vec<_> = GameId::ALL.iter().filter(|id| id.number() == 7).collect();
         assert_eq!(sevens, [&GameId::FinePrint, &GameId::FinePrintShared]);
+        let twos: Vec<_> = GameId::ALL.iter().filter(|id| id.number() == 2).collect();
+        assert_eq!(twos, [&GameId::StopHunt, &GameId::StopHuntFull]);
     }
 
     #[test]
