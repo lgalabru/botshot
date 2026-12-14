@@ -71,7 +71,7 @@
 					{:else if r.baseline}
 						<span class="flag base" title="Reads the prior and nothing else: it scores exactly 0 by design">Baseline · 0</span>
 					{:else if r.top}
-						<span class={['what', { hot: r.top.p >= pub.threshold }]}>{cellName(pub, r.top.company, r.top.outcome)} <b class="num">{prob(r.top.p)}</b></span>
+						<span class={['what', { hot: r.top.p >= pub.threshold }]}><span class="cell">{cellName(pub, r.top.company, r.top.outcome)}</span> <b class="num">{prob(r.top.p)}</b></span>
 					{/if}
 				</div>
 				<div class="foot num">
@@ -237,9 +237,15 @@
 		min-width: 0;
 		min-height: 1.1em;
 	}
+	/* The cell's name gives way before its number does. */
 	.what {
+		display: flex;
+		gap: 0.3em;
 		color: var(--text-2);
 		white-space: nowrap;
+		min-width: 0;
+	}
+	.what .cell {
 		overflow: hidden;
 		text-overflow: ellipsis;
 		min-width: 0;
@@ -249,6 +255,7 @@
 		font-weight: 800;
 	}
 	.what b {
+		flex: none;
 		font-weight: 900;
 	}
 	.flag {

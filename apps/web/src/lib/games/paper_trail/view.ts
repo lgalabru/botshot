@@ -909,6 +909,13 @@ export function bustAt(events: DocEvent[], pub: PtPublic, now: number, points: P
 
 // --- The reveal ---
 
+/** The menu's label without its asides, for a row with little room: "Merger (it is the
+ * target)" reads "Merger", "Leaked earnings: miss" reads "Earnings: miss". */
+export function plainLabel(label: string): string {
+	const s = label.replace(/\s*\([^)]*\)\s*$/, '').replace(/^Leaked\s+/i, '');
+	return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
 export interface RevealLine {
 	company: number;
 	ticker: string;
@@ -936,7 +943,7 @@ export function revealLines(pub: PtPublic, flipped: number): RevealLine[] {
 			name: co.name,
 			flipped: c < flipped,
 			outcome: o,
-			label: eventLabel(pub, o),
+			label: plainLabel(eventLabel(pub, o)),
 			jumpPct: o === 'none' ? 0 : eventJump(pub, o),
 			close: r.closes[c] ?? co.price,
 			fairEnd: r.fair_end[c] ?? co.price,

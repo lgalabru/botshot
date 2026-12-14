@@ -10,6 +10,7 @@ import {
 	isBaseline,
 	jumpText,
 	pct,
+	plainLabel,
 	positionWords,
 	pricePoints,
 	prob,
@@ -122,6 +123,11 @@ describe('words', () => {
 		expect(prob(0.004)).toBe('<1 %');
 		expect(positionWords(-20, 98.1)).toBe('Short 20 at 98.10');
 		expect(positionWords(0, null)).toBe('Flat');
+	});
+	test('a reveal row drops the menu label’s asides', () => {
+		expect(plainLabel('Merger (it is the target)')).toBe('Merger');
+		expect(plainLabel('Leaked earnings: miss')).toBe('Earnings: miss');
+		expect(plainLabel('IPO filing')).toBe('IPO filing');
 	});
 	test('refusals read in plain words, keeping the cap and the wait', () => {
 		expect(refusalWords('over_cap: Over your cap in ORCA: at most 83 lots.')).toBe('Over your cap in ORCA: at most 83 lots.');
