@@ -281,6 +281,7 @@ impl TestMatch {
         self.spectators.push(Spectator {
             id,
             name: name.into(),
+            origin: String::new(),
         });
         self
     }
@@ -590,7 +591,11 @@ impl Host for TestHost {
                 Scripted::Pause => self.pauses += 1,
                 Scripted::Join(name) => {
                     let id = format!("c{}", self.spectators.len() + 1);
-                    self.spectators.push(Spectator { id, name });
+                    self.spectators.push(Spectator {
+                        id,
+                        name,
+                        origin: String::new(),
+                    });
                     lock(&self.captured).spectators_after = Some(self.spectators.clone());
                 }
                 Scripted::Act(actor, action) => {
@@ -738,6 +743,26 @@ mod tests {
         }
 
         fn run_stage(&self, ctx: &mut StageCtx) -> StageEnd {
+            if let Some(loader) = ctx.loader() {
+                // The reader seam, as a game reaches it: load, then read with the last file.
+                let reader = loader
+                    .load_reader(b"doubler", std::time::Duration::from_millis(5))
+                    .unwrap();
+                let mut file = [1.0; crate::READER_FILE_LEN];
+                for _ in 0..3 {
+                    file = reader
+                        .read(
+                            &[0.0; crate::READER_TAPE_LEN],
+                            &[0.0; crate::READER_CONTEXT_LEN],
+                            &file,
+                        )
+                        .unwrap();
+                }
+                return StageEnd {
+                    summary: json!(file[0]),
+                    ..StageEnd::default()
+                };
+            }
             let mut seen = Vec::new();
             for second in 1..=4 {
                 if ctx.sleep_until(second * 1000) == Flow::Stop {
@@ -754,6 +779,50 @@ mod tests {
         fn standings(&self, _: &Settings, _: &[SeatBrief], _: &[StageResult]) -> Vec<Standing> {
             Vec::new()
         }
+    }
+
+    /// A reader that doubles its file, for the loader below.
+    struct Doubler;
+
+    impl crate::Reader for Doubler {
+        fn read(
+            &self,
+            _tape: &[f32; crate::READER_TAPE_LEN],
+            _context: &[f32; crate::READER_CONTEXT_LEN],
+            file: &[f32; crate::READER_FILE_LEN],
+        ) -> Result<[f32; crate::READER_FILE_LEN], crate::PolicyError> {
+            Ok(file.map(|v| 2.0 * v))
+        }
+    }
+
+    struct Readers;
+
+    impl Loader for Readers {
+        fn max_model_bytes(&self) -> u64 {
+            1024
+        }
+
+        fn load(&self, _: &[u8], _: std::time::Duration) -> Result<Box<dyn crate::Policy>, String> {
+            Err("readers only".into())
+        }
+
+        fn qualify(&self, _: &[u8], _: std::time::Duration) -> Result<String, String> {
+            Err("readers only".into())
+        }
+
+        fn load_reader(
+            &self,
+            _: &[u8],
+            _: std::time::Duration,
+        ) -> Result<Box<dyn crate::Reader>, String> {
+            Ok(Box::new(Doubler))
+        }
+    }
+
+    #[test]
+    fn a_stage_reaches_its_loaders_readers() {
+        let run = TestMatch::new(Waiter).loader(Arc::new(Readers)).run();
+        assert_eq!(run.results[0].summary, json!(8.0));
     }
 
     #[test]

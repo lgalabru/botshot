@@ -810,9 +810,15 @@ impl Hub {
     }
 
     /// Somebody joins a match's crowd.
-    pub fn join_crowd(&self, slot: &Arc<Slot>, name: &str) -> ApiResult<(String, String, String)> {
+    /// Adds a spectator. `address` is only digested into its origin, never kept.
+    pub fn join_crowd(
+        &self,
+        slot: &Arc<Slot>,
+        name: &str,
+        address: Option<std::net::IpAddr>,
+    ) -> ApiResult<(String, String, String)> {
         slot.change(|state| {
-            let (id, token, frames) = state.join_crowd(&self.registry, name)?;
+            let (id, token, frames) = state.join_crowd(&self.registry, name, address)?;
             let name = state
                 .spectator(&id)
                 .map(|s| s.name.clone())

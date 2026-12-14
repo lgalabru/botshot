@@ -15,6 +15,7 @@ import GenericLobby from './generic/GenericLobby.svelte';
 import GenericResults from './generic/GenericResults.svelte';
 import lastCall from './last_call/index.ts';
 import { gameMeta } from './meta.ts';
+import paperTrail from './paper_trail/index.ts';
 import pickOff from './pick_off/index.ts';
 import { resolveUi, type Parts, type Resolved } from './resolve.ts';
 import sandbox from './sandbox/index.ts';
@@ -37,6 +38,7 @@ export const REGISTRY: Partial<Record<GameId, GameUi>> = {
 	burn_rate: burnRate,
 	earnings_call: earningsCall,
 	last_call: lastCall,
+	paper_trail: paperTrail,
 	pick_off: pickOff,
 	table_stakes: tableStakes,
 	the_desk: theDesk,

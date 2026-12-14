@@ -3,7 +3,10 @@
 use std::time::Duration;
 
 use botshot_engine::catalog::{SampleModel, TraderLoader};
-use botshot_kit::{Layout, Loader, Policy, PolicyError};
+use botshot_kit::{
+    Layout, Loader, Policy, PolicyError, READER_CONTEXT_LEN, READER_FILE_LEN, READER_TAPE_LEN,
+    Reader,
+};
 use botshot_proto::policy::{PolicyError as TraderError, TRADER_OBSERVATION_LEN, TraderPolicy};
 
 pub struct RunnerLoader;
@@ -75,6 +78,40 @@ impl Loader for RunnerLoader {
             .map(|measured| measured_text(&measured, deadline))
             .map_err(|error| error.to_string())
     }
+
+    fn load_reader(&self, bytes: &[u8], deadline: Duration) -> Result<Box<dyn Reader>, String> {
+        botshot_runner::load_reader(bytes, deadline)
+            .map(|reader| Box::new(RunnerReader(reader)) as Box<dyn Reader>)
+            .map_err(|error| error.to_string())
+    }
+
+    fn qualify_reader(&self, bytes: &[u8], deadline: Duration) -> Result<String, String> {
+        botshot_runner::qualify_reader(bytes, deadline)
+            .map(|measured| measured_text(&measured, deadline))
+            .map_err(|error| error.to_string())
+    }
+}
+
+/// A reader: the runner's own, its errors in the kit's words.
+struct RunnerReader(botshot_runner::OnnxReader);
+
+impl Reader for RunnerReader {
+    fn read(
+        &self,
+        tape: &[f32; READER_TAPE_LEN],
+        context: &[f32; READER_CONTEXT_LEN],
+        file: &[f32; READER_FILE_LEN],
+    ) -> Result<[f32; READER_FILE_LEN], PolicyError> {
+        self.0.read(tape, context, file).map_err(kit_error)
+    }
+}
+
+fn kit_error(error: TraderError) -> PolicyError {
+    match error {
+        TraderError::Late { limit_ms } => PolicyError::Late { limit_ms },
+        TraderError::Invalid(detail) => PolicyError::Invalid(detail),
+        TraderError::Failed(detail) => PolicyError::Failed(detail),
+    }
 }
 
 fn measured_text(measured: &botshot_runner::Qualified, deadline: Duration) -> String {
@@ -92,11 +129,7 @@ struct ModelPolicy(botshot_runner::OnnxModel);
 
 impl Policy for ModelPolicy {
     fn call(&mut self, input: &[f32]) -> Result<Vec<f32>, PolicyError> {
-        self.0.call(input).map_err(|error| match error {
-            TraderError::Late { limit_ms } => PolicyError::Late { limit_ms },
-            TraderError::Invalid(detail) => PolicyError::Invalid(detail),
-            TraderError::Failed(detail) => PolicyError::Failed(detail),
-        })
+        self.0.call(input).map_err(kit_error)
     }
 
     fn reset(&mut self) {
@@ -114,11 +147,7 @@ impl Policy for RunnerPolicy {
                 input.len()
             ))
         })?;
-        let action = self.0.decide(observation).map_err(|error| match error {
-            TraderError::Late { limit_ms } => PolicyError::Late { limit_ms },
-            TraderError::Invalid(detail) => PolicyError::Invalid(detail),
-            TraderError::Failed(detail) => PolicyError::Failed(detail),
-        })?;
+        let action = self.0.decide(observation).map_err(kit_error)?;
         Ok(vec![action.target as f32, action.urgency as f32])
     }
 
@@ -197,6 +226,28 @@ mod tests {
             .unwrap_err();
         assert!(
             refused.starts_with("does not match the wide/1 contract"),
+            "{refused}"
+        );
+    }
+
+    /// A reader goes through the kit's trait with the runner's refusals: a Trader file names the
+    /// reader's tensors, and a late call is `Late`.
+    #[test]
+    fn a_reader_is_loaded_and_qualified_through_the_kits_trait() {
+        let loader: &dyn Loader = &RunnerLoader;
+        let refused = loader
+            .qualify_reader(sample("hold.onnx"), Duration::from_secs(5))
+            .unwrap_err();
+        assert!(
+            refused.starts_with("does not match the reader/1 contract"),
+            "{refused}"
+        );
+        let refused = loader
+            .load_reader(b"text", Duration::from_secs(5))
+            .err()
+            .unwrap();
+        assert!(
+            refused.starts_with("not a readable ONNX model"),
             "{refused}"
         );
     }

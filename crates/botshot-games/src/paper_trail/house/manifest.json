@@ -1,0 +1,91 @@
+{
+  "layout": "reader/1",
+  "calls": 36000,
+  "rounds": 600,
+  "samples": 216000,
+  "readers": {
+    "prior": {
+      "file": "prior.onnx",
+      "bytes": 1247,
+      "sha256": "7f5b4c5044ba490ebf9fbdf8536ed6c244f619b182da396266600d5e2664b360"
+    },
+    "flow_reader": {
+      "features": [
+        "flow",
+        "abs_flow",
+        "move",
+        "abs_move",
+        "lean",
+        "abs_lean",
+        "gross"
+      ],
+      "temperature": 1.0,
+      "prior_mix": 0.0,
+      "train_gain_nats": 0.058849,
+      "file": "flow_reader.onnx",
+      "bytes": 3602,
+      "sha256": "75ed9d6a6bdcb6d90298aee28b31cf8518c357801464ce8128b4f97fb618d0dd"
+    },
+    "whale_watcher": {
+      "features": [
+        "flow",
+        "abs_flow",
+        "move",
+        "abs_move",
+        "lean",
+        "abs_lean",
+        "gross",
+        "conc",
+        "top",
+        "bottom",
+        "top_sq",
+        "bottom_sq"
+      ],
+      "temperature": 1.0,
+      "prior_mix": 0.0,
+      "train_gain_nats": 0.14825,
+      "file": "whale_watcher.onnx",
+      "bytes": 5247,
+      "sha256": "b5521e5d50497fbe004f3d5c1ba19b47128c95208f2952a2d984659c2886f993"
+    },
+    "hothead": {
+      "features": [
+        "flow",
+        "abs_flow",
+        "move",
+        "abs_move",
+        "lean",
+        "abs_lean",
+        "gross",
+        "conc",
+        "top",
+        "bottom",
+        "top_sq",
+        "bottom_sq"
+      ],
+      "temperature": 0.7,
+      "prior_mix": 0.0,
+      "train_gain_nats": 0.13912,
+      "file": "hothead.onnx",
+      "bytes": 5707,
+      "sha256": "be6fd212b03f07f62d15b1a12dc51e8345f5f43f1eebfdf534bc43d1b85a5f9c"
+    },
+    "skeptic": {
+      "features": [
+        "flow",
+        "abs_flow",
+        "move",
+        "abs_move",
+        "lean",
+        "abs_lean",
+        "gross"
+      ],
+      "temperature": 2.0,
+      "prior_mix": 0.5,
+      "train_gain_nats": 0.024108,
+      "file": "skeptic.onnx",
+      "bytes": 4196,
+      "sha256": "821cda795b001acd0f93562a78736fe3d83f98664e2585af56dc6c2c78009233"
+    }
+  }
+}

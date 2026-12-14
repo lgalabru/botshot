@@ -154,6 +154,12 @@ pub fn upload_action(seat_id: Option<&str>, file: &FileData) -> Value {
 pub struct Spectator {
     pub id: String,
     pub name: String,
+    /// A salted digest of the network address the host saw at join, so a game can tell that
+    /// several spectators came from one place without anyone learning the place. The salt is
+    /// the match's own, so digests from two matches cannot be compared. Empty when the host saw
+    /// no address, and always on the test host. The address itself is never kept.
+    #[serde(default)]
+    pub origin: String,
 }
 
 /// When a published file is served.

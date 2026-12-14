@@ -7,8 +7,11 @@
 //!   market and the MTX adapter both implement it, so the engine never knows which is behind it.
 //! - [`policy`]: a Stop Hunt Trader, called once a step. Built-in traders and uploaded model
 //!   files both implement it.
+//! - [`reader`]: contract `reader/1`, a model that reads a tape and rewrites a small file, with
+//!   no state of its own.
 //!
 //! `docs/architecture.md` describes where these sit.
 
 pub mod arena;
 pub mod policy;
+pub mod reader;

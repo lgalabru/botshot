@@ -374,6 +374,34 @@ async fn a_coin_toss_match_plays_through_both_stages_and_survives_a_restart() {
     assert_eq!(crowd_me["spectator_id"], crowd["spectator_id"]);
     assert_eq!(crowd_me["name"], "Fan");
 
+    // A spectator behind a proxy: only a digest of the address is kept, nowhere the address.
+    let request = Request::builder()
+        .method(Method::POST)
+        .uri(format!("/api/matches/{id}/crowd"))
+        .header(header::CONTENT_TYPE, "application/json")
+        .header("x-forwarded-for", "203.0.113.7, 198.51.100.9")
+        .body(Body::from(json!({"name": "Proxied"}).to_string()))
+        .unwrap();
+    let response = router(server.app.clone()).oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let mut kept = String::new();
+    let mut dirs = vec![server.dir.path().to_path_buf()];
+    while let Some(dir) = dirs.pop() {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                dirs.push(path);
+            } else {
+                kept.push_str(&String::from_utf8_lossy(&std::fs::read(path).unwrap()));
+            }
+        }
+    }
+    assert!(!kept.contains("203.0.113.7") && !kept.contains("198.51.100.9"));
+    assert!(
+        kept.contains("\"origin\": \""),
+        "the digest is kept with the spectator"
+    );
+
     // No stage runs yet.
     let (status, _) = server
         .act(&id, Some(t1), json!({"type": "chat", "text": "hi"}))

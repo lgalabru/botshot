@@ -192,6 +192,7 @@ impl Host for ServerHost {
             .map(|spectator| Spectator {
                 id: spectator.id.clone(),
                 name: spectator.name.clone(),
+                origin: spectator.origin.clone(),
             })
             .collect()
     }

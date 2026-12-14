@@ -187,13 +187,30 @@ impl Server {
 
     /// Sends `action` until the game takes it, while `retry` names the refusals to wait out.
     async fn until_taken(&self, id: &str, token: &str, action: Value, retry: &[&str]) -> Value {
+        self.until_taken_unless(id, token, action, retry, None)
+            .await
+            .expect("no refusal ends this wait")
+    }
+
+    /// As `until_taken`, but the refusal named `stop` ends the wait with `None`.
+    async fn until_taken_unless(
+        &self,
+        id: &str,
+        token: &str,
+        action: Value,
+        retry: &[&str],
+        stop: Option<&str>,
+    ) -> Option<Value> {
         let started = std::time::Instant::now();
         loop {
             let (status, body) = self.act(id, token, action.clone()).await;
             if status == StatusCode::OK {
-                return body;
+                return Some(body);
             }
             let message = body["error"]["message"].as_str().unwrap_or_default();
+            if stop.is_some_and(|name| message.starts_with(&format!("{name}:"))) {
+                return None;
+            }
             assert!(
                 retry
                     .iter()
@@ -362,27 +379,32 @@ async fn a_quick_test_squeeze_plays_to_the_end_over_http() {
         )
         .await;
     assert_eq!(bet["result"]["balance"], 190, "{bet}");
-    // The small ladder runs r5 until ring 5, so it can first drop there, to r6.
+    // The small ladder runs r5 until ring 5, so it can first drop there, to r6. The server
+    // draws the match's seed itself, and now and then the market it deals cuts the small
+    // ladder at ring 4, before it may drop: then there is no drop to check.
     let dropped = server
-        .until_taken(
+        .until_taken_unless(
             &id,
             small,
             json!({"type": "drop"}),
             &["drop_closed", "no_smaller_rung"],
+            Some("seat_out"),
         )
         .await;
-    assert!(
-        dropped["result"]["to_rung"].as_u64().unwrap() > 5,
-        "{dropped}"
-    );
-    let (status, body) = server
-        .act(
-            &id,
-            small,
-            json!({"type": "bet_cut", "seat_id": "s2", "stake": 1}),
-        )
-        .await;
-    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    if let Some(dropped) = &dropped {
+        assert!(
+            dropped["result"]["to_rung"].as_u64().unwrap() > 5,
+            "{dropped}"
+        );
+        let (status, body) = server
+            .act(
+                &id,
+                small,
+                json!({"type": "bet_cut", "seat_id": "s2", "stake": 1}),
+            )
+            .await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    }
 
     let done = server
         .wait_for(&id, "finished", Duration::from_secs(300))
@@ -399,7 +421,9 @@ async fn a_quick_test_squeeze_plays_to_the_end_over_http() {
     let summary = &result["summary"];
     assert_eq!(summary["cuts_per_ring"], json!([0, 0, 0, 1, 1, 1, 1]));
     assert_eq!(summary["ledger_ok"], true);
-    assert!(summary["drops"]["by_seat"].as_u64().unwrap() >= 1);
+    if dropped.is_some() {
+        assert!(summary["drops"]["by_seat"].as_u64().unwrap() >= 1);
+    }
     assert_eq!(summary["crowd"]["staked"], 10);
 
     // The replay: conservation held in every admin part. The record: the frames were written.
@@ -441,13 +465,10 @@ async fn a_quick_test_squeeze_plays_to_the_end_over_http() {
         .await;
     assert_eq!(status, StatusCode::OK);
     let text = String::from_utf8_lossy(&bytes);
-    for kind in [
-        "sq.ladders",
-        "sq.market_commit",
-        "sq.market_open",
-        "sq.cut",
-        "sq.drop",
-    ] {
+    for kind in ["sq.ladders", "sq.market_commit", "sq.market_open", "sq.cut"] {
         assert!(text.contains(kind), "no {kind} in the record");
+    }
+    if dropped.is_some() {
+        assert!(text.contains("sq.drop"), "no sq.drop in the record");
     }
 }

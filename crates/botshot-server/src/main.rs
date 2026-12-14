@@ -135,9 +135,13 @@ async fn main() -> std::io::Result<()> {
         registry,
     })?;
     let listener = TcpListener::bind(SocketAddr::from((Ipv4Addr::UNSPECIFIED, port))).await?;
-    axum::serve(listener, router(app.clone()))
-        .with_graceful_shutdown(shutdown())
-        .await?;
+    // The peer address reaches the crowd's join, which keeps only a salted digest of it.
+    axum::serve(
+        listener,
+        router(app.clone()).into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(shutdown())
+    .await?;
     // Cloud Run allows ten seconds between SIGTERM and the kill; leave some for the exit.
     if !app.hub().flush_archive(std::time::Duration::from_secs(6)) {
         tracing::warn!("the archive did not catch up before the server stopped");
