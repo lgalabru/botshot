@@ -116,7 +116,20 @@
 	const plotRight = $derived(w - pad.r);
 	// Where the price and stop tags sit on the axis: tick labels there would be covered.
 	const markTagY = $derived(headY == null || replay ? null : Math.max(pad.t + 8, Math.min(h - pad.b - 8, headY)));
-	const tags = $derived([markTagY, stopY, replay ? view.y(replay.mark) : null].filter((y): y is number => y != null));
+	// Close to the stop the two tags would overlap just when the gap matters most: spread them
+	// around their midpoint, the stop on its own side (below the mark for a long).
+	const tagYs = $derived.by((): { mark: number | null; stop: number | null } => {
+		if (markTagY == null || stopY == null || !gap || Math.abs(markTagY - stopY) >= 17) return { mark: markTagY, stop: stopY };
+		const mid = (markTagY + stopY) / 2;
+		const down = gap.toward === 'down' ? 1 : -1;
+		let mark = mid - down * 8.5;
+		let stop = mid + down * 8.5;
+		const shift = Math.max(0, Math.max(mark, stop) - (h - pad.b + 6)) - Math.max(0, pad.t - 6 - Math.min(mark, stop));
+		mark -= shift;
+		stop -= shift;
+		return { mark, stop };
+	});
+	const tags = $derived([tagYs.mark, tagYs.stop, replay ? view.y(replay.mark) : null].filter((y): y is number => y != null));
 </script>
 
 <div class="plot" bind:clientWidth={w} bind:clientHeight={h}>
@@ -162,7 +175,7 @@
 			{/if}
 		</g>
 		{#if stopY != null && gap}
-			<g transform="translate({plotRight + 2},{stopY})">
+			<g transform="translate({plotRight + 2},{tagYs.stop ?? stopY})">
 				<rect class="stoptag" x="0" y="-8" width={pad.r - 4} height="16" rx="3" />
 				<text class="stoptext" x={(pad.r - 4) / 2} y="4" text-anchor="middle">{view.stopOn ? '' : gap.toward === 'down' ? '▼' : '▲'}{price(gap.stop)}</text>
 			</g>
@@ -173,8 +186,8 @@
 				<text class="stoptext" x={(pad.r - 4) / 2} y="4" text-anchor="middle">{price(replay.mark)}</text>
 			</g>
 		{/if}
-		{#if markTagY != null && view.last}
-			<g transform="translate({plotRight + 2},{markTagY})">
+		{#if tagYs.mark != null && view.last}
+			<g transform="translate({plotRight + 2},{tagYs.mark})">
 				<rect class="marktag" x="0" y="-8" width={pad.r - 4} height="16" rx="3" />
 				<text class="marktext" x={(pad.r - 4) / 2} y="4" text-anchor="middle">{price(view.last.mark)}</text>
 			</g>
