@@ -206,7 +206,11 @@ const hk = {
 	dDone: false,
 	lateDone: false,
 	blanks: [] as { which: string; line: number; version: number; live: boolean }[],
-	blocked: null as { lines: number } | null
+	blocked: null as { lines: number } | null,
+	/** line_blanked events the stills have seen. */
+	blankEvents: 0,
+	/** The stills already asked for. */
+	stills: new Set<string>()
 };
 
 function errorName(error: unknown): string {
@@ -612,7 +616,7 @@ export const scenario: Scenario = {
 		decided.clear();
 		Object.assign(fanBook, { staked: 0, picks: [] });
 		Object.assign(roles, { crowd: '', copycat: '' });
-		Object.assign(hk, { spectatorId: '', a: null, b: null, c: null, dDone: false, lateDone: false, blanks: [], blocked: null });
+		Object.assign(hk, { spectatorId: '', a: null, b: null, c: null, dDone: false, lateDone: false, blanks: [], blocked: null, blankEvents: 0, stills: new Set<string>() });
 		const houses = new Map(ctx.game.house.map((h) => [h.id, h.label]));
 		const llm = ctx.opts.model === 'test' ? null : ctx.llm;
 		type Slot = { house: string } | { persona: Persona } | { fixed: string; name: string };
@@ -684,14 +688,26 @@ export const scenario: Scenario = {
 		if (msg.type !== 'doc' || !msg.events?.length) return null;
 		const has = (kind: string, pred: (d: Record<string, any>) => boolean = () => true) => msg.events!.some((e) => e.kind === kind && pred(e.data ?? {}));
 		const heats = Number(ctx.settings.heats ?? 3);
-		if (has('stage_ended')) return 'end';
-		if (has('stage_started')) return 'opening';
-		if (has('heat_ended', (d) => Number(d.heat) === 1)) return 'first-board';
-		if (has('copycat')) return 'copycat';
-		if (has('picks_paid', (d) => Number(d.heat) === Math.min(2, heats))) return 'picks-paid';
-		if (has('line_blanked')) return 'blank';
-		if (has('prompt_posted', (d) => d.by === 'team')) return 'first-diff';
-		if (has('line_live')) return 'line-live';
+		// Counted on every message, whatever else it carries: the first blank strikes a held line,
+		// which shows nothing, so the still waits for the live one, whose line turns to an empty bar.
+		const blanks = has('line_blanked') ? ++hk.blankEvents : 0;
+		// One message can carry several moments (heat 2's payout comes beside the copycat event that
+		// opens window 2); the first not yet taken wins, since the runner keeps one still per name.
+		const due: [string, boolean][] = [
+			['end', has('stage_ended')],
+			['opening', has('stage_started')],
+			['first-board', has('heat_ended', (d) => Number(d.heat) === 1)],
+			['copycat', has('copycat')],
+			['picks-paid', has('picks_paid', (d) => Number(d.heat) === Math.min(2, heats))],
+			['blank', blanks >= 2],
+			['first-diff', has('prompt_posted', (d) => d.by === 'team')],
+			['line-live', has('line_live')]
+		];
+		const name = due.find(([n, hit]) => hit && !hk.stills.has(n))?.[0];
+		if (name) {
+			hk.stills.add(name);
+			return name;
+		}
 		return null;
 	},
 
