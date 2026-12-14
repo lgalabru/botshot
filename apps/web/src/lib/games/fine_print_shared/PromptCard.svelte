@@ -74,7 +74,7 @@
 	{#if rows && counts && card.diffFrom}
 		<div class="diffhead">
 			<span class="label">Rewrite v{card.diffFrom.version} → v{v?.version}</span>
-			<span class="counts num"><span class="minus">−{counts.removed} struck</span> <span class="plus">+{counts.added} added</span></span>
+			<span class="counts num">{#if counts.removed}<span class="minus">−{counts.removed} struck</span>{/if}{#if counts.removed && counts.added}{' '}{/if}{#if counts.added}<span class="plus">+{counts.added} added</span>{/if}{#if !counts.removed && !counts.added}<span>no line changed</span>{/if}</span>
 			{#if fresh}<span class="hold" style:--ms="{card.diffLeftMs}ms" style:--from={card.diffLeftMs / DIFF_HOLD_MS}></span>{/if}
 		</div>
 	{:else if v?.note && v.version > 1}
@@ -100,8 +100,9 @@
 
 <style>
 	.card {
-		display: grid;
-		grid-template-rows: auto auto minmax(0, 1fr);
+		/* Header, then any of the copy line, the diff head or the note, then the text taking the rest. */
+		display: flex;
+		flex-direction: column;
 		min-height: 0;
 		min-width: 0;
 		border-radius: var(--radius);
@@ -273,7 +274,11 @@
 			transform: scaleX(0);
 		}
 	}
+	.card > :not(.box) {
+		flex: none;
+	}
 	.box {
+		flex: 1 1 0;
 		min-height: 0;
 		overflow: hidden;
 		padding: 0.5rem 0.75rem 0.6rem 0.4rem;

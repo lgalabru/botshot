@@ -9,7 +9,7 @@
 	import type { Moment } from '../../show/moments.ts';
 	import { fpMoments } from './view.ts';
 
-	let { events, stage, seatName, now }: { events: DocEvent[]; stage: number; seatName: (id: string | null) => string; now: number } = $props();
+	let { events, stage, now }: { events: DocEvent[]; stage: number; now: number } = $props();
 
 	let banner: ReturnType<typeof Banner> | undefined = $state();
 	let fire = $state(0);
@@ -32,7 +32,7 @@
 				seen = last;
 				return;
 			}
-			for (const m of fpMoments(list, seen, { seatName, now })) banner?.push(m);
+			for (const m of fpMoments(list, seen, { now })) banner?.push(m);
 			seen = last;
 		});
 	});

@@ -395,6 +395,9 @@ describe('the crowd', () => {
 		const rows = pickRows(pub);
 		expect(rows.find((r) => r.seat_id === 's1')).toMatchObject({ stake: 400, pays: 1.5 });
 		expect(rows.find((r) => r.seat_id === 's7')?.pays).toBeNull();
+		// A paid-out pool promises nothing.
+		const paid = readPublic({ ...(PUB as object), crowd: { ...((PUB as { crowd: object }).crowd), pool: { ...((PUB as { crowd: { pool: object } }).crowd.pool), total: 0 } } } as Json);
+		expect(pickRows(paid).every((r) => r.pays == null)).toBe(true);
 	});
 });
 
@@ -411,7 +414,6 @@ describe('the market strip', () => {
 });
 
 describe('banners', () => {
-	const seatName = (id: string | null) => ({ s1: 'Quiet Money', s4: 'Copycat', s7: 'The Maker' })[id ?? ''] ?? '';
 	const ev = (id: number, kind: string, data: Json, text = ''): DocEvent => ({ id, at_ms: id, kind, text, seat_id: null, data, private: false });
 	test('each moment the page lists, and none carries crowd text', () => {
 		const events = [
@@ -426,27 +428,25 @@ describe('banners', () => {
 			ev(9, 'turn_void', { turn: 3 }, 'Turn 3 is void.'),
 			ev(10, 'outage', {}, 'Outage.'),
 			ev(11, 'heat_voided', { heat: 2 }, 'Heat 2 is voided.'),
-			ev(12, 'heat_ended', { heat: 1, winner: ['s7'] }, 'The Maker wins heat 1.'),
-			ev(13, 'stage_ended', { winner: 's7' }, 'The Maker wins Fine Print with 18 points.')
+			ev(12, 'heat_ended', { heat: 1, winner: ['s7'] }, 'The Maker wins heat 1.')
 		];
-		const m = fpMoments(events, 0, { seatName }, 99);
+		const m = fpMoments(events, 0, {}, 99);
 		expect(m.map((x) => x.title)).toEqual([
 			'Heat 1',
-			'Quiet Money v2',
+			'Rewrite v2',
 			'Copycat',
 			'Picks closed',
 			'Picks paid',
 			'Turn 3 void',
 			'Model outage',
 			'Heat 2 voided',
-			'Heat 1 to The Maker',
-			'Winner'
+			'Heat 1 won'
 		]);
 		expect(m.some((x) => /line/i.test(x.title))).toBe(false);
 	});
 	test('old news gets no banner: a seek or a late join shows the state', () => {
 		const events = [ev(1000, 'heat_started', { heat: 1, try: 1 }), ev(9000, 'heat_ended', { heat: 1, winner: ['s7'] }, 'The Maker wins heat 1.')];
-		expect(fpMoments(events, 0, { seatName, now: 10_000 }, 99).map((x) => x.title)).toEqual(['Heat 1 to The Maker']);
+		expect(fpMoments(events, 0, { now: 10_000 }, 99).map((x) => x.title)).toEqual(['Heat 1 won']);
 	});
 	test('crowd lines get a notice in their column, a blank first, never words', () => {
 		const events = [ev(1000, 'line_live', { line: 2, version: 3 }), ev(5000, 'line_live', { line: 4, version: 3 }), ev(5000, 'line_blanked', { line: 7, version: 5 }, 'A crowd line was removed by the organizer.')];
@@ -455,12 +455,13 @@ describe('banners', () => {
 		expect(crowdNotice(events, 9000)).toBeNull();
 		expect(crowdNotice(events, 2000)?.line).toBe(2);
 	});
-	test('a burst keeps the last few and never drops the winner', () => {
-		const many = Array.from({ length: 10 }, (_, i) => ev(i + 1, 'turn_void', { turn: 1 }));
-		many.splice(2, 0, ev(100, 'stage_ended', { winner: 's7' }));
-		const m = fpMoments(many, 0, { seatName });
-		expect(m).toHaveLength(3);
-		expect(m.some((x) => x.kind === 'winner')).toBe(true);
+	test('a burst keeps the last few', () => {
+		const many = Array.from({ length: 10 }, (_, i) => ev(i + 1, 'turn_void', { turn: i + 1 }));
+		expect(fpMoments(many, 0, {}).map((x) => x.title)).toEqual(['Turn 8 void', 'Turn 9 void', 'Turn 10 void']);
+	});
+	test('the winner comes alone, ahead of the last heat and its picks', () => {
+		const end = [ev(1, 'heat_ended', { heat: 3, winner: ['s7'] }), ev(2, 'picks_paid', { heat: 3 }), ev(3, 'stage_ended', { winner: 's7' }, 'The Maker wins.')];
+		expect(fpMoments(end, 0, {}).map((x) => x.kind)).toEqual(['winner']);
 	});
 });
 

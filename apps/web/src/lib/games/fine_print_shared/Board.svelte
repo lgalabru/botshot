@@ -76,7 +76,7 @@
 				<span class="range" style:left="{bandPos(l.band[0], m) * 100}%" style:width="{Math.max(0.6, (bandPos(l.band[1], m) - bandPos(l.band[0], m)) * 100)}%"></span>
 			{/if}
 			{#each l.copies as c (c.k)}
-				<span class={['copy', { late: c.late, bust: c.status === 'busted' }]} style:left="{bandPos(c.ret, m) * 100}%" title={`Copy ${c.k}: ${pct(c.ret)}${c.late ? ', last answer late' : ''}`}></span>
+				<span class={['tick', { late: c.late, bust: c.status === 'busted' }]} style:left="{bandPos(c.ret, m) * 100}%" title={`Copy ${c.k}: ${pct(c.ret)}${c.late ? ', last answer late' : ''}`}></span>
 			{/each}
 			{#if mean != null}<span class="mean" style:left="{bandPos(mean, m) * 100}%"></span>{/if}
 		</span>
@@ -313,7 +313,7 @@
 			left 0.5s ease,
 			width 0.5s ease;
 	}
-	.copy {
+	.tick {
 		position: absolute;
 		top: 2px;
 		width: 6px;
@@ -324,10 +324,10 @@
 		box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5);
 		transition: left 0.5s ease;
 	}
-	.dense .copy {
+	.dense .tick {
 		top: 1px;
 	}
-	.copy.late {
+	.tick.late {
 		top: -3px;
 		width: 3px;
 		height: 16px;
@@ -335,7 +335,7 @@
 		border-radius: 1px;
 		background: var(--text-3);
 	}
-	.copy.bust {
+	.tick.bust {
 		background: var(--bad);
 	}
 	.mean {
@@ -385,7 +385,7 @@
 	}
 	@media (prefers-reduced-motion: reduce) {
 		.range,
-		.copy,
+		.tick,
 		.mean,
 		.row {
 			transition: none;

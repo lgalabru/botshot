@@ -69,7 +69,7 @@
 		<ol class="lines" use:fit={{ max: fitMax, min: 10, key }}>
 			{#each rows as r (r.line)}
 				{@const choosable = onchoose != null}
-				<li class={{ flash: notice?.line === r.line, blanked: notice?.kind === 'blanked' && notice.line === r.line, newest: r.newest, removed: r.removed, empty: r.empty, pending: r.pending != null, mine: r.mine, chosen: chosen === r.line }}>
+				<li class={{ flash: notice?.line === r.line, blanked: notice?.kind === 'blanked' && notice.line === r.line, newest: r.newest && !over, removed: r.removed, empty: r.empty, pending: r.pending != null, mine: r.mine, chosen: chosen === r.line }}>
 					{#if choosable}
 						<button type="button" class="row" aria-pressed={chosen === r.line} onclick={() => onchoose?.(r.line)}>{@render lineRow(r)}</button>
 					{:else}
@@ -95,7 +95,7 @@
 		<div class="pot">
 			<span class="label">Pot</span>
 			<span class="big num">{chips(crowd.pot)}</span>
-			<span class="small">to line authors by the crowd seat's finish</span>
+			<span class="small">{over ? 'paid out to the line authors' : "to line authors by the crowd seat's finish"}</span>
 		</div>
 		<div class="pool">
 			<div class="pool-head">

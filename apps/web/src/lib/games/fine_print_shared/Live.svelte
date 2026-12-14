@@ -86,7 +86,7 @@
 	const me = $derived(mine?.kind === 'spectator' ? mine : null);
 	const rows = $derived(pub.crowd ? crowdRows(pub.crowd, now + since, names, me?.spectator_id ?? null) : []);
 	const picks = $derived(pickRows(pub));
-	const notice = $derived(crowdNotice(doc.events, now + since));
+	const notice = $derived(over ? null : crowdNotice(doc.events, now + since));
 	const strip = $derived(marketStrip(doc.series, pub.heat?.n ?? null));
 	const said = $derived(sayings(pub));
 	const crowdSeat = $derived(pub.crowd ? (pub.seats.find((s) => s.seat_id === pub.crowd!.seat_id) ?? null) : null);
@@ -152,7 +152,7 @@
 		</div>
 
 		<SayStrip items={said} {over} />
-		<Moments events={doc.events} stage={doc.stage} {seatName} {now} />
+		<Moments events={doc.events} stage={doc.stage} {now} />
 	</div>
 </div>
 

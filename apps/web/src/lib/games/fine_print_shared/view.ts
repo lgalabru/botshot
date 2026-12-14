@@ -727,7 +727,7 @@ export function pickRows(pub: FpPublic): PickRow[] {
 				seat_id: r.seat_id,
 				name: pub.seats.find((s) => s.seat_id === r.seat_id)?.name ?? r.seat_id,
 				stake,
-				pays: stake > 0 ? total / stake : null,
+				pays: stake > 0 && total > 0 ? total / stake : null,
 				share: staked > 0 ? stake / staked : 0
 			};
 		});
@@ -838,14 +838,13 @@ export const FRESH_MS = 4000;
  *  older than `FRESH_MS`). A crowd line going live or blanked is not one: lines go live every few
  *  seconds, so they get a notice in the crowd's column (`crowdNotice`) instead of covering the
  *  prompts. Crowd line text never appears: the events carry none. */
-export function fpMoments(events: DocEvent[], afterId: number, ctx: { seatName: (id: string | null) => string; now?: number }, max = 3): Moment[] {
+export function fpMoments(events: DocEvent[], afterId: number, ctx: { now?: number } = {}, max = 3): Moment[] {
 	const out: Moment[] = [];
 	for (const e of events) {
 		if (e.id <= afterId) continue;
 		if (ctx.now != null && e.at_ms < ctx.now - FRESH_MS) continue;
 		const d = obj(e.data);
 		const id = `fp-${e.id}`;
-		const who = (sid: unknown) => (typeof sid === 'string' ? ctx.seatName(sid) : '');
 		switch (e.kind) {
 			case 'stage_started':
 				out.push({ id, kind: 'stage', title: 'Fine Print', subtitle: e.text, seatId: null, ms: 2600 });
@@ -855,7 +854,7 @@ export function fpMoments(events: DocEvent[], afterId: number, ctx: { seatName: 
 				break;
 			case 'heat_ended': {
 				const w = arr(d.winner)[0] ?? d.winner;
-				out.push({ id, kind: 'good', title: `Heat ${num0(d.heat)} to ${who(w)}`, subtitle: e.text, seatId: typeof w === 'string' ? w : null, ms: 3200 });
+				out.push({ id, kind: 'good', title: `Heat ${num0(d.heat)} won`, subtitle: e.text, seatId: typeof w === 'string' ? w : null, ms: 3200 });
 				break;
 			}
 			case 'window_opened':
@@ -863,7 +862,8 @@ export function fpMoments(events: DocEvent[], afterId: number, ctx: { seatName: 
 				break;
 			case 'prompt_posted':
 				if (d.by === 'copycat') break; // the `copycat` event that follows says it better
-				out.push({ id, kind: 'news', title: `${who(d.seat_id)} v${num0(d.version)}`, subtitle: e.text, seatId: str(d.seat_id) || null, ms: 2600 });
+				// The title stays short: a team's name can run to 60 bytes, and the text names it.
+				out.push({ id, kind: 'news', title: `Rewrite v${num0(d.version)}`, subtitle: e.text, seatId: str(d.seat_id) || null, ms: 2600 });
 				break;
 			case 'copycat':
 				out.push({ id, kind: 'think', title: 'Copycat', subtitle: e.text, seatId: str(d.seat_id) || null, ms: 3000 });
@@ -900,11 +900,13 @@ export function fpMoments(events: DocEvent[], afterId: number, ctx: { seatName: 
 				break;
 		}
 	}
-	// A burst (a reconnect, a replay seek) keeps the last few; a winner is never dropped.
+	// The winner's banner says the match is over; the last heat and its picks, which land at the
+	// same moment, would only delay it.
+	const won = out.find((m) => m.kind === 'winner');
+	if (won) return [won];
+	// A burst (a reconnect, a replay seek) keeps the last few.
 	if (out.length <= max) return out;
-	const keep = out.slice(out.length - max);
-	const win = out.find((m) => m.kind === 'winner');
-	return win && !keep.includes(win) ? [...keep.slice(1), win] : keep;
+	return out.slice(out.length - max);
 }
 
 /** How long a crowd line's notice holds its column. */
