@@ -57,8 +57,8 @@
 					<thead>
 						<tr>
 							<th>#</th><th>Reader</th>
-							{#each Array.from({ length: rounds }, (_, i) => i) as i (i)}<th class="r">R{i + 1}</th>{/each}
-							<th class="r">Score</th><th class="r">File</th><th class="r">Busts called</th><th class="r">False alarms</th><th class="r">Calls</th><th class="r">Faults</th>
+							{#each Array.from({ length: rounds }, (_, i) => i) as i (i)}<th class="r x">R{i + 1}</th>{/each}
+							<th class="r">Score</th><th class="r x">File</th><th class="r x">Busts called</th><th class="r x">False alarms</th><th class="r x">Calls</th><th class="r x">Faults</th>
 						</tr>
 					</thead>
 					<tbody>
@@ -68,14 +68,14 @@
 								<td><div class="who"><SeatAvatar seatId={row.seat_id} size={22} out={row.eliminated} /> <span>{name(row.seat_id)}</span></div></td>
 								{#each Array.from({ length: rounds }, (_, i) => i) as i (i)}
 									{@const v = d.round_scores[i] ?? 0}
-									<td class={['r', 'num', v > 0 ? 'up' : v < 0 ? 'down' : '']}>{scoreText(v)}</td>
+									<td class={['r', 'num', 'x', v > 0 ? 'up' : v < 0 ? 'down' : '']}>{scoreText(v)}</td>
 								{/each}
 								<td class="r num"><b>{scoreText(row.score)}</b></td>
-								<td class="r num">{kib(d.bytes)}</td>
-								<td class="r num">{d.busts_joined}</td>
-								<td class="r num">{d.false_alarms ?? '–'}</td>
-								<td class="r num">{d.calls.toLocaleString('en-US')}</td>
-								<td class="r num">{d.late + d.invalid + d.failed}</td>
+								<td class="r num x">{kib(d.bytes)}</td>
+								<td class="r num x">{d.busts_joined}</td>
+								<td class="r num x">{d.false_alarms ?? '–'}</td>
+								<td class="r num x">{d.calls.toLocaleString('en-US')}</td>
+								<td class="r num x">{d.late + d.invalid + d.failed}</td>
 							</tr>
 						{/each}
 					</tbody>
@@ -88,13 +88,13 @@
 				<section class="panel" aria-label="The insiders">
 					<h3>The insiders <span class="muted num">{summary.insiders.total} drawn · {summary.insiders.busted} busted · {summary.insiders.people} people · {summary.insiders.auto} chosen for them</span></h3>
 					<table>
-						<thead><tr><th>Round</th><th>Trader</th><th>Who</th><th>News</th><th class="r">Outcome</th></tr></thead>
+						<thead><tr><th>Round</th><th>Trader</th><th class="x">Who</th><th>News</th><th class="r">Outcome</th></tr></thead>
 						<tbody>
 							{#each summary.insider_list as i (`${i.round}-${i.slot}`)}
 								<tr>
 									<td class="num">{i.round}</td>
 									<td class="num"><b>{i.trader}</b></td>
-									<td>{i.kind === 'person' ? 'a person' : `simulated${i.style ? `, ${i.style}` : ''}`}{i.by === 'auto' ? ', chosen for them' : ''}</td>
+									<td class="x">{i.kind === 'person' ? 'a person' : `simulated${i.style ? `, ${i.style}` : ''}`}{i.by === 'auto' ? ', chosen for them' : ''}</td>
 									<td>{ticker(i.company)} · {SHORT[i.event]}</td>
 									<td class={['r', i.busted ? 'down' : 'up']}>{i.busted ? 'Busted' : 'Got away'}</td>
 								</tr>
@@ -108,14 +108,14 @@
 				<section class="panel" aria-label="The crowd">
 					<h3>The crowd <span class="muted">by final cash</span></h3>
 					<table>
-						<thead><tr><th>#</th><th>Trader</th><th class="r">Profit</th><th class="r">Rounds</th></tr></thead>
+						<thead><tr><th>#</th><th>Trader</th><th class="r">Profit</th><th class="r x">Rounds</th></tr></thead>
 						<tbody>
 							{#each summary.people.slice(0, 12) as p (p.rank)}
 								<tr>
 									<td class="num">{p.rank}</td>
 									<td>{p.name} <small class="muted num">{p.trader}{p.insider_rounds.length ? ` · insider in ${p.insider_rounds.join(', ')}` : ''}{p.busted.length ? ' · busted' : ''}</small></td>
 									<td class={['r', 'num', p.profit > 0 ? 'up' : p.profit < 0 ? 'down' : '']}>{signedWhole(p.profit)}</td>
-									<td class="r num">{p.rounds_traded}</td>
+									<td class="r num x">{p.rounds_traded}</td>
 								</tr>
 							{:else}
 								<tr><td colspan="4" class="muted">Nobody in the crowd traded.</td></tr>
@@ -250,6 +250,18 @@
 	}
 	.cols .panel {
 		overflow-x: auto;
+	}
+	/* A phone keeps rank, name and the number that decides it; the detail is on a wider screen. */
+	@container ptres (max-width: 600px) {
+		.x {
+			display: none;
+		}
+		.who {
+			max-width: 11rem;
+		}
+		td small {
+			display: block;
+		}
 	}
 	.up {
 		color: var(--up);
