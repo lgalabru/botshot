@@ -5,9 +5,12 @@
 
 	let { ms, rate = 1, running = true }: { ms: number; rate?: number; running?: boolean } = $props();
 
+	// Only a new value restarts the count: the prop's expression is read again whenever the
+	// objects it comes from change, even when the number is the same.
+	const value = $derived(ms);
 	let left = $state(0);
 	$effect(() => {
-		const base = ms;
+		const base = value;
 		const start = performance.now();
 		left = base;
 		if (!running || base <= 0 || rate <= 0) return;

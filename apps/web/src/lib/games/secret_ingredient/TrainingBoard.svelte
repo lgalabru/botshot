@@ -89,7 +89,7 @@
 								<span class="shape num">{s.current.shape.depth}L · {weightsShort(s.current.shape.params)} w{s.current.shape.stateful ? ' · state' : ''}</span>
 							{/if}
 						{:else}
-							<span class="nomodel"><span class="long">no passing model</span><span class="short">no model</span></span>
+							<span class="nomodel">no model</span>
 						{/if}
 						{#if r.pending}<span class="pending" title="Being checked or scored">checking {r.pending > 1 ? `×${r.pending}` : ''}</span>{/if}
 					</span>
@@ -289,9 +289,6 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 	}
-	.nomodel .short {
-		display: none;
-	}
 	.nomodel {
 		font-size: 0.85rem;
 		font-weight: 800;
@@ -406,12 +403,6 @@
 		}
 		.span2 {
 			grid-column: span 2;
-		}
-		.nomodel .long {
-			display: none;
-		}
-		.nomodel .short {
-			display: inline;
 		}
 		.lock code {
 			display: none;
