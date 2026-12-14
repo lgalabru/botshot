@@ -348,9 +348,20 @@ async fn a_quick_test_pick_off_plays_to_the_end_over_http() {
         "the fans traded: {filled}, refused {refused:?}"
     );
     assert!(bad_sent);
+    // The last two are the host's own answers once the stage has returned: the fans' last turn
+    // of orders is sent without looking at the phase, so some of it can arrive after the bell.
     for name in refused.keys() {
         assert!(
-            ["closed", "cooldown", "position_limit", "no_quote", ""].contains(&name.as_str()),
+            [
+                "closed",
+                "cooldown",
+                "position_limit",
+                "no_quote",
+                "",
+                "the game did not take this action",
+                "No stage is running"
+            ]
+            .contains(&name.as_str()),
             "an unexpected refusal: {refused:?}"
         );
     }
