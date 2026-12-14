@@ -262,38 +262,38 @@ export function readAdmin(admin: Json | null): SiAdmin | null {
 	};
 }
 
-/** The rules the screens show, from the match's settings. A missing key falls back to the `show`
- *  preset's value only so a half-loaded page still draws. */
+/** The rules the screens show, from the match's settings, which the server fills in whole. A
+ *  missing key reads as zero rather than as a number copied from the game's code. */
 export function readSettings(settings: Settings | null | undefined): SiSettings {
 	const s = obj(settings);
 	const sec = (k: string, d: number) => num(s[k], d) * 1000;
-	const step_ms = Math.max(1, num(s.step_ms, 1000));
-	const service_ms = sec('service_s', 2100);
+	const step_ms = Math.max(1, num(s.step_ms, 0));
+	const service_ms = sec('service_s', 0);
 	return {
-		reveal_ms: sec('reveal_s', 60),
-		training_ms: sec('training_s', 2400),
-		tasting_ms: Math.max(1000, sec('tasting_s', 60)),
-		lock_ms: sec('lock_s', 20),
+		reveal_ms: sec('reveal_s', 0),
+		training_ms: sec('training_s', 0),
+		tasting_ms: Math.max(1000, sec('tasting_s', 0)),
+		lock_ms: sec('lock_s', 0),
 		service_ms,
-		over_ms: sec('over_s', 30),
+		over_ms: sec('over_s', 0),
 		step_ms,
 		service_steps: Math.max(1, Math.floor(service_ms / step_ms)),
-		max_model_bytes: num(s.max_model_bytes, 131072),
-		deadline_ms: num(s.deadline_ms, 20),
-		upload_gap_ms: sec('upload_gap_s', 30),
-		max_uploads: num(s.max_uploads, 40),
-		start_equity: num(s.start_equity, 10_000),
-		max_position: num(s.max_position, 400),
-		taker_fee_bps: num(s.taker_fee_bps, 3),
-		idle_fee: num(s.idle_fee, 40),
-		min_exposure: num(s.min_exposure, 0.1),
-		pit_stops: num(s.pit_stops, 1),
-		pit_ms: sec('pit_s', 240),
-		pit_open: num(s.pit_open, 0.2),
-		pit_close: num(s.pit_close, 0.75),
-		crowd_start: num(s.crowd_start, 1000),
-		structures: num(s.structures, 3),
-		twist: s.twist !== false
+		max_model_bytes: num(s.max_model_bytes, 0),
+		deadline_ms: num(s.deadline_ms, 0),
+		upload_gap_ms: sec('upload_gap_s', 0),
+		max_uploads: num(s.max_uploads, 0),
+		start_equity: num(s.start_equity, 0),
+		max_position: num(s.max_position, 0),
+		taker_fee_bps: num(s.taker_fee_bps, 0),
+		idle_fee: num(s.idle_fee, 0),
+		min_exposure: num(s.min_exposure, 0),
+		pit_stops: num(s.pit_stops, 0),
+		pit_ms: sec('pit_s', 0),
+		pit_open: num(s.pit_open, 0),
+		pit_close: num(s.pit_close, 0),
+		crowd_start: num(s.crowd_start, 0),
+		structures: num(s.structures, 0),
+		twist: s.twist === true
 	};
 }
 
