@@ -36,7 +36,7 @@
 		{/each}
 	</ol>
 	{#if leader && pub.crowd.bracket.entries > 0}
-		<p class="pool">Best bracket: <b>{leader.name}</b>, {leader.points} of {leader.max} points · {chips(pub.crowd.bracket.pool)} chips in the pool</p>
+		<p class="pool">Best bracket: <b>{leader.name}</b>, {leader.points} of {leader.max} points{pub.crowd.bracket.pool > 0 ? ` · ${chips(pub.crowd.bracket.pool)} chips in the pool` : ''}</p>
 	{/if}
 </section>
 

@@ -62,7 +62,8 @@
 	<div class="br">
 		<div class="brh">
 			<b>Brackets</b>
-			<span class="num">{crowd.bracket.entries} in · {chips(crowd.bracket.pool)} pool</span>
+			<!-- The pool reads 0 once it is paid out at the end: say nothing then, not "0 pool". -->
+			<span class="num">{crowd.bracket.entries} in{crowd.bracket.pool > 0 ? ` · ${chips(crowd.bracket.pool)} pool` : ''}</span>
 		</div>
 		{#each crowd.bracket.leaders.slice(0, leaders) as l, i (l.spectator_id)}
 			<div class="lead">
