@@ -433,7 +433,7 @@ function sample(feed: Feed): PauseSample | null {
 }
 
 interface PauseRun {
-	kind: 'calm' | 'hold';
+	kind: 'calm' | 'busy' | 'hold';
 	before: PauseSample | null;
 	held: PauseSample | null;
 	before_resume: PauseSample | null;
@@ -501,8 +501,10 @@ async function organizer(p: PuppetCtx): Promise<void> {
 	ctx.notes.ruling = ruling.result;
 	// The first pause: round 1 past a third, nothing over the line.
 	const length = Number(ctx.settings.trading_s ?? 120) * 1000;
-	const calm = await until((x) => x.clock.phase === 'trading' && x.round === 1 && (x.clock.ends_in_ms ?? 0) < length * 0.65 && (x.clock.ends_in_ms ?? 0) > length * 0.2 && x.hot.length === 0);
-	if (calm) pauses.push(await pauseOnce(p, 'calm'));
+	// A big room may never be calm: then it pauses at the window's end with cells over the line.
+	const first = await until((x) => x.clock.phase === 'trading' && x.round === 1 && (x.clock.ends_in_ms ?? 0) < length * 0.65 && (x.hot.length === 0 || (x.clock.ends_in_ms ?? 0) <= length * 0.25));
+	if (!first) return;
+	pauses.push(await pauseOnce(p, first.hot.length === 0 ? 'calm' : 'busy'));
 	// The second: while an insider's cell is over the line and its hold is counting.
 	const hold = await until((x) => {
 		if (x.clock.phase !== 'trading' || (x.clock.ends_in_ms ?? 0) < 12_000) return false;
@@ -510,7 +512,7 @@ async function organizer(p: PuppetCtx): Promise<void> {
 		return (admin?.lottery.insiders ?? []).some((i) => i.choice && i.over_ms >= 300 && i.over_ms <= x.hold_ms - 1200);
 	});
 	if (hold) pauses.push(await pauseOnce(p, 'hold'));
-	await until((x) => x.clock.phase === 'break');
+	if (!(await until((x) => x.clock.phase === 'break'))) return;
 	await act('end_round in a break', 'not_trading', { type: 'end_round' });
 	// A real trader, so the refusal is for the phase and not the code.
 	const someone = (p.feed.doc?.public as { tape?: { trader: string }[] } | undefined)?.tape?.find((r) => r.trader !== '#0000')?.trader ?? '#0001';
@@ -1262,7 +1264,8 @@ function paperTrailChecks(ctx: Ctx, final: MatchAdminView): CheckResult[] {
 			}
 		}
 		const hold = pauses.find((p) => p.kind === 'hold');
-		const holdNote = hold?.held ? `; the second while slot ${hold.held.insiders_over.find((x) => x.over_ms > 0)?.slot} had been over the line ${hold.held.insiders_over.find((x) => x.over_ms > 0)?.over_ms} ms, which held` : '; no insider was over the line with its hold counting at a time the organizer could pause, so only the calm pause ran';
+		const calmNote = pauses[0]?.kind === 'busy' ? '; the first with cells over the line, as this room was never calm in round 1' : '';
+		const holdNote = calmNote + (hold?.held ? `; the second while slot ${hold.held.insiders_over.find((x) => x.over_ms > 0)?.slot} had been over the line ${hold.held.insiders_over.find((x) => x.over_ms > 0)?.over_ms} ms, which held` : '; no insider was over the line with its hold counting at a time the organizer could pause, so only the first pause ran');
 		out.push(check('pt_pause_holds', pauses.length >= 1 && bad.length === 0,
 			`${pauses.length} pauses of about 6.5 s: the show clock, the time to the reveal, the tape and every hold held, no game frame while paused, the clock ran on after${holdNote}`,
 			bad.slice(0, 3).join('; ') || 'no pause ran'));
