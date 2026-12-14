@@ -15,10 +15,10 @@ Budgets are counts, never time: `linear` fits the first <n> rows (0: all); `rff`
 units; `select` draws <n> candidate units and keeps those that lower the error on held-out
 episodes. `--weight-tail 120:5` weights the last 120 rows five times, for a retrain on a tape.
 `--tape` is the house sous-chef's retrain in a pit stop: an `rff` fitted on --data as usual, then
-a correction on its ten straight feed units, under a heavy ridge (λ = 0.3 × tape rows), fitted
-to what it gets wrong on the tape (--weight-tail then weights the tape's last rows; the house
-uses 100:10), so what changed on a feed is relearned from recent rows and what it knew of the
-rest is kept.
+a correction on its ten straight feed units, under a heavy ridge (λ = 120 however long the
+tape), fitted to what it gets wrong on the tape (--weight-tail then weights the tape's last
+rows; the house weights the last 100 rows or the last quarter, whichever is longer, ten times),
+so what changed on a feed is relearned from recent rows and what it knew of the rest is kept.
 
 `taste` paper-trades a model on each episode of a tape by section 2's rule, the first
 <history> rows of each only feeding the observation, and prints JSON: profit, trades and
@@ -234,10 +234,11 @@ def train_rff(x, y, w, budget, seed):
     return fold(mean, inv, v, c, beta, intercept)
 
 
-# The refit corrects the first ten straight units (one a feed) under a heavy ridge, as the
-# house sous-chef's retrain does (learn.rs, ADAPT_UNITS and ADAPT_LAMBDA).
+# The refit corrects the first ten straight units (one a feed) under a heavy ridge, lambda 120
+# however long the tape, as the house sous-chef's retrain does (learn.rs, ADAPT_UNITS and
+# ADAPT_LAMBDA).
 REFIT_UNITS = 10
-REFIT_PER_ROW = 0.3
+REFIT_LAMBDA = 120.0
 
 
 def refit_rff(x, y, w, tx, ty, tw, budget, seed):
@@ -255,7 +256,7 @@ def refit_rff(x, y, w, tx, ty, tw, budget, seed):
     th = features((tx - mean) * inv, v, c)
     residual = ty - (th @ beta + intercept)
     straight = min(REFIT_UNITS, len(lv))
-    delta, shift = ridge(th[:, :straight], residual, tw, REFIT_PER_ROW)
+    delta, shift = ridge(th[:, :straight], residual, tw, REFIT_LAMBDA / max(len(th), 1))
     beta = beta.copy()
     beta[:straight] += delta
     return fold(mean, inv, v, c, beta, intercept + shift)

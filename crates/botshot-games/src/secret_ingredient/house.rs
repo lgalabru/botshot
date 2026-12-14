@@ -22,16 +22,24 @@ pub const OLD_RECIPE_DIGEST: &str =
     "36134a8fc33f726c6723cbcb8e3281d6a2c8a0f04eac5eed06739269613f6662";
 
 /// The rows at the end of a pit tape a retrain weights more, and by how much: the last hundred
-/// steps, ten times. At a quarter of the tape weighted five times the retrain still mostly
-/// learned the market before the twist, and a stop after it paid 9 times in 32.
+/// steps or the last quarter of the tape, whichever is longer, ten times. At a quarter weighted
+/// five times the retrain still mostly learned the market before the twist, and in the demo a
+/// stop after it paid 9 times in 32.
 pub const RETRAIN_TAIL_ROWS: usize = 100;
+pub const RETRAIN_TAIL_SHARE: f64 = 0.25;
 pub const RETRAIN_WEIGHT: f64 = 10.0;
 
+/// How many rows at the end of a tape of `rows` a retrain weights.
+pub fn retrain_tail(rows: usize) -> usize {
+    RETRAIN_TAIL_ROWS.max((rows as f64 * RETRAIN_TAIL_SHARE) as usize)
+}
+
 /// The sous-chef's retrain in a pit stop: the forager's network on the dataset, refitted to
-/// the tape so far, its last hundred rows weighted ten times.
+/// the tape so far, its tail ([`retrain_tail`]) weighted ten times.
 pub fn retrain(data: &Table, tape: &[Row], width: usize) -> Vec<Dense> {
     let rows: Vec<Row> = tape.iter().map(|r| Row { episode: 0, ..*r }).collect();
-    let tape_table = learn::table(&rows, Some((RETRAIN_TAIL_ROWS, RETRAIN_WEIGHT)));
+    let tail = retrain_tail(rows.len());
+    let tape_table = learn::table(&rows, Some((tail, RETRAIN_WEIGHT)));
     learn::adapt(data, &tape_table, width, FORAGER_SEED)
 }
 

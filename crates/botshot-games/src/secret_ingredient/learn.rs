@@ -330,9 +330,11 @@ fn hidden(scaler: &Scaler, units: &[Unit], beta: &[f64], intercept: f64) -> Vec<
 
 /// The straight units [`adapt`] corrects: the first ten of the linear block, one a feed.
 pub const ADAPT_UNITS: usize = 10;
-/// [`adapt`]'s ridge, λ = 0.3 × tape rows: a few hundred rows of tape are noisy, and a light
-/// correction fitted them so closely that a retrain lost money as often as it won.
-pub const ADAPT_LAMBDA: f64 = 0.3;
+/// [`adapt`]'s ridge, λ = 120 however long the tape: a few hundred rows of tape are noisy, and
+/// a light correction (λ = 10⁻³ × rows) fitted them so closely that a retrain lost money as
+/// often as it won; a λ growing with the tape held a long show tape's correction down to a
+/// seventh of what the twist took.
+pub const ADAPT_LAMBDA: f64 = 120.0;
 
 /// The forager's network refitted to a tape: its units and readout are kept, and a correction
 /// on its straight feed units is fitted by ridge to what the network gets wrong on `tape`.
@@ -363,7 +365,8 @@ pub fn adapt(data: &Table, tape: &Table, width: usize, seed: u64) -> Vec<Dense> 
         residual.push(y - p);
         lin_h.push(f[..linear].to_vec());
     }
-    let (delta, shift) = ridge_with(&lin_h, &residual, &tape.w, ADAPT_LAMBDA);
+    let per_row = ADAPT_LAMBDA / tape.x.len().max(1) as f64;
+    let (delta, shift) = ridge_with(&lin_h, &residual, &tape.w, per_row);
     let mut beta = beta;
     for (b, d) in beta.iter_mut().zip(&delta) {
         *b += d;

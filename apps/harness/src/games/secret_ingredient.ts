@@ -476,7 +476,7 @@ async function pitter(p: PuppetCtx): Promise<void> {
 	// rows (the kit's --tape, the house sous-chef's retrain).
 	const tapeRows = readFileSync(tape, 'utf8').split('\n').length - 2;
 	const started = Date.now();
-	const stop = await train('rff-stop.onnx', ['--data', data, '--recipe', 'rff', '--budget', '128', '--tape', tape, '--weight-tail', `${Math.min(100, tapeRows)}:10`]);
+	const stop = await train('rff-stop.onnx', ['--data', data, '--recipe', 'rff', '--budget', '128', '--tape', tape, '--weight-tail', `${Math.min(tapeRows, Math.max(100, Math.floor(tapeRows / 4)))}:10`]);
 	st().pitter.retrain_ms = Date.now() - started;
 	const sent = await upload(p, me, 'rff-stop.onnx', stop);
 	st().pitter.stop_upload = sent;
