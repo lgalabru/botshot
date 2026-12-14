@@ -55,7 +55,7 @@ interface GameInfo {
   number: number;              // its number in Games.md, 1 to 12
   tagline: string;             // one line, for cards
   seats: { min: number; max: number };
-  entry: EntrySpec | null;     // module games; null when a seat brings nothing (The Desk)
+  entry: EntrySpec | null;     // module games; null when a seat brings nothing (none does yet: The Desk takes a brief)
   crowd: CrowdSpec | null;     // null when spectators only watch
   house: HouseOption[];        // built-in entries an organizer can seat
   retired: boolean;            // kept for its recorded matches; not offered for new ones. Missing means false

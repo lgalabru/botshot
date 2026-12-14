@@ -214,7 +214,7 @@ export async function runScenario(scenario: Scenario, opts: RunOptions, flags: R
 				: opts.pov === 'seat' && ctx.seats.find((s) => s.token)
 					? ({ kind: 'seat', token: ctx.seats.find((s) => s.token)!.token! } as const)
 					: null;
-			await recorder.start(server.url, matchId, pov);
+			await recorder.start(server.url, matchId, pov, { phone: !!opts.phone });
 			for (const view of scenario.views?.(ctx) ?? []) await recorder.addView(server.url, view, server.adminKey);
 			// Let the lobby be seen for a moment before the first stage.
 			await Bun.sleep(3000);

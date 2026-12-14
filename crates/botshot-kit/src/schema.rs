@@ -642,6 +642,19 @@ mod tests {
     }
 
     #[test]
+    fn a_nullable_enum_takes_null_and_its_words() {
+        let schema = json!({"type": ["string", "null"], "enum": ["maker", "trend", null]});
+        check_schema(&schema).unwrap();
+        validate(&schema, &json!(null)).unwrap();
+        validate(&schema, &json!("trend")).unwrap();
+        assert!(validate(&schema, &json!("scout")).is_err());
+        for seed in 0..200 {
+            let value = generate(&schema, &mut seeded(seed));
+            validate(&schema, &value).unwrap_or_else(|error| panic!("{value}: {error}"));
+        }
+    }
+
+    #[test]
     fn generated_strings_are_words() {
         let schema = json!({"type": "string"});
         let text = generate(&schema, &mut seeded(7));

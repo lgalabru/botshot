@@ -22,7 +22,8 @@ bun run harness index                      # rebuild runs/index.html
 | `--model <id>` | The model the game's agents trade with, where the game has one (`test`, `configured`, or a menu id) |
 | `--seats N`, `--crowd N` | How many simulated teams and spectators. Spectators each hold a feed connection that keeps no history, so hundreds are fine |
 | `--no-video` | No browser: faster, and the browser check is skipped |
-| `--pov seat\|admin` | Also record one player's page or the organizer's console as `video-pov.webm` |
+| `--pov seat\|admin` | Also record one player's page or the organizer's console as `video-pov.webm`; every still is also taken of it, the whole page (`NN-name-seat.png`, `NN-name-admin.png`). The seat's page reads as hidden, so it watches without keeping a desk with heartbeats: the seat's puppet plays the person |
+| `--phone` | Every still is also taken of the spectator page at phone width (`NN-name-phone.png`) |
 | `--seed N` | Personas, crowd timing and crowd choices come from this seed, so a run can be repeated |
 | `--server <url>` | Attach to a running server instead of starting one; the organizer key comes from `BOTSHOT_ADMIN_KEY` |
 | `--keep` | Keep the started server's data directory in the run folder (`server-data/`) |
@@ -175,7 +176,19 @@ crowd that all stakes one way rolls a pool over and carries it into the next han
 pause in hand 3's betting holds the clock and the time left, writes no game frame, and the stakes
 made before it stand; a heckler's sixteen bad actions each get the error expected; sixty sit
 before hand 1, ten during it and three are refused once seating has closed; every hand dealt one
-hand's length of show clock after the last; the agents' calls answered).
+hand's length of show clock after the last; the agents' calls answered; The Desk: every ledger frame's
+treasuries, agents, wages and order fees sum to four starting treasuries, with exchange cash and
+positions netting to zero; every agent's positions at the bell replay from its fills; every accepted
+order paid its fee and every refused one nothing, summing to the ledger's order fees; every agent's
+wages recompute from its own hire and leave frames; no fill after an agent is gone and only closing
+fills while it closes or moves; every worth at the bell recomputes from treasury, cash, positions and
+marks; every schedule opens to its commitment, hashed from the record's text, and every landed
+change is in it; the top two seats of each semi advance and the final's richest seat wins; every
+console order applied while its desk was the console's and no house order did; the person's
+deliberate mistakes get the errors they expect, and its desk changes hands on the script (taken at
+5 s, back to the house after it stops holding at 60 s, taken again at 100 s); a pause while the
+person holds the desk holds the clock, every desk's wages and worth, and the person's hold; the
+organizer's ruling is in the record).
 
 `--model` means nothing to The Squeeze, whose entries are models already: the run notes it and
 goes on.
@@ -209,6 +222,14 @@ Last Call plays the menu's `fast` model in the same way; its summary's `scenario
 per seat, the hands right against always staking the bank's most common answer, the busts by hand,
 the rollovers, the largest public document and the deal gaps. With `--crowd 300` the crowd's
 seventy-three-spectator pattern repeats four times.
+
+The Desk plays the menu id `fast` the same way, and `--model test` plays the offline desk heads:
+`BOTSHOT_LLM_MENU='fast=deepseek/deepseek-v4-flash@none' bun run harness the_desk --no-video`, in the
+same command as the variables. Its eight seats are the six house desk heads, a team whose brief asks
+for pairs and makers at the fast pace, and Console, whose scripted person takes its desk in its
+semi-final (the first module game where a seat acts in more than one stage). The run's
+`summary.json` has, under `scenario.stages`, every desk's worth, wages, fees, hires, recalls, moves
+and refused orders, and the changes that landed.
 
 ## Adding a game
 

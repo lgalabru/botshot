@@ -19,6 +19,8 @@ export interface RunOptions {
 	crowd: number | null;
 	video: boolean;
 	pov: 'seat' | 'admin' | null;
+	/** Every still also of the spectator page at phone width. */
+	phone?: boolean;
 	seed: number;
 	writerModel: string;
 }
