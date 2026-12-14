@@ -199,7 +199,10 @@ function crowdAct(view: SpectatorView): ActionBody[] {
 	const health = (c: 'a' | 'b') => m.markets?.[c]?.trader.health ?? 1;
 	const ha = health('a');
 	const hb = health('b');
-	const corner = ha > hb ? 'a' : hb > ha ? 'b' : m.seats.a.seed <= m.seats.b.seed ? 'a' : 'b';
+	// The healthier corner; while health is level, before the first hit, the better seed six times
+	// in ten, so a pool has money on both corners and a pick can win more than its stake back.
+	const better = m.seats.a.seed <= m.seats.b.seed ? 'a' : 'b';
+	const corner = ha > hb ? 'a' : hb > ha ? 'b' : view.rng.next() < 0.6 ? better : better === 'a' ? 'b' : 'a';
 	const stake = view.rng.int(10, 80);
 	if (stake <= mine.balance) out.push({ type: 'pick_match', match: m.match, seat_id: m.seats[corner]!.seat_id, stake });
 	return out;
@@ -404,6 +407,11 @@ async function organizer(p: PuppetCtx): Promise<void> {
 		const bad = (text: string) => watch.bad.length < 8 && watch.bad.push(`${at}: ${text}`);
 		for (const l of admin.ledgers ?? []) if (!l.ok || l.cash_sum !== 0 || l.positions_net !== 0) bad(`match ${l.match} market ${l.market}: cash ${l.cash_sum}, net ${l.positions_net}`);
 		const c = admin.crowd_ledger;
+		// The re-run's first document, published before anyone can act in it: what the void left.
+		if (attempt > 0 && pub.round === 1 && pub.clock.phase === 'picks' && !watch.crowd_after_void) {
+			watch.crowd_after_void = c;
+			watch.bracket_after_void = pub.crowd.bracket;
+		}
 		if (!c.ok || c.balances + c.pools + c.bracket_pool + c.house !== c.total) bad(`crowd ${c.balances} + ${c.pools} + ${c.bracket_pool} + ${c.house} against ${c.total}`);
 		let pools = 0;
 		for (const pk of pub.crowd.picks) {
@@ -476,12 +484,7 @@ async function organizer(p: PuppetCtx): Promise<void> {
 	await ctx.sleep(1000);
 	await ctx.api.action(ctx.matchId, 'start');
 	ctx.log.line('organizer started round 1 again');
-	// What the crowd holds once the re-run is under way: nothing staked, no bracket, no house.
-	const rerun = await until((x) => x.round === 1 && x.clock.phase === 'picks');
-	if (!rerun) return;
-	await ctx.sleep(300);
-	watch.crowd_after_void = (p.feed.doc?.admin as AdminPart | null)?.crowd_ledger ?? null;
-	watch.bracket_after_void = pubOf(p.feed.doc)?.crowd.bracket ?? null;
+	if (!(await until((x) => x.round === 1 && x.clock.phase === 'picks'))) return;
 
 	// Mistakes that need a finished match: in any bout, a match over early; in a result phase,
 	// a seat whose match is over.
@@ -924,6 +927,12 @@ function huntChecks(ctx: Ctx, final: MatchAdminView): CheckResult[] {
 					const right = unitsOf(kb.body.equity) * unitsOf(ka.body.maintenance);
 					if (e.body.winner !== (left > right ? a : b) || left === right) bad.push(`${where}: double knockout to ${name(e.body.winner)}, margins ${left} against ${right}`);
 				}
+			} else if (by === 'tiebreak' && k.length) {
+				// Both knocked out in one step with the same margin left: the better seed.
+				const ka = k.find((x) => x.body.market === 'a');
+				const kb = k.find((x) => x.body.market === 'b');
+				if (!ka || !kb || Number(ka.body.step) !== Number(kb.body.step)) bad.push(`${where}: tiebreak after ${k.length} knockouts in different steps`);
+				else if (unitsOf(ka.body.equity) * unitsOf(kb.body.maintenance) !== unitsOf(kb.body.equity) * unitsOf(ka.body.maintenance) || e.body.winner !== a) bad.push(`${where}: tiebreak on a double knockout to ${name(e.body.winner)} with unequal margins`);
 			} else if (by === 'equity' || by === 'tiebreak') {
 				if (k.length) bad.push(`${where}: decided ${by} after a knockout`);
 				const ea = big(e.body.equity_a);
