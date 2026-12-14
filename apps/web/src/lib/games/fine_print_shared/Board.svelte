@@ -34,12 +34,12 @@
 	const heat = $derived(phase === 'heat');
 </script>
 
-<section class={['board', { dense }]} aria-label="The board">
+<section class={['board', { dense, flat: !heat }]} aria-label="The board">
 	<header>
 		<h2>Board</h2>
 		<span class="cols"><span>pts</span><span>{heat ? 'heat' : 'last'}</span></span>
 	</header>
-	<ol>
+	<ol style:--n={lines.length}>
 		{#each lines as l (l.seat_id)}
 			{@const mean = l.score}
 			<li animate:flip={{ duration: prefersReducedMotion.current ? 0 : 450 }} class={{ out: l.out, me: l.seat_id === mySeatId, pinned: pinned === l.seat_id, shown: leaderId === l.seat_id }} style:--c={seatColor(l.seat_id)}>
@@ -60,9 +60,9 @@
 	<span class="who">
 		<span class="name">{l.name}</span>
 		<span class="tags">
-			{#if l.kind === 'crowd'}<span class="tag crowd">crowd</span>{/if}
+			{#if l.kind === 'crowd' && !dense}<span class="tag crowd">crowd</span>{/if}
 			{#if l.copy}<span class="tag copy" title={`A copy of ${seatName(l.copyOf)}’s prompt`}>COPY{#if !dense}<span class="of"> · {seatName(l.copyOf)}</span>{/if}</span>{/if}
-			{#if l.posted}<span class="tag new">posted</span>{:else if l.nextVersion != null}<span class="tag new">v{l.nextVersion} next</span>{/if}
+			{#if dense && l.copy}<!-- one tag a row when dense: the copy matters most -->{:else if l.posted}<span class="tag new">posted</span>{:else if l.nextVersion != null}<span class="tag new">v{l.nextVersion} next</span>{/if}
 			{#if l.out}<span class="tag outw">out</span>{/if}
 			{#if !dense && l.kind !== 'crowd'}<span class="ver num">v{l.version}</span>{/if}
 		</span>
@@ -128,8 +128,21 @@
 		min-height: 0;
 		overflow: hidden;
 	}
+	/* Many seats share the height evenly, each row at most a comfortable 2.5rem, so the last one
+	   is never cut. */
 	.dense ol {
-		gap: 0.12rem;
+		gap: 0.1rem;
+		grid-auto-rows: minmax(0, 1fr);
+		align-content: stretch;
+		max-height: calc(var(--n) * 2.5rem);
+	}
+	.dense li {
+		min-height: 0;
+		display: grid;
+	}
+	.dense .row {
+		height: 100%;
+		overflow: hidden;
 	}
 	.row {
 		all: unset;
@@ -150,11 +163,23 @@
 		border-left: 3px solid var(--c);
 		transition: background 0.3s;
 	}
+	/* Seventeen seats: still a name on every row, the band a thin line under it. */
 	.dense .row {
-		grid-template-columns: 1.3rem auto minmax(0, 1fr) 6.5rem 2.8rem 4.2rem;
-		grid-template-areas: 'rank av who band pts score';
-		padding: 0.12rem 0.4rem;
+		grid-template-columns: 1.3rem auto minmax(0, 1fr) 4.2rem;
+		grid-template-areas: 'rank av who pts' 'rank av band score';
+		padding: 0.08rem 0.4rem 0.14rem;
 		column-gap: 0.35rem;
+		row-gap: 0.06rem;
+		align-items: center;
+	}
+	.dense .who {
+		line-height: 1.05;
+	}
+	/* Between heats there is no band: one line a seat. */
+	.dense.flat .row {
+		grid-template-columns: 1.3rem auto minmax(0, 1fr) 2.6rem 3.9rem;
+		grid-template-areas: 'rank av who pts score';
+		padding: 0.18rem 0.4rem;
 	}
 	button.row {
 		cursor: pointer;
@@ -198,8 +223,19 @@
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
+	/* The name keeps a few letters; past that the tags give way. */
 	.dense .name {
 		font-size: 0.85rem;
+		flex: 0 1 auto;
+		min-width: min(5.5rem, 55%);
+	}
+	/* One whole tag: the name gives way to it, down to its few letters. */
+	.dense .tags {
+		flex: none;
+		align-self: center;
+	}
+	.dense .tag {
+		max-width: none;
 	}
 	.tags {
 		display: flex;
@@ -258,7 +294,7 @@
 		line-height: 1;
 	}
 	.dense .pts {
-		font-size: 0.95rem;
+		font-size: 0.9rem;
 	}
 	.pts small {
 		margin-left: 0.2rem;
@@ -277,7 +313,8 @@
 		color: var(--text-2);
 	}
 	.dense .score {
-		font-size: 0.8rem;
+		font-size: 0.72rem;
+		line-height: 1;
 	}
 	.score.up {
 		color: var(--up);
@@ -293,7 +330,7 @@
 		background: color-mix(in srgb, var(--surface-3) 80%, transparent);
 	}
 	.dense .band {
-		height: 8px;
+		height: 5px;
 	}
 	.zero {
 		position: absolute;
@@ -325,7 +362,10 @@
 		transition: left 0.5s ease;
 	}
 	.dense .tick {
-		top: 1px;
+		top: 0;
+		width: 5px;
+		height: 5px;
+		margin-left: -2.5px;
 	}
 	.tick.late {
 		top: -3px;
