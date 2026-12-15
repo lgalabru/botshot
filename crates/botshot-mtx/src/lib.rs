@@ -10,7 +10,7 @@
 //! that they keep their shape, which is what a pin bump needs to know.
 
 /// The MTX revision this workspace is pinned to. `tests/pin.rs` checks it against `Cargo.lock`.
-pub const MTX_REV: &str = "0bb8bda52a73009b8454e3e61f66677672a8d116";
+pub const MTX_REV: &str = "e49060878fb1abf13fdd027c593a221bbf91208c";
 
 pub mod arena;
 
