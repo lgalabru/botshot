@@ -44,11 +44,11 @@ now out of date ([research/03](research/03-game-gap-matrix.md) §5b). Other page
 
 | | |
 | --- | --- |
-| Revision | `0bb8bda52a73009b8454e3e61f66677672a8d116` (`main`, 2026-12-11) |
+| Revision | `e49060878fb1abf13fdd027c593a221bbf91208c` (`main`, 2026-12-15) |
 | Crates used | `mtx-core`, `mtx-kit`, `mtx-runtime`, `mtx-grader`. All four must move together |
 | Toolchain | Rust 1.97.1, edition 2024, resolver 3. `rust-toolchain.toml` here must match MTX's |
 | Platform | Linux. MTX's session code needs Unix, and its reference scenario fingerprints are generated on Linux only |
-| Weight | 1,115 packages in botshot's lockfile (MTX's own has 1,258), including Surfpool (pinned by git revision), Agave 4.3 and wasmtime. A first build takes a few minutes and several GB of disk |
+| Weight | 1,171 packages in botshot's lockfile (MTX's own has 1,276), including Surfpool (pinned by git revision), Agave 4.3 and wasmtime. A first build takes a few minutes and several GB of disk |
 
 What has been checked from this repository, with `cargo test -p botshot-mtx`:
 

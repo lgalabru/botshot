@@ -5077,15 +5077,192 @@ dependencies = [
 ]
 
 [[package]]
+name = "mtx-addon-kamino"
+version = "0.1.0"
+source = "git+https://github.com/lgalabru/machine-trading?rev=e49060878fb1abf13fdd027c593a221bbf91208c#e49060878fb1abf13fdd027c593a221bbf91208c"
+dependencies = [
+ "mtx-addon-kit",
+]
+
+[[package]]
+name = "mtx-addon-kit"
+version = "0.1.0"
+source = "git+https://github.com/lgalabru/machine-trading?rev=e49060878fb1abf13fdd027c593a221bbf91208c#e49060878fb1abf13fdd027c593a221bbf91208c"
+dependencies = [
+ "async-trait",
+ "base64 0.22.1",
+ "bs58",
+ "chrono",
+ "mtx-core",
+ "reqwest",
+ "rust_decimal",
+ "serde",
+ "serde_json",
+ "solana-account 4.7.0",
+ "solana-account-decoder-client-types",
+ "solana-address-lookup-table-interface 3.2.0",
+ "solana-commitment-config",
+ "solana-compute-budget-interface",
+ "solana-keypair",
+ "solana-message 4.6.0",
+ "solana-program-pack 3.1.0",
+ "solana-pubkey 4.3.0",
+ "solana-rpc-client",
+ "solana-rpc-client-api",
+ "solana-signer",
+ "solana-system-interface 3.3.0",
+ "solana-transaction 4.3.0",
+ "solana-transaction-status-client-types",
+ "spl-associated-token-account-interface",
+ "spl-token-interface 3.0.0",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "mtx-addon-meteora"
+version = "0.1.0"
+source = "git+https://github.com/lgalabru/machine-trading?rev=e49060878fb1abf13fdd027c593a221bbf91208c#e49060878fb1abf13fdd027c593a221bbf91208c"
+dependencies = [
+ "mtx-addon-kit",
+ "solana-instruction 3.5.1",
+ "solana-pubkey 4.3.0",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "mtx-addon-openbook"
+version = "0.1.0"
+source = "git+https://github.com/lgalabru/machine-trading?rev=e49060878fb1abf13fdd027c593a221bbf91208c#e49060878fb1abf13fdd027c593a221bbf91208c"
+dependencies = [
+ "async-trait",
+ "base64 0.22.1",
+ "chrono",
+ "mtx-addon-kit",
+ "mtx-addon-pyth",
+ "rust_decimal",
+ "solana-instruction 3.5.1",
+ "solana-pubkey 4.3.0",
+ "solana-transaction 4.3.0",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "mtx-addon-orca"
+version = "0.1.0"
+source = "git+https://github.com/lgalabru/machine-trading?rev=e49060878fb1abf13fdd027c593a221bbf91208c#e49060878fb1abf13fdd027c593a221bbf91208c"
+dependencies = [
+ "mtx-addon-kit",
+ "solana-instruction 3.5.1",
+ "solana-pubkey 4.3.0",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "mtx-addon-phoenix"
+version = "0.1.0"
+source = "git+https://github.com/lgalabru/machine-trading?rev=e49060878fb1abf13fdd027c593a221bbf91208c#e49060878fb1abf13fdd027c593a221bbf91208c"
+dependencies = [
+ "async-trait",
+ "base64 0.22.1",
+ "borsh 1.8.1",
+ "bytemuck",
+ "chrono",
+ "futures 0.3.34",
+ "mtx-addon-kit",
+ "mtx-addon-openbook",
+ "mtx-addon-pyth",
+ "mtx-core",
+ "phoenix-rise",
+ "rust_decimal",
+ "serde",
+ "serde_json",
+ "solana-account 4.7.0",
+ "solana-commitment-config",
+ "solana-instruction 3.5.1",
+ "solana-keypair",
+ "solana-pubkey 4.3.0",
+ "solana-rpc-client",
+ "solana-rpc-client-api",
+ "solana-signer",
+ "solana-system-interface 3.3.0",
+ "solana-transaction 4.3.0",
+ "solana-transaction-status-client-types",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "mtx-addon-pools"
+version = "0.1.0"
+source = "git+https://github.com/lgalabru/machine-trading?rev=e49060878fb1abf13fdd027c593a221bbf91208c#e49060878fb1abf13fdd027c593a221bbf91208c"
+dependencies = [
+ "mtx-addon-kit",
+ "mtx-addon-meteora",
+ "mtx-addon-orca",
+ "mtx-addon-pumpswap",
+ "mtx-addon-raydium",
+ "solana-pubkey 4.3.0",
+]
+
+[[package]]
+name = "mtx-addon-propamm"
+version = "0.1.0"
+source = "git+https://github.com/lgalabru/machine-trading?rev=e49060878fb1abf13fdd027c593a221bbf91208c#e49060878fb1abf13fdd027c593a221bbf91208c"
+dependencies = [
+ "mtx-addon-kit",
+ "solana-instruction 3.5.1",
+ "solana-pubkey 4.3.0",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "mtx-addon-pumpswap"
+version = "0.1.0"
+source = "git+https://github.com/lgalabru/machine-trading?rev=e49060878fb1abf13fdd027c593a221bbf91208c#e49060878fb1abf13fdd027c593a221bbf91208c"
+dependencies = [
+ "mtx-addon-kit",
+ "solana-instruction 3.5.1",
+ "solana-pubkey 4.3.0",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "mtx-addon-pyth"
+version = "0.1.0"
+source = "git+https://github.com/lgalabru/machine-trading?rev=e49060878fb1abf13fdd027c593a221bbf91208c#e49060878fb1abf13fdd027c593a221bbf91208c"
+dependencies = [
+ "mtx-addon-kit",
+ "rust_decimal",
+ "solana-pubkey 4.3.0",
+]
+
+[[package]]
+name = "mtx-addon-raydium"
+version = "0.1.0"
+source = "git+https://github.com/lgalabru/machine-trading?rev=e49060878fb1abf13fdd027c593a221bbf91208c#e49060878fb1abf13fdd027c593a221bbf91208c"
+dependencies = [
+ "mtx-addon-kit",
+ "solana-instruction 3.5.1",
+ "solana-pubkey 4.3.0",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "mtx-core"
 version = "0.1.0"
-source = "git+https://github.com/lgalabru/machine-trading?rev=0bb8bda52a73009b8454e3e61f66677672a8d116#0bb8bda52a73009b8454e3e61f66677672a8d116"
+source = "git+https://github.com/lgalabru/machine-trading?rev=e49060878fb1abf13fdd027c593a221bbf91208c#e49060878fb1abf13fdd027c593a221bbf91208c"
 dependencies = [
  "async-trait",
  "chrono",
  "rust_decimal",
  "serde",
  "serde_json",
+ "strum 0.28.0",
  "thiserror 2.0.21",
  "uuid",
 ]
@@ -5093,7 +5270,7 @@ dependencies = [
 [[package]]
 name = "mtx-grader"
 version = "0.1.0"
-source = "git+https://github.com/lgalabru/machine-trading?rev=0bb8bda52a73009b8454e3e61f66677672a8d116#0bb8bda52a73009b8454e3e61f66677672a8d116"
+source = "git+https://github.com/lgalabru/machine-trading?rev=e49060878fb1abf13fdd027c593a221bbf91208c#e49060878fb1abf13fdd027c593a221bbf91208c"
 dependencies = [
  "async-trait",
  "axum",
@@ -5121,6 +5298,7 @@ dependencies = [
  "solana-rpc-client-api",
  "solana-signer",
  "solana-transaction 4.3.0",
+ "strum 0.28.0",
  "surfpool-sdk",
  "thiserror 2.0.21",
  "tokio",
@@ -5133,49 +5311,30 @@ dependencies = [
 [[package]]
 name = "mtx-kit"
 version = "0.1.0"
-source = "git+https://github.com/lgalabru/machine-trading?rev=0bb8bda52a73009b8454e3e61f66677672a8d116#0bb8bda52a73009b8454e3e61f66677672a8d116"
+source = "git+https://github.com/lgalabru/machine-trading?rev=e49060878fb1abf13fdd027c593a221bbf91208c#e49060878fb1abf13fdd027c593a221bbf91208c"
 dependencies = [
- "async-trait",
- "base64 0.22.1",
- "bs58",
- "bytemuck",
- "chrono",
- "futures 0.3.34",
- "mtx-core",
- "phoenix-rise",
- "reqwest",
- "rust_decimal",
- "serde",
- "serde_json",
- "solana-account 4.7.0",
- "solana-account-decoder-client-types",
- "solana-address-lookup-table-interface 3.2.0",
- "solana-commitment-config",
- "solana-compute-budget-interface",
- "solana-instruction 3.5.1",
+ "mtx-addon-kamino",
+ "mtx-addon-kit",
+ "mtx-addon-meteora",
+ "mtx-addon-openbook",
+ "mtx-addon-orca",
+ "mtx-addon-phoenix",
+ "mtx-addon-pools",
+ "mtx-addon-propamm",
+ "mtx-addon-pumpswap",
+ "mtx-addon-pyth",
+ "mtx-addon-raydium",
  "solana-keypair",
- "solana-message 4.6.0",
- "solana-program-pack 3.1.0",
  "solana-pubkey 4.3.0",
  "solana-rpc-client",
- "solana-rpc-client-api",
  "solana-signer",
- "solana-system-interface 3.3.0",
  "solana-transaction 4.3.0",
- "solana-transaction-status-client-types",
- "spl-associated-token-account-interface",
- "spl-token-interface 3.0.0",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
- "tracing-subscriber",
- "uuid",
 ]
 
 [[package]]
 name = "mtx-runtime"
 version = "0.1.0"
-source = "git+https://github.com/lgalabru/machine-trading?rev=0bb8bda52a73009b8454e3e61f66677672a8d116#0bb8bda52a73009b8454e3e61f66677672a8d116"
+source = "git+https://github.com/lgalabru/machine-trading?rev=e49060878fb1abf13fdd027c593a221bbf91208c#e49060878fb1abf13fdd027c593a221bbf91208c"
 dependencies = [
  "async-trait",
  "libc",
@@ -5188,10 +5347,12 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "solana-keypair",
+ "solana-message 4.6.0",
  "solana-pubkey 4.3.0",
  "solana-rpc-client-api",
  "solana-signer",
  "solana-transaction 4.3.0",
+ "strum 0.28.0",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
@@ -11533,7 +11694,7 @@ checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
 [[package]]
 name = "surfpool-core"
 version = "1.9.0"
-source = "git+https://github.com/solana-foundation/surfpool?rev=2d45b5a7a515212ab2263027006983a2ab38a66e#2d45b5a7a515212ab2263027006983a2ab38a66e"
+source = "git+https://github.com/solana-foundation/surfpool?rev=2072ed7d13a76adbc4ad0d14f830537b2ce353de#2072ed7d13a76adbc4ad0d14f830537b2ce353de"
 dependencies = [
  "agave-feature-set",
  "agave-geyser-plugin-interface",
@@ -11638,7 +11799,7 @@ dependencies = [
 [[package]]
 name = "surfpool-db"
 version = "1.9.0"
-source = "git+https://github.com/solana-foundation/surfpool?rev=2d45b5a7a515212ab2263027006983a2ab38a66e#2d45b5a7a515212ab2263027006983a2ab38a66e"
+source = "git+https://github.com/solana-foundation/surfpool?rev=2072ed7d13a76adbc4ad0d14f830537b2ce353de#2072ed7d13a76adbc4ad0d14f830537b2ce353de"
 dependencies = [
  "diesel",
  "diesel-dynamic-schema",
@@ -11649,7 +11810,7 @@ dependencies = [
 [[package]]
 name = "surfpool-sdk"
 version = "1.9.0"
-source = "git+https://github.com/solana-foundation/surfpool?rev=2d45b5a7a515212ab2263027006983a2ab38a66e#2d45b5a7a515212ab2263027006983a2ab38a66e"
+source = "git+https://github.com/solana-foundation/surfpool?rev=2072ed7d13a76adbc4ad0d14f830537b2ce353de#2072ed7d13a76adbc4ad0d14f830537b2ce353de"
 dependencies = [
  "chrono",
  "crossbeam-channel",
@@ -11668,6 +11829,8 @@ dependencies = [
  "solana-rpc-client",
  "solana-signature",
  "solana-signer",
+ "solana-transaction 4.3.0",
+ "solana-transaction-error 3.4.0",
  "spl-associated-token-account-interface",
  "surfpool-core",
  "surfpool-types",
@@ -11679,7 +11842,7 @@ dependencies = [
 [[package]]
 name = "surfpool-types"
 version = "1.9.0"
-source = "git+https://github.com/solana-foundation/surfpool?rev=2d45b5a7a515212ab2263027006983a2ab38a66e#2d45b5a7a515212ab2263027006983a2ab38a66e"
+source = "git+https://github.com/solana-foundation/surfpool?rev=2072ed7d13a76adbc4ad0d14f830537b2ce353de#2072ed7d13a76adbc4ad0d14f830537b2ce353de"
 dependencies = [
  "agave-feature-set",
  "anchor-lang-idl",
